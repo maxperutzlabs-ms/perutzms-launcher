@@ -76,3 +76,21 @@ class UvError(LauncherError):
 
 class UvTimeoutError(UvError):
     """Raise when a call of `uv` does not finish in time and is stopped."""
+
+
+class LaunchError(LauncherError):
+    """Raise when an application cannot be started, or stops with an error at once.
+
+    Args:
+        message: Message for the user.
+        output_path: File with the output of the application, or None if it did
+            not start.
+
+    Attributes:
+        output_path: File with the output of the application, or None if it did
+            not start.
+    """
+
+    def __init__(self, message: str, *, output_path: Path | None) -> None:
+        self.output_path = output_path
+        super().__init__(message)
