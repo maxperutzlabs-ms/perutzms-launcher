@@ -1,0 +1,93 @@
+[project]
+name = "perutzms-launcher"
+version = "0.1.0"
+description = "Desktop launcher to install, launch and update the Python tools of the Max Perutz Labs mass spectrometry facility"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [
+    { name = "David M. Hollenstein", email = "hollenstein.david@gmail.com" }
+]
+requires-python = ">=3.12"
+keywords = [
+    "launcher",
+    "mass-spectrometry",
+    "proteomics",
+    "uv",
+]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Environment :: Win32 (MS Windows)",
+    "Intended Audience :: Science/Research",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Utilities",
+    "Typing :: Typed",
+]
+dependencies = [
+    "pyside6-essentials>=6.11",
+]
+
+[project.urls]
+Homepage = "https://github.com/maxperutzlabs-ms/perutzms-launcher"
+Repository = "https://github.com/maxperutzlabs-ms/perutzms-launcher"
+Issues = "https://github.com/maxperutzlabs-ms/perutzms-launcher/issues"
+
+[build-system]
+requires = ["uv_build>=0.13.5,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pyrefly==1.2.0",
+    "pytest==9.1.1",
+    "pytest-cov==7.1.0",
+    "ruff==0.16.1",
+]
+
+[tool.uv]
+exclude-newer = "7 days"
+
+[tool.pytest.ini_options]
+addopts = ["--strict-config", "--strict-markers"]
+testpaths = ["tests"]
+markers = [
+    "unit: fast unit tests without external resources or network access",
+    "network: tests that require network access",
+    "integration: tests covering multi-component workflows and cross-module behavior",
+]
+
+[tool.coverage.run]
+branch = true
+source = ["perutzms_launcher"]
+
+[tool.coverage.report]
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+]
+show_missing = true
+
+[tool.ruff]
+extend-exclude = ["*.md"]
+line-length = 88
+src = ["src"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["perutzms_launcher"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+[tool.pyrefly]
+preset = "default"
+python-version = "3.12"
+project-includes = ["src/**/*.py"]
+search-path = ["src"]
