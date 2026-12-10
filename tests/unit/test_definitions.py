@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 from packaging.specifiers import SpecifierSet
-from perutzms_launcher.definitions import Source, build_package, load_definition_file
+from perutzms_launcher.definitions import DefinitionFile, Level, Source, build_package, load_definition_file
 from perutzms_launcher.errors import DefinitionError
 
 VALID_FILE = """
@@ -49,8 +49,8 @@ class TestLoadDefinitionFile:
     def test_loads_and_builds_pypi_and_git_packages(self, tmp_path: Path, encoding: str) -> None:
         path = write_definition_file(tmp_path, VALID_FILE, encoding)
 
-        loaded = load_definition_file(path)
-        packages = {key: build_package(key, fields, [path]) for key, fields in loaded.packages.items()}
+        loaded = load_definition_file(path, Level.USER)
+        packages = {key: build_package(key, fields, [loaded]) for key, fields in loaded.packages.items()}
 
         rawtrace = packages["rawtrace-qc"]
         assert (rawtrace.source, rawtrace.extras, rawtrace.version) == (
@@ -74,7 +74,7 @@ class TestLoadDefinitionFile:
     def test_accepts_a_package_that_sets_only_some_fields(self, tmp_path: Path) -> None:
         path = write_definition_file(tmp_path, "[packages.rawtrace-qc.applications.gui]\nvisible = false\n")
 
-        loaded = load_definition_file(path)
+        loaded = load_definition_file(path, Level.USER)
 
         assert loaded.packages == {"rawtrace-qc": {"applications": {"gui": {"visible": False}}}}
 
@@ -108,7 +108,7 @@ class TestLoadDefinitionFile:
         path = write_definition_file(tmp_path, text)
 
         with pytest.raises(DefinitionError, match=f"'{key}' must") as error_info:
-            load_definition_file(path)
+            load_definition_file(path, Level.USER)
 
         assert error_info.value.paths == (path,)
 
@@ -119,7 +119,7 @@ class TestLoadDefinitionFile:
         path = write_definition_file(tmp_path, text)
 
         with pytest.raises(DefinitionError, match="is unknown") as error_info:
-            load_definition_file(path)
+            load_definition_file(path, Level.USER)
 
         assert error_info.value.paths == (path,)
 
@@ -134,7 +134,7 @@ class TestLoadDefinitionFile:
             path.write_bytes(content)
 
         with pytest.raises(DefinitionError) as error_info:
-            load_definition_file(path)
+            load_definition_file(path, Level.USER)
 
         assert error_info.value.paths == (path,)
         assert str(path) in str(error_info.value)
@@ -156,10 +156,14 @@ class TestBuildPackage:
         ],
     )
     def test_raises_naming_all_files_if_package_is_incomplete(self, fields: dict[str, Any]) -> None:
-        paths = [Path("built-in.toml"), Path("user.toml")]
+        files = [
+            DefinitionFile(Path("built-in.toml"), Level.BUILT_IN, {}),
+            DefinitionFile(Path("user.toml"), Level.USER, {}),
+        ]
 
         with pytest.raises(DefinitionError) as error_info:
-            build_package("demo", fields, paths)
+            build_package("demo", fields, files)
 
-        assert error_info.value.paths == tuple(paths)
-        assert all(str(path) in str(error_info.value) for path in paths)
+        assert error_info.value.paths == (Path("built-in.toml"), Path("user.toml"))
+        assert "the built-in configuration" in str(error_info.value)
+        assert "'user.toml'" in str(error_info.value)

@@ -57,6 +57,42 @@ Every package needs at least one application.
 
 An application without an `entry_point` is install-only: you can install, update and uninstall it from the launcher, but it has nothing to start. Use it for a tool without a graphical interface, such as a command line tool.
 
+## How files are combined
+
+The launcher combines all definition files into one configuration. Each file has a priority level, and a file of a higher level overrides a file of a lower level:
+
+| Level | Files |
+| --- | --- |
+| 0 | The built-in configuration of the launcher |
+| 2 | Your own definition files |
+
+Level 1 is reserved for configuration from the web, which a later version of the launcher adds.
+
+The files are combined field by field, keyed by package ID and application ID:
+
+- A field that a higher level sets replaces the value of the lower level. This also holds for a list: `extras = ["gui"]` replaces the whole list, it does not add to it.
+- A field that a higher level does not set keeps the value of the lower level.
+- Applications are combined by their ID. A file can change some fields of an application, or add an application to a package that another file defines.
+
+For example, this file hides the application `gui` of the built-in package `rawtrace-qc` and changes nothing else:
+
+```toml
+[packages.rawtrace-qc.applications.gui]
+visible = false
+```
+
+A field cannot be removed by a file of a higher level, only replaced.
+
+### Conflicts
+
+The launcher does not use a package, and shows the problem, if:
+
+- two files of the same level set the same field of the package to different values. Set the field in only one of these files, or set it to the same value in all of them. Version constraints and extras count as equal if they mean the same, for example `">=0.3, <0.4"` and `"<0.4,>=0.3"`.
+- two packages with different IDs install the same Python package (`distribution`). To change a package, use its package ID; do not define it again under another ID.
+- the package is incomplete after all files are combined, for example because no file sets its `distribution`.
+
+The other packages can still be used.
+
 ## Example: a tool from a git repository
 
 ```toml

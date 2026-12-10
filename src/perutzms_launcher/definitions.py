@@ -16,7 +16,7 @@ import re
 import tomllib
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from enum import StrEnum
+from enum import IntEnum, StrEnum
 from pathlib import Path
 from typing import Any, NoReturn
 from urllib.parse import urlsplit
@@ -25,6 +25,14 @@ from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.utils import InvalidName, canonicalize_name
 
 from perutzms_launcher.errors import DefinitionError
+
+
+class Level(IntEnum):
+    """Priority level of a definition file. A higher level overrides a lower one."""
+
+    BUILT_IN = 0
+    REMOTE = 1
+    USER = 2
 
 
 class Source(StrEnum):
@@ -87,16 +95,29 @@ class DefinitionFile:
 
     Attributes:
         path: Path of the definition file.
+        level: Priority level of the definition file.
         packages: Fields set in the file, keyed by package ID. The `applications`
             entry of a package holds the fields of each application, keyed by
             application ID. Only the fields that the file sets are present.
     """
 
     path: Path
+    level: Level
     packages: dict[str, dict[str, Any]]
 
+    @property
+    def display_name(self) -> str:
+        """Name of the file in messages for the user.
 
-def load_definition_file(path: Path) -> DefinitionFile:
+        The built-in configuration is named as such, because its path points into
+        the installation of the launcher, where users cannot change it.
+        """
+        if self.level == Level.BUILT_IN:
+            return "the built-in configuration"
+        return f"'{self.path}'"
+
+
+def load_definition_file(path: Path, level: Level) -> DefinitionFile:
     """Read a definition file and check the form of every field it sets.
 
     Fields that are missing are not an error, because another definition file can
@@ -104,6 +125,7 @@ def load_definition_file(path: Path) -> DefinitionFile:
 
     Args:
         path: Path of the definition file.
+        level: Priority level of the definition file.
 
     Returns:
         The package fields that the file sets.
@@ -134,11 +156,11 @@ def load_definition_file(path: Path) -> DefinitionFile:
             "Correct the file as described in the configuration documentation.",
             paths=[path],
         ) from error
-    return DefinitionFile(path=path, packages=_check_file(data, path))
+    return DefinitionFile(path=path, level=level, packages=_check_file(data, path))
 
 
 def build_package(
-    package_id: str, fields: Mapping[str, Any], paths: Iterable[Path]
+    package_id: str, fields: Mapping[str, Any], files: Iterable[DefinitionFile]
 ) -> PackageDefinition:
     """Check that a package is complete and return its definition.
 
@@ -146,7 +168,7 @@ def build_package(
         package_id: ID of the package.
         fields: Fields of the package, merged from all definition files and checked
             by `load_definition_file()`.
-        paths: Definition files that set fields of the package. The error message
+        files: Definition files that set fields of the package. The error message
             names them.
 
     Returns:
@@ -159,14 +181,14 @@ def build_package(
         DefinitionError: If the package has no application, or an application has
             no `name`.
     """
-    paths = tuple(paths)
+    files = tuple(files)
     problem = _find_package_problem(fields)
     if problem is not None:
-        files = ", ".join(f"'{path}'" for path in paths)
+        names = ", ".join(file.display_name for file in files)
         raise DefinitionError(
             f"The package {package_id!r} cannot be used, because its definition is "
-            f"incomplete or contradictory (definition files: {files}). {problem}",
-            paths=paths,
+            f"incomplete or contradictory (definition files: {names}). {problem}",
+            paths=[file.path for file in files],
         )
 
     version = fields.get("version")
