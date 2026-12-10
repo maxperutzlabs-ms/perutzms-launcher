@@ -1,0 +1,438 @@
+"""Package definitions: loading definition files and validating packages.
+
+A definition file is TOML. Its `packages` table holds one table per package ID, and
+each package holds an `applications` table with one table per application ID. The
+format is documented for users in `docs/configuration.md`.
+
+Validation runs in two stages, because a file may set only some fields of a package
+that another file defines. `load_definition_file()` checks the type and form of every
+field that is present. `build_package()` checks that a package is complete after the
+files have been merged, and returns its definition.
+"""
+
+from __future__ import annotations
+
+import re
+import tomllib
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
+from enum import StrEnum
+from pathlib import Path
+from typing import Any, NoReturn
+from urllib.parse import urlsplit
+
+from packaging.specifiers import InvalidSpecifier, SpecifierSet
+from packaging.utils import InvalidName, canonicalize_name
+
+from perutzms_launcher.errors import DefinitionError
+
+
+class Source(StrEnum):
+    """Source that a package is installed from."""
+
+    PYPI = "pypi"
+    GIT = "git"
+
+
+@dataclass(frozen=True)
+class ApplicationDefinition:
+    """Definition of one application of a package.
+
+    Attributes:
+        id: Application ID, unique within its package.
+        name: Name shown in the launcher.
+        entry_point: Name of the executable to launch. None for an install-only
+            application, which has nothing to launch.
+        description: Description shown in the launcher, or None.
+        visible: Whether the launcher shows the application.
+        documentation: Web address of the documentation, or None.
+    """
+
+    id: str
+    name: str
+    entry_point: str | None
+    description: str | None
+    visible: bool
+    documentation: str | None
+
+
+@dataclass(frozen=True)
+class PackageDefinition:
+    """Complete definition of a package and its applications.
+
+    Attributes:
+        id: Package ID, which identifies the package across definition files.
+        distribution: Name of the Python package that `uv` installs.
+        source: Source that the package is installed from.
+        url: Address of the git repository. None for a PyPI source.
+        tag: Release tag of the git repository to install. None for a PyPI source.
+        extras: Extras to install, as written in the definition.
+        version: Version constraint of a PyPI source, or None.
+        applications: Applications of the package, keyed by application ID.
+    """
+
+    id: str
+    distribution: str
+    source: Source
+    url: str | None
+    tag: str | None
+    extras: tuple[str, ...]
+    version: SpecifierSet | None
+    applications: Mapping[str, ApplicationDefinition]
+
+
+@dataclass(frozen=True)
+class DefinitionFile:
+    """Package fields as set in one definition file.
+
+    Attributes:
+        path: Path of the definition file.
+        packages: Fields set in the file, keyed by package ID. The `applications`
+            entry of a package holds the fields of each application, keyed by
+            application ID. Only the fields that the file sets are present.
+    """
+
+    path: Path
+    packages: dict[str, dict[str, Any]]
+
+
+def load_definition_file(path: Path) -> DefinitionFile:
+    """Read a definition file and check the form of every field it sets.
+
+    Fields that are missing are not an error, because another definition file can
+    set them. `build_package()` checks completeness after merging.
+
+    Args:
+        path: Path of the definition file.
+
+    Returns:
+        The package fields that the file sets.
+
+    Raises:
+        DefinitionError: If the file cannot be read or is not UTF-8 text.
+        DefinitionError: If the file is not valid TOML.
+        DefinitionError: If the file contains an unknown field, or a field with a
+            value of the wrong type or form.
+    """
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8-sig"))
+    except OSError as error:
+        raise DefinitionError(
+            f"The definition file '{path}' cannot be read. "
+            "Check that it exists and that you have access to it.",
+            paths=[path],
+        ) from error
+    except UnicodeDecodeError as error:
+        raise DefinitionError(
+            f"The definition file '{path}' is not saved as UTF-8 text. "
+            "Save it again with the encoding UTF-8.",
+            paths=[path],
+        ) from error
+    except tomllib.TOMLDecodeError as error:
+        raise DefinitionError(
+            f"The definition file '{path}' has a syntax error: {error}. "
+            "Correct the file as described in the configuration documentation.",
+            paths=[path],
+        ) from error
+    return DefinitionFile(path=path, packages=_check_file(data, path))
+
+
+def build_package(
+    package_id: str, fields: Mapping[str, Any], paths: Iterable[Path]
+) -> PackageDefinition:
+    """Check that a package is complete and return its definition.
+
+    Args:
+        package_id: ID of the package.
+        fields: Fields of the package, merged from all definition files and checked
+            by `load_definition_file()`.
+        paths: Definition files that set fields of the package. The error message
+            names them.
+
+    Returns:
+        The definition of the package. Applications without `visible` are visible.
+
+    Raises:
+        DefinitionError: If `distribution` or `source` is missing.
+        DefinitionError: If a git source lacks `url` or `tag`, or has `version`.
+        DefinitionError: If a PyPI source has `url` or `tag`.
+        DefinitionError: If the package has no application, or an application has
+            no `name`.
+    """
+    paths = tuple(paths)
+    problem = _find_package_problem(fields)
+    if problem is not None:
+        files = ", ".join(f"'{path}'" for path in paths)
+        raise DefinitionError(
+            f"The package {package_id!r} cannot be used, because its definition is "
+            f"incomplete or contradictory (definition files: {files}). {problem}",
+            paths=paths,
+        )
+
+    version = fields.get("version")
+    return PackageDefinition(
+        id=package_id,
+        distribution=fields["distribution"],
+        source=Source(fields["source"]),
+        url=fields.get("url"),
+        tag=fields.get("tag"),
+        extras=tuple(fields.get("extras", ())),
+        version=None if version is None else SpecifierSet(version),
+        applications={
+            application_id: ApplicationDefinition(
+                id=application_id,
+                name=application["name"],
+                entry_point=application.get("entry_point"),
+                description=application.get("description"),
+                visible=application.get("visible", True),
+                documentation=application.get("documentation"),
+            )
+            for application_id, application in fields["applications"].items()
+        },
+    )
+
+
+def _check_file(data: dict[str, Any], path: Path) -> dict[str, dict[str, Any]]:
+    _check_known_keys(data, {"packages"}, path, "At the top level")
+    packages = data.get("packages", {})
+    if not isinstance(packages, dict):
+        _raise_invalid(path, "At the top level", "'packages' must be a table.")
+
+    for package_id, package in packages.items():
+        location = f"In the package {package_id!r}"
+        if not isinstance(package, dict):
+            _raise_invalid(path, location, "the package must be a table.")
+        _check_fields(package, _PACKAGE_CHECKS, {"applications"}, path, location)
+
+        applications = package.get("applications", {})
+        if not isinstance(applications, dict):
+            _raise_invalid(path, location, "'applications' must be a table.")
+        for application_id, application in applications.items():
+            location = (
+                f"In the application {application_id!r} of the package {package_id!r}"
+            )
+            if not isinstance(application, dict):
+                _raise_invalid(path, location, "the application must be a table.")
+            _check_fields(application, _APPLICATION_CHECKS, set(), path, location)
+    return packages
+
+
+def _check_fields(
+    table: dict[str, Any],
+    checks: Mapping[str, Callable[[Any], str | None]],
+    other_keys: set[str],
+    path: Path,
+    location: str,
+) -> None:
+    _check_known_keys(table, set(checks) | other_keys, path, location)
+    for key, value in table.items():
+        if key in checks and (problem := checks[key](value)) is not None:
+            _raise_invalid(path, location, f"the field {key!r} {problem}")
+
+
+def _check_known_keys(
+    table: dict[str, Any], known: set[str], path: Path, location: str
+) -> None:
+    for key in table:
+        if key not in known:
+            allowed = ", ".join(repr(name) for name in sorted(known))
+            _raise_invalid(
+                path,
+                location,
+                f"the field {key!r} is unknown. Check its spelling. "
+                f"Allowed fields: {allowed}.",
+            )
+
+
+def _raise_invalid(path: Path, location: str, detail: str) -> NoReturn:
+    raise DefinitionError(
+        f"The definition file '{path}' is invalid. {location}, {detail}",
+        paths=[path],
+    )
+
+
+def _find_package_problem(fields: Mapping[str, Any]) -> str | None:
+    if "distribution" not in fields:
+        return "Add the field 'distribution' with the name of the package to install."
+    if "source" not in fields:
+        return "Add the field 'source' with the value 'pypi' or 'git'."
+    if fields["source"] == Source.GIT:
+        if "url" not in fields:
+            return "A git source needs the field 'url' with the repository address."
+        if "tag" not in fields:
+            return "A git source needs the field 'tag' with the release tag to install."
+        if "version" in fields:
+            return (
+                "A git source installs the release tag in 'tag' and cannot have a "
+                "version constraint. Remove the field 'version'."
+            )
+    else:
+        present = [key for key in ("url", "tag") if key in fields]
+        if present:
+            names = " and ".join(repr(key) for key in present)
+            return f"A PyPI source has no repository. Remove {names}."
+    applications = fields.get("applications", {})
+    if not applications:
+        return (
+            "Add at least one application, in a table "
+            "[packages.<package ID>.applications.<application ID>]."
+        )
+    for application_id, application in applications.items():
+        if "name" not in application:
+            return (
+                f"The application {application_id!r} has no field 'name'. "
+                "Add the name to show in the launcher."
+            )
+    return None
+
+
+_ENTRY_POINT_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+
+def _check_distribution(value: Any) -> str | None:
+    if not _is_valid_name(value):
+        return (
+            f"must be a package name, such as 'rawtrace-qc', not {value!r}. "
+            "Use only letters, digits, '.', '_' and '-', and start and end with a "
+            "letter or digit."
+        )
+    return None
+
+
+def _check_source(value: Any) -> str | None:
+    if value not in Source:
+        return f"must be 'pypi' or 'git', not {value!r}."
+    return None
+
+
+def _check_git_url(value: Any) -> str | None:
+    if not _is_url(value, {"https", "ssh"}):
+        return (
+            "must be the address of a git repository that starts with 'https://' "
+            f"or 'ssh://', not {value!r}."
+        )
+    parts = urlsplit(value)
+    if parts.password is not None or (parts.scheme == "https" and parts.username):
+        return (
+            "must not contain a user name, password or access token. Remove them "
+            "from the address. Git asks for your sign-in when it needs it, for "
+            "example through Git Credential Manager."
+        )
+    if parts.query or parts.fragment:
+        return (
+            f"must be the address of the repository without '?' or '#', not {value!r}."
+        )
+    return None
+
+
+def _check_tag(value: Any) -> str | None:
+    if not isinstance(value, str) or not value or "#" in value or _has_space(value):
+        return (
+            f"must be a release tag without spaces or '#', such as 'v1.2.0', not "
+            f"{value!r}."
+        )
+    return None
+
+
+def _check_extras(value: Any) -> str | None:
+    if not isinstance(value, list) or not all(_is_valid_name(e) for e in value):
+        return (
+            f'must be a list of extra names, such as ["gui"], not {value!r}. '
+            "Use only letters, digits, '.', '_' and '-' in the names, and start "
+            "and end them with a letter or digit."
+        )
+    return None
+
+
+def _check_version(value: Any) -> str | None:
+    problem = (
+        f"must be a version constraint, such as '>=0.3, <0.4', not {value!r}. "
+        "For exactly one version, write '==0.3'. Leave the field out to allow "
+        "every version."
+    )
+    if not isinstance(value, str) or not value.strip():
+        return problem
+    try:
+        SpecifierSet(value)
+    except InvalidSpecifier:
+        return problem
+    return None
+
+
+def _check_entry_point(value: Any) -> str | None:
+    if not isinstance(value, str) or not _ENTRY_POINT_PATTERN.fullmatch(value):
+        return (
+            f"must be the bare name of a program, such as 'rawtrace-qc-gui', not "
+            f"{value!r}. Use only letters, digits, '.', '_' and '-', without a "
+            "folder, spaces or arguments."
+        )
+    return None
+
+
+def _check_name(value: Any) -> str | None:
+    if not isinstance(value, str) or not value.strip():
+        return f"must be a text and must not be empty, not {value!r}."
+    return None
+
+
+def _check_description(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return f"must be a text, not {value!r}."
+    return None
+
+
+def _check_visible(value: Any) -> str | None:
+    if not isinstance(value, bool):
+        return f"must be true or false, not {value!r}."
+    return None
+
+
+def _check_documentation(value: Any) -> str | None:
+    if not _is_url(value, {"http", "https"}):
+        return (
+            "must be a web address that starts with 'https://' or 'http://', "
+            f"not {value!r}."
+        )
+    return None
+
+
+def _is_valid_name(value: Any) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        canonicalize_name(value, validate=True)
+    except InvalidName:
+        return False
+    return True
+
+
+def _is_url(value: Any, schemes: set[str]) -> bool:
+    if not isinstance(value, str) or _has_space(value):
+        return False
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        return False
+    return parts.scheme in schemes and bool(parts.netloc)
+
+
+def _has_space(value: str) -> bool:
+    return any(character.isspace() for character in value)
+
+
+_PACKAGE_CHECKS: dict[str, Callable[[Any], str | None]] = {
+    "distribution": _check_distribution,
+    "source": _check_source,
+    "url": _check_git_url,
+    "tag": _check_tag,
+    "extras": _check_extras,
+    "version": _check_version,
+}
+
+_APPLICATION_CHECKS: dict[str, Callable[[Any], str | None]] = {
+    "entry_point": _check_entry_point,
+    "name": _check_name,
+    "description": _check_description,
+    "visible": _check_visible,
+    "documentation": _check_documentation,
+}

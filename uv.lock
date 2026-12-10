@@ -81,6 +81,7 @@ name = "perutzms-launcher"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "packaging" },
     { name = "pyside6-essentials" },
 ]
 
@@ -93,7 +94,10 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "pyside6-essentials", specifier = ">=6.12.1" }]
+requires-dist = [
+    { name = "packaging", specifier = ">=26.4" },
+    { name = "pyside6-essentials", specifier = ">=6.12.1" },
+]
 
 [package.metadata.requires-dev]
 dev = [

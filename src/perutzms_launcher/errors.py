@@ -1,0 +1,29 @@
+"""Exception types for expected launcher failures that the user sees."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from pathlib import Path
+
+
+class LauncherError(Exception):
+    """Base class for expected launcher errors.
+
+    The message of a launcher error is written for the user and is shown as it is.
+    """
+
+
+class DefinitionError(LauncherError):
+    """Raise when a definition file or a package defined in it is invalid.
+
+    Args:
+        message: Message for the user, which names the files.
+        paths: Definition files that the error is about.
+
+    Attributes:
+        paths: Definition files that the error is about.
+    """
+
+    def __init__(self, message: str, *, paths: Iterable[Path]) -> None:
+        self.paths = tuple(paths)
+        super().__init__(message)
