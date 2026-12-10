@@ -31,6 +31,9 @@ dependencies = [
     "pyside6-essentials>=6.12.1",
 ]
 
+[project.gui-scripts]
+perutzms-launcher = "perutzms_launcher.ui.app:main"
+
 [project.urls]
 Homepage = "https://github.com/maxperutzlabs-ms/perutzms-launcher"
 Repository = "https://github.com/maxperutzlabs-ms/perutzms-launcher"
