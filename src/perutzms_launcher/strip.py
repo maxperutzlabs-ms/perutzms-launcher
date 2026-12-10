@@ -1,0 +1,160 @@
+"""What the strip shows, and which actions each application offers.
+
+One refresh loads the configuration, reads the installed tools and reconciles
+them. The launcher does a refresh at start, on request and after every operation.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from enum import StrEnum
+
+from perutzms_launcher.configuration import load_configuration
+from perutzms_launcher.definitions import ApplicationDefinition, PackageDefinition
+from perutzms_launcher.errors import DefinitionError, UvError, UvNotFoundError
+from perutzms_launcher.installed import InstalledTool, read_installed_tools
+from perutzms_launcher.reconcile import PackageState, reconcile
+
+
+class Action(StrEnum):
+    """An action that the user can start on an application."""
+
+    LAUNCH = "launch"
+    INFORMATION = "information"
+    DOCUMENTATION = "documentation"
+    INSTALL = "install"
+    UPDATE = "update"
+    """Upgrade the installed tool to the newest version its installation allows.
+
+    A changed configuration is applied by a reinstall, not by an update."""
+    REINSTALL = "reinstall"
+    """Install the package again, to apply an installation change."""
+    UNINSTALL = "uninstall"
+
+
+@dataclass(frozen=True)
+class StripApplication:
+    """An application shown in the strip, with its state and actions.
+
+    Attributes:
+        application: Definition of the application.
+        package: Definition of the application's package.
+        state: Installation state of the package, or None if it is unknown
+            because `uv` could not be asked.
+        installed: The installed tool of the package, or None if it is not
+            installed or its state is unknown.
+        click: The action of a left-click.
+        actions: The actions of the context menu, in the order they are shown.
+    """
+
+    application: ApplicationDefinition
+    package: PackageDefinition
+    state: PackageState | None
+    installed: InstalledTool | None
+    click: Action
+    actions: tuple[Action, ...]
+
+
+@dataclass(frozen=True)
+class StripState:
+    """Everything the strip shows after a refresh.
+
+    Attributes:
+        applications: The visible applications, in the order of the configuration.
+        problems: Problems with the definition files.
+        unreferenced: Installed tools that no configured package installs, except
+            the launcher itself.
+        broken: Names of broken tools that no configured package installs, except
+            the launcher itself. A broken tool of a configured package shows as
+            not installed instead.
+        uv_problem: The error if `uv` is missing or its list of tools could not
+            be read, otherwise None. Then the state of every package is unknown.
+    """
+
+    applications: tuple[StripApplication, ...]
+    problems: tuple[DefinitionError, ...]
+    unreferenced: tuple[InstalledTool, ...]
+    broken: tuple[str, ...]
+    uv_problem: UvNotFoundError | UvError | None
+
+
+def refresh() -> StripState:
+    """Read the configuration and the installed tools, and derive the strip.
+
+    Hidden applications are left out of the strip, but their package is still
+    reconciled. If `uv` is missing or fails, the configuration is still shown,
+    and only the information and documentation actions are available.
+
+    Returns:
+        What the strip shows.
+    """
+    configuration = load_configuration()
+    try:
+        installed = read_installed_tools()
+    except (UvNotFoundError, UvError) as error:
+        statuses = [
+            (package, None, None) for package in configuration.packages.values()
+        ]
+        return StripState(
+            applications=_applications(statuses),
+            problems=configuration.problems,
+            unreferenced=(),
+            broken=(),
+            uv_problem=error,
+        )
+    reconciliation = reconcile(configuration, installed)
+    return StripState(
+        applications=_applications(
+            (status.package, status.state, status.installed)
+            for status in reconciliation.packages.values()
+        ),
+        problems=configuration.problems,
+        unreferenced=reconciliation.unreferenced,
+        broken=reconciliation.broken,
+        uv_problem=None,
+    )
+
+
+def _applications(
+    statuses: Iterable[
+        tuple[PackageDefinition, PackageState | None, InstalledTool | None]
+    ],
+) -> tuple[StripApplication, ...]:
+    return tuple(
+        StripApplication(
+            application=application,
+            package=package,
+            state=state,
+            installed=tool,
+            click=_click(application, state),
+            actions=_actions(application, state),
+        )
+        for package, state, tool in statuses
+        for application in package.applications.values()
+        if application.visible
+    )
+
+
+def _click(application: ApplicationDefinition, state: PackageState | None) -> Action:
+    if state is PackageState.NOT_INSTALLED:
+        return Action.INSTALL
+    if state is None or application.entry_point is None:
+        return Action.INFORMATION
+    return Action.LAUNCH
+
+
+def _actions(
+    application: ApplicationDefinition, state: PackageState | None
+) -> tuple[Action, ...]:
+    actions = [Action.INFORMATION]
+    if application.documentation is not None:
+        actions.append(Action.DOCUMENTATION)
+    if state is PackageState.NOT_INSTALLED:
+        actions.append(Action.INSTALL)
+    elif state is not None:
+        actions.append(Action.UPDATE)
+        if state is PackageState.INSTALLATION_CHANGE:
+            actions.append(Action.REINSTALL)
+        actions.append(Action.UNINSTALL)
+    return tuple(actions)

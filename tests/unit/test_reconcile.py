@@ -68,15 +68,17 @@ def reconcile_one(package: PackageDefinition, installed: InstalledTool) -> Recon
 
 
 class TestReconcile:
-    def test_reports_missing_package_and_unreferenced_tools_except_the_launcher(self) -> None:
+    def test_reports_missing_package_and_unreferenced_and_broken_tools_except_the_launcher(self) -> None:
         configuration = Configuration(packages={"demo": pypi_package()}, problems=())
         others = [tool("pycowsay"), tool("perutzms-launcher")]
+        broken = ("demo-tool", "cowsay", "perutzms-launcher")
 
-        result = reconcile(configuration, InstalledTools(tools={t.name: t for t in others}, broken=()))
+        result = reconcile(configuration, InstalledTools(tools={t.name: t for t in others}, broken=broken))
 
         status = result.packages["demo"]
         assert (status.state, status.installed) == (PackageState.NOT_INSTALLED, None)
         assert [t.name for t in result.unreferenced] == ["pycowsay"]
+        assert result.broken == ("cowsay",)
 
     @pytest.mark.parametrize(
         ("package", "installed"),

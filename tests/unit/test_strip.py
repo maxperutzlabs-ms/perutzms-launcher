@@ -1,0 +1,147 @@
+"""Unit tests for deriving the strip from the configuration and the installed tools."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from perutzms_launcher.errors import UvError, UvNotFoundError
+from perutzms_launcher.installed import InstalledTool, InstalledTools
+from perutzms_launcher.reconcile import PackageState
+from perutzms_launcher.strip import Action, StripState, refresh
+
+DEMO_DEFINITION = """
+[packages.demo]
+distribution = "demo-tool"
+source = "pypi"
+extras = ["gui"]
+
+[packages.demo.applications.gui]
+name = "Demo"
+entry_point = "demo-tool"
+documentation = "https://example.org/demo"
+
+[packages.demo.applications.cli]
+name = "Demo CLI"
+
+[packages.demo.applications.hidden]
+name = "Hidden"
+entry_point = "demo-hidden"
+visible = false
+"""
+
+
+def tool(name: str, extras: tuple[str, ...] = ("gui",)) -> InstalledTool:
+    return InstalledTool(
+        name=name,
+        version="1.0",
+        requirement=None,
+        extras=extras,
+        directory=Path("tools") / name,
+        executables={name: Path("bin") / f"{name}.exe"},
+    )
+
+
+@pytest.fixture(autouse=True)
+def demo_definition(user_config_directory: Path) -> None:
+    definitions = user_config_directory / "definitions"
+    definitions.mkdir(parents=True)
+    (definitions / "demo.toml").write_text(DEMO_DEFINITION, encoding="utf-8")
+
+
+@pytest.fixture
+def fake_installed(monkeypatch: pytest.MonkeyPatch):
+    def install(*tools: InstalledTool, broken: tuple[str, ...] = (), error: Exception | None = None) -> None:
+        def read_installed_tools() -> InstalledTools:
+            if error is not None:
+                raise error
+            return InstalledTools(tools={t.name: t for t in tools}, broken=broken)
+
+        monkeypatch.setattr("perutzms_launcher.strip.read_installed_tools", read_installed_tools)
+
+    return install
+
+
+def demo_applications(state: StripState) -> dict[str, tuple[PackageState | None, Action, tuple[Action, ...]]]:
+    return {
+        app.application.id: (app.state, app.click, app.actions)
+        for app in state.applications
+        if app.package.id == "demo"
+    }
+
+
+class TestRefresh:
+    @pytest.mark.parametrize(
+        ("installed", "state", "gui_click", "cli_click", "operations"),
+        [
+            (None, PackageState.NOT_INSTALLED, Action.INSTALL, Action.INSTALL, (Action.INSTALL,)),
+            (
+                tool("demo-tool"),
+                PackageState.INSTALLED,
+                Action.LAUNCH,
+                Action.INFORMATION,
+                (Action.UPDATE, Action.UNINSTALL),
+            ),
+            (
+                tool("demo-tool", extras=()),
+                PackageState.INSTALLATION_CHANGE,
+                Action.LAUNCH,
+                Action.INFORMATION,
+                (Action.UPDATE, Action.REINSTALL, Action.UNINSTALL),
+            ),
+        ],
+    )
+    def test_each_state_gives_its_click_and_actions(
+        self, fake_installed, installed, state, gui_click, cli_click, operations
+    ) -> None:
+        fake_installed(*([installed] if installed else []))
+
+        result = refresh()
+
+        assert demo_applications(result) == {
+            "gui": (state, gui_click, (Action.INFORMATION, Action.DOCUMENTATION, *operations)),
+            "cli": (state, cli_click, (Action.INFORMATION, *operations)),
+        }
+        assert all(app.installed is installed for app in result.applications if app.package.id == "demo")
+
+    def test_shows_visible_applications_in_order_with_problems_and_reconciles_hidden_ones(
+        self, fake_installed, user_config_directory
+    ) -> None:
+        definitions = user_config_directory / "definitions"
+        (definitions / "broken.toml").write_text("[packages\n", encoding="utf-8")
+        (definitions / "hide.toml").write_text(
+            "[packages.rawtrace-qc.applications.gui]\nvisible = false\n", encoding="utf-8"
+        )
+        fake_installed(tool("rawtrace-qc"), tool("pycowsay"), broken=("cowsay",))
+
+        state = refresh()
+
+        assert [app.application.name for app in state.applications] == ["XlsxPress", "Demo", "Demo CLI"]
+        assert len(state.problems) == 1
+        assert [t.name for t in state.unreferenced] == ["pycowsay"]
+        assert state.broken == ("cowsay",)
+        assert state.uv_problem is None
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            UvNotFoundError("uv is missing"),
+            UvError("unreadable", command=["uv"], returncode=0, stdout="?", stderr=""),
+        ],
+    )
+    def test_uv_problem_keeps_configuration_and_problems_but_leaves_only_information(
+        self, fake_installed, user_config_directory, error
+    ) -> None:
+        (user_config_directory / "definitions" / "broken.toml").write_text("[packages\n", encoding="utf-8")
+        fake_installed(error=error)
+
+        state = refresh()
+
+        assert state.uv_problem is error
+        assert len(state.problems) == 1
+        assert len(state.applications) == 4
+        assert demo_applications(state) == {
+            "gui": (None, Action.INFORMATION, (Action.INFORMATION, Action.DOCUMENTATION)),
+            "cli": (None, Action.INFORMATION, (Action.INFORMATION,)),
+        }
+        assert all(app.installed is None for app in state.applications)

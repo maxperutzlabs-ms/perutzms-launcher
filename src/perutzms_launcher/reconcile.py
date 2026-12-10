@@ -43,17 +43,21 @@ class PackageStatus:
 
 @dataclass(frozen=True)
 class Reconciliation:
-    """State of every configured package, and the installed tools nobody configured.
+    """State of every configured package, and the tools that no package installs.
 
     Attributes:
         packages: State of each package, keyed by package ID, in the order of the
             configuration.
         unreferenced: Installed tools that no package of the configuration
             installs, except the launcher itself.
+        broken: Names of broken tools that no package of the configuration
+            installs, except the launcher itself. A broken tool of a configured
+            package makes the package not installed instead.
     """
 
     packages: Mapping[str, PackageStatus]
     unreferenced: tuple[InstalledTool, ...]
+    broken: tuple[str, ...]
 
 
 def reconcile(
@@ -71,13 +75,18 @@ def reconcile(
         installed: The installed tools.
 
     Returns:
-        The state of each configured package and the unreferenced tools.
+        The state of each configured package, and the unreferenced and broken
+        tools.
     """
     tools: dict[str, InstalledTool] = {
         canonicalize_name(tool.name): tool for tool in installed.tools.values()
     }
+    broken: dict[str, str] = {
+        canonicalize_name(name): name for name in installed.broken
+    }
     statuses: dict[str, PackageStatus] = {}
     for package_id, package in configuration.packages.items():
+        broken.pop(canonicalize_name(package.distribution), None)
         tool = tools.pop(canonicalize_name(package.distribution), None)
         if tool is None:
             state = PackageState.NOT_INSTALLED
@@ -89,7 +98,12 @@ def reconcile(
             package=package, state=state, installed=tool
         )
     tools.pop(_LAUNCHER_DISTRIBUTION, None)
-    return Reconciliation(packages=statuses, unreferenced=tuple(tools.values()))
+    broken.pop(_LAUNCHER_DISTRIBUTION, None)
+    return Reconciliation(
+        packages=statuses,
+        unreferenced=tuple(tools.values()),
+        broken=tuple(broken.values()),
+    )
 
 
 def _is_installed_as_configured(
