@@ -23,9 +23,8 @@ def configure_logging() -> Path:
     Returns:
         The path of the log file.
     """
-    directory = system.user_log_directory()
-    directory.mkdir(parents=True, exist_ok=True)
-    path = directory / LOG_FILE_NAME
+    path = log_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
     logger = logging.getLogger("perutzms_launcher")
     logger.setLevel(logging.INFO)
     handler = RotatingFileHandler(
@@ -36,3 +35,8 @@ def configure_logging() -> Path:
     )
     logger.addHandler(handler)
     return path
+
+
+def log_file() -> Path:
+    """Return the path of the launcher's log file, which may not exist yet."""
+    return system.user_log_directory() / LOG_FILE_NAME

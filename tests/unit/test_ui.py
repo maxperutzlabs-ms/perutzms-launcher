@@ -12,7 +12,7 @@ from itertools import combinations
 from pathlib import Path
 
 import pytest
-from perutzms_launcher.errors import TRY_AGAIN, UvNotFoundError
+from perutzms_launcher.errors import TRY_AGAIN, LaunchError, UvNotFoundError
 from perutzms_launcher.installed import InstalledTool, InstalledTools
 from perutzms_launcher.reconcile import PackageState
 from perutzms_launcher.settings import Placement, Settings, load_settings
@@ -93,6 +93,47 @@ def refreshed(qt_application, window: StripWindow) -> Callable[[], StripWindow]:
 
 def message_texts(window: StripWindow) -> list[str]:
     return [box.text() for box in window.findChildren(QtWidgets.QMessageBox)]
+
+
+class FakeProcess:
+    def __init__(self) -> None:
+        self.returncode: int | None = None
+
+    def poll(self) -> int | None:
+        return self.returncode
+
+
+@pytest.fixture
+def opened_urls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    urls: list[str] = []
+
+    def open_url(url) -> bool:
+        urls.append(url.toLocalFile() or url.toString())
+        return True
+
+    monkeypatch.setattr(QtGui.QDesktopServices, "openUrl", open_url)
+    return urls
+
+
+@pytest.fixture
+def fake_launch(monkeypatch: pytest.MonkeyPatch):
+    calls: list[str] = []
+    outcome: dict[str, object] = {}
+
+    def launch(application, tool):
+        calls.append(application.name)
+        if "wait" in outcome:
+            outcome["wait"].wait(5)
+        if "error" in outcome:
+            raise outcome["error"]
+        return outcome.get("process") or FakeProcess()
+
+    monkeypatch.setattr("perutzms_launcher.ui.window.launch", launch)
+    return calls, outcome
+
+
+def menu_action(button: QtWidgets.QToolButton, text: str) -> QtGui.QAction:
+    return next(action for action in button.actions() if action.text() == text)
 
 
 class TestStripWindow:
@@ -230,6 +271,93 @@ class TestStripWindow:
 
         assert window.x() == area.left()
         assert window.y() == area.top() + (area.height() - window.height()) // 2
+
+
+class TestApplicationActions:
+    @pytest.mark.parametrize(
+        ("tools", "error", "index", "launched", "information"),
+        [
+            ((tool("rawtrace-qc", ("gui",)),), None, 0, ["RawTrace QC"], None),
+            ((tool("xlsxpress"),), None, 1, [], "install-only"),
+            ((), UV_PROBLEM, 0, [], "Unknown"),
+        ],
+    )
+    def test_left_click_launches_or_shows_information(
+        self, qt_application, fake_installed, fake_launch, refreshed, tools, error, index, launched, information
+    ) -> None:
+        fake_installed(*tools, error=error)
+        calls, _ = fake_launch
+        window = refreshed()
+        button = window.application_buttons[index]
+
+        button.click()
+        wait_until(qt_application, button.isEnabled)
+
+        assert calls == launched
+        texts = message_texts(window)
+        assert len(texts) == (information is not None)
+        if information is not None:
+            assert information in texts[0]
+
+    def test_second_click_is_ignored_while_starting_and_finished_processes_are_dropped(
+        self, qt_application, fake_installed, fake_launch, refreshed
+    ) -> None:
+        fake_installed(tool("rawtrace-qc", ("gui",)))
+        calls, outcome = fake_launch
+        window = refreshed()
+        button = window.application_buttons[0]
+        finished, running = FakeProcess(), FakeProcess()
+        outcome["process"] = finished
+        button.click()
+        wait_until(qt_application, button.isEnabled)
+        finished.returncode = 0
+        release = threading.Event()
+        outcome.update(process=running, wait=release)
+
+        button.click()
+        button.click()
+        assert not button.isEnabled()
+        release.set()
+        wait_until(qt_application, button.isEnabled)
+
+        assert len(calls) == 2
+        assert window.processes == [running]
+
+    @pytest.mark.parametrize("output_path", [None, Path("rawtrace-qc-gui.log")])
+    def test_launch_error_shows_its_message_and_output(
+        self, qt_application, fake_installed, fake_launch, opened_urls, refreshed, output_path
+    ) -> None:
+        fake_installed(tool("rawtrace-qc", ("gui",)))
+        _, outcome = fake_launch
+        outcome["error"] = LaunchError("RawTrace QC stopped.", output_path=output_path)
+        window = refreshed()
+        button = window.application_buttons[0]
+
+        button.click()
+        wait_until(qt_application, button.isEnabled)
+
+        [box] = window.findChildren(QtWidgets.QMessageBox)
+        assert box.text() == "RawTrace QC stopped."
+        buttons = [b for b in box.buttons() if b.text() == "Show output"]
+        assert len(buttons) == (output_path is not None)
+        if buttons:
+            buttons[0].click()
+            assert [Path(url) for url in opened_urls] == [output_path]
+
+    def test_documentation_opens_in_the_browser(self, fake_installed, opened_urls, refreshed) -> None:
+        fake_installed()
+        window = refreshed()
+
+        menu_action(window.application_buttons[0], "Documentation").trigger()
+
+        assert opened_urls == ["https://github.com/maxperutzlabs-ms/rawtrace-qc"]
+
+    @pytest.mark.parametrize(("text", "is_file"), [("Show log", True), ("Open log folder", False)])
+    def test_strip_menu_opens_the_log(self, window, opened_urls, user_log_directory, text, is_file) -> None:
+        next(action for action in window.menu.actions() if action.text() == text).trigger()
+
+        expected = user_log_directory / "perutzms-launcher.log" if is_file else user_log_directory
+        assert [Path(url) for url in opened_urls] == [expected]
 
 
 class TestRunInBackground:

@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+import html
+import subprocess
+from collections.abc import Callable
 from dataclasses import replace
-from typing import cast
+from functools import partial
+from pathlib import Path
+from typing import Any, cast
 
-from PySide6.QtCore import QSize, Qt, Slot
+from PySide6.QtCore import QSize, Qt, QUrl, Slot
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
     QContextMenuEvent,
+    QDesktopServices,
     QGuiApplication,
     QResizeEvent,
     QScreen,
@@ -19,15 +25,20 @@ from PySide6.QtWidgets import (
     QBoxLayout,
     QLayout,
     QMenu,
+    QMessageBox,
     QStyle,
     QToolButton,
     QWidget,
 )
 
 from perutzms_launcher import strip
+from perutzms_launcher.definitions import Source
+from perutzms_launcher.errors import LaunchError
+from perutzms_launcher.launch import launch
+from perutzms_launcher.logs import log_file
 from perutzms_launcher.reconcile import PackageState
 from perutzms_launcher.settings import Placement, Settings, save_settings
-from perutzms_launcher.strip import StripApplication, StripState
+from perutzms_launcher.strip import Action, StripApplication, StripState
 from perutzms_launcher.ui.icons import ICON_SIZE, application_icon
 from perutzms_launcher.ui.messages import report_unexpected_error, show_message
 from perutzms_launcher.ui.worker import run_in_background
@@ -39,6 +50,11 @@ _STATE_TEXT = {
     PackageState.NOT_INSTALLED: "Not installed",
     PackageState.INSTALLATION_CHANGE: "Installed, but differently from its definition",
     None: "Unknown: the launcher could not check which tools are installed",
+}
+
+_ACTION_TEXT = {
+    Action.INFORMATION: "Information",
+    Action.DOCUMENTATION: "Documentation",
 }
 
 _PLACEMENT_TEXT = {
@@ -57,10 +73,15 @@ class StripWindow(QWidget):
     a normal window it is horizontal and has a title bar. The strip is as long as
     its icons need. After the icons are notices for a `uv` problem and for
     problems with the definition files, and a menu button. Right-clicking the
-    strip opens the same menu.
+    strip opens the same menu; right-clicking an icon opens the actions of its
+    application.
 
     Args:
         settings: The launcher's settings; the placement is taken from them.
+
+    Attributes:
+        processes: The launched applications that may still run. Finished ones
+            are dropped at the next launch.
     """
 
     def __init__(self, settings: Settings | None = None) -> None:
@@ -69,7 +90,14 @@ class StripWindow(QWidget):
         self._settings = Settings() if settings is None else settings
         self._state: StripState | None = None
         self.application_buttons: list[QToolButton] = []
+        self.processes: list[subprocess.Popen[Any]] = []
         self._refreshing = False
+        self._starting: set[tuple[str, str]] = set()
+        self._handlers: dict[Action, Callable[[StripApplication], None]] = {
+            Action.LAUNCH: self._launch,
+            Action.INFORMATION: self._show_information,
+            Action.DOCUMENTATION: self._open_documentation,
+        }
 
         self._layout = QBoxLayout(QBoxLayout.Direction.TopToBottom, self)
         self._layout.setSizeConstraint(QLayout.SizeConstraint.SetFixedSize)
@@ -110,6 +138,14 @@ class StripWindow(QWidget):
                 )
             )
             self.placement_actions[placement] = action
+        self.menu.addSeparator()
+        self.menu.addAction("Show log").triggered.connect(
+            lambda: self._open_file(log_file())
+        )
+        self.menu.addAction("Open log folder").triggered.connect(
+            lambda: self._open_file(log_file().parent)
+        )
+        self.menu.addSeparator()
         self.menu.addAction("Quit").triggered.connect(QApplication.quit)
         self._menu_button = QToolButton(self)
         self._menu_button.setText("☰")
@@ -239,7 +275,91 @@ class StripWindow(QWidget):
             _STATE_TEXT[application.state],
         ]
         button.setToolTip("\n".join(line for line in lines if line))
+        button.setEnabled(_key(application) not in self._starting)
+        if handler := self._handlers.get(application.click):
+            button.clicked.connect(partial(handler, application))
+        button.setContextMenuPolicy(Qt.ContextMenuPolicy.ActionsContextMenu)
+        for action in application.actions:
+            if handler := self._handlers.get(action):
+                menu_action = QAction(_ACTION_TEXT[action], button)
+                menu_action.triggered.connect(partial(handler, application))
+                button.addAction(menu_action)
         return button
+
+    def _launch(self, application: StripApplication) -> None:
+        key = _key(application)
+        tool = application.installed
+        if tool is None:
+            return
+        self._starting.add(key)
+        self._enable_buttons(key, False)
+        run_in_background(
+            self,
+            partial(launch, application.application, tool),
+            partial(self._launched, key),
+            partial(self._launch_failed, application, key),
+        )
+
+    def _launched(self, key: tuple[str, str], process: subprocess.Popen[Any]) -> None:
+        self._launch_finished(key)
+        self.processes = [
+            running for running in [*self.processes, process] if running.poll() is None
+        ]
+
+    def _launch_failed(
+        self, application: StripApplication, key: tuple[str, str], error: Exception
+    ) -> None:
+        self._launch_finished(key)
+        if not isinstance(error, LaunchError):
+            report_unexpected_error(self, error)
+            return
+        box = show_message(self, application.application.name, str(error))
+        if (output_path := error.output_path) is not None:
+            box.addButton(
+                "Show output", QMessageBox.ButtonRole.ActionRole
+            ).clicked.connect(lambda: self._open_file(output_path))
+
+    def _launch_finished(self, key: tuple[str, str]) -> None:
+        self._starting.discard(key)
+        self._enable_buttons(key, True)
+
+    def _enable_buttons(self, key: tuple[str, str], enabled: bool) -> None:
+        if self._state is None:
+            return
+        for application, button in zip(
+            self._state.applications, self.application_buttons, strict=True
+        ):
+            if _key(application) == key:
+                button.setEnabled(enabled)
+
+    def _show_information(self, application: StripApplication) -> None:
+        box = show_message(
+            self,
+            application.application.name,
+            _information_text(application),
+            QMessageBox.Icon.Information,
+        )
+        box.setTextFormat(Qt.TextFormat.RichText)
+        box.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+
+    def _open_documentation(self, application: StripApplication) -> None:
+        if application.application.documentation is not None:
+            self._open(
+                QUrl(application.application.documentation),
+                "Open it in your web browser.",
+            )
+
+    def _open_file(self, path: Path) -> None:
+        self._open(QUrl.fromLocalFile(str(path)), "Open it in Explorer.")
+
+    def _open(self, url: QUrl, advice: str) -> None:
+        if not QDesktopServices.openUrl(url):
+            location = url.toLocalFile() or url.toString()
+            show_message(
+                self,
+                "Could not open",
+                f"The launcher could not open {location}. {advice}",
+            )
 
     def _notice_button(
         self, pixmap: QStyle.StandardPixmap, tooltip: str
@@ -265,3 +385,40 @@ class StripWindow(QWidget):
                 "Problems with definition files",
                 f"Some definition files have problems:\n\n{problems}",
             )
+
+
+def _key(application: StripApplication) -> tuple[str, str]:
+    return application.package.id, application.application.id
+
+
+def _information_text(application: StripApplication) -> str:
+    definition = application.application
+    package = application.package
+    rows = [("State", _STATE_TEXT[application.state])]
+    if application.installed is not None:
+        rows.append(("Installed version", application.installed.version))
+    rows += [("Package", package.id), ("Python package", package.distribution)]
+    if package.source is Source.PYPI:
+        rows.append(("Source", "PyPI"))
+        rows.append(("Versions", str(package.version) if package.version else "any"))
+    else:
+        rows.append(("Source", f"{package.url}, tag {package.tag}"))
+    rows.append(("Extras", ", ".join(package.extras) or "none"))
+    rows.append(
+        (
+            "Program",
+            definition.entry_point or "none: install-only, nothing to launch",
+        )
+    )
+    cells = "".join(
+        f"<tr><td>{html.escape(label)}:</td><td>{html.escape(value)}</td></tr>"
+        for label, value in rows
+    )
+    lines = [f"<b>{html.escape(definition.name)}</b>"]
+    if definition.description:
+        lines.append(html.escape(definition.description))
+    text = f"<p>{'<br>'.join(lines)}</p><table>{cells}</table>"
+    if definition.documentation is not None:
+        url = html.escape(definition.documentation)
+        text += f'<p>Documentation: <a href="{url}">{url}</a></p>'
+    return text
