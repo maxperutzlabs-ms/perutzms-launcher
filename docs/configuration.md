@@ -22,6 +22,8 @@ documentation = "https://github.com/maxperutzlabs-ms/rawtrace-qc"
 
 The name after `packages.` is the package ID, and the name after `applications.` is the application ID. IDs identify a package and its applications across definition files, so they must not change. An application ID must be unique within its package.
 
+The application ID is a name you choose, not the program to start (that is `entry_point`). Name it after the role of the application in its package, for example `gui`, `cli` or `viewer`, and not after the program. The ID then stays the same when a tool renames its program, and files that change the application keep working.
+
 A file may set only some fields of a package that another file defines, for example only `visible = false` for an application. The launcher checks that every package is complete after it has combined all files.
 
 The launcher rejects a field it does not know, so that a misspelled field is not ignored without notice.
@@ -64,7 +66,7 @@ source = "git"
 url = "https://github.com/maxperutzlabs-ms/xlsxpress"
 tag = "v0.4.0"
 
-[packages.xlsxpress.applications.xlsxpress]
+[packages.xlsxpress.applications.cli]
 name = "XlsxPress"
 description = "Opens text tables in Excel without changing their values"
 ```
