@@ -11,6 +11,7 @@ entry_point = "rawtrace-qc-gui"
 name = "RawTrace QC"
 description = "Interactive quality control reports from mass spectrometry raw files"
 documentation = "https://github.com/maxperutzlabs-ms/rawtrace-qc"
+icon = "rawtrace-qc"
 
 [packages.xlsxpress]
 distribution = "xlsxpress"
@@ -20,3 +21,4 @@ source = "pypi"
 name = "XlsxPress"
 description = "Opens text and Parquet tables in Excel without changing their values"
 documentation = "https://github.com/maxperutzlabs-ms/xlsxpress"
+icon = "xlsxpress"

@@ -18,7 +18,11 @@ from perutzms_launcher.merge import Configuration
 from perutzms_launcher.reconcile import PackageState, Reconciliation, reconcile
 
 GIT_URL = "https://example.org/lab/demo-tool"
-APPLICATIONS = {"gui": ApplicationDefinition("gui", "Demo", "demo-tool", None, True, None)}
+APPLICATIONS = {
+    "gui": ApplicationDefinition(
+        id="gui", name="Demo", entry_point="demo-tool", description=None, visible=True, documentation=None, icon=None
+    )
+}
 
 
 def pypi_package(version: str | None = None, extras: tuple[str, ...] = ("gui",)) -> PackageDefinition:

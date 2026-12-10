@@ -7,7 +7,17 @@ from perutzms_launcher import operations
 from perutzms_launcher.definitions import ApplicationDefinition, PackageDefinition, Source
 from perutzms_launcher.installed import read_installed_tools
 
-APPLICATIONS = {"cowsay": ApplicationDefinition("cowsay", "Cowsay", "pycowsay", None, True, None)}
+APPLICATIONS = {
+    "cowsay": ApplicationDefinition(
+        id="cowsay",
+        name="Cowsay",
+        entry_point="pycowsay",
+        description=None,
+        visible=True,
+        documentation=None,
+        icon=None,
+    )
+}
 
 
 def pycowsay(extras: tuple[str, ...] = ()) -> PackageDefinition:

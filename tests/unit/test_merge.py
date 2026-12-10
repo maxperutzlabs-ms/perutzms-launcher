@@ -19,7 +19,12 @@ BUILT_IN = DefinitionFile(
             "source": "pypi",
             "extras": ["gui", "cli"],
             "applications": {
-                "gui": {"entry_point": "rawtrace-qc-gui", "name": "RawTrace QC", "description": "QC reports"}
+                "gui": {
+                    "entry_point": "rawtrace-qc-gui",
+                    "name": "RawTrace QC",
+                    "description": "QC reports",
+                    "icon": "rawtrace-qc",
+                }
             },
         },
         "xlsxpress": {"distribution": "xlsxpress", "source": "pypi", "applications": {"cli": {"name": "XlsxPress"}}},
@@ -39,7 +44,10 @@ class TestMergeDefinitions:
                 "rawtrace-qc": {
                     "version": ">=0.3",
                     "extras": ["gui"],
-                    "applications": {"gui": {"name": "QC"}, "cli": {"name": "QC CLI", "entry_point": "rawtrace-qc"}},
+                    "applications": {
+                        "gui": {"name": "QC", "icon": "qc"},
+                        "cli": {"name": "QC CLI", "entry_point": "rawtrace-qc"},
+                    },
                 }
             },
         )
@@ -53,7 +61,7 @@ class TestMergeDefinitions:
             SpecifierSet(">=0.3"),
         )
         gui = package.applications["gui"]
-        assert (gui.name, gui.entry_point, gui.description) == ("QC", "rawtrace-qc-gui", "QC reports")
+        assert (gui.name, gui.entry_point, gui.description, gui.icon) == ("QC", "rawtrace-qc-gui", "QC reports", "qc")
         assert package.applications["cli"].entry_point == "rawtrace-qc"
         assert list(configuration.packages) == ["rawtrace-qc", "xlsxpress"]
         assert configuration.problems == ()

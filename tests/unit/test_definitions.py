@@ -22,6 +22,7 @@ entry_point = "rawtrace-qc-gui"
 name = "RawTrace QC"
 description = "Interactive reports from mass spectrometry raw files"
 documentation = "https://github.com/maxperutzlabs-ms/rawtrace-qc"
+icon = "rawtrace-qc"
 
 [packages.xlsxpress]
 distribution = "xlsxpress"
@@ -60,7 +61,12 @@ class TestLoadDefinitionFile:
         )
         assert (rawtrace.url, rawtrace.tag) == (None, None)
         gui = rawtrace.applications["gui"]
-        assert (gui.entry_point, gui.name, gui.visible) == ("rawtrace-qc-gui", "RawTrace QC", True)
+        assert (gui.entry_point, gui.name, gui.visible, gui.icon) == (
+            "rawtrace-qc-gui",
+            "RawTrace QC",
+            True,
+            "rawtrace-qc",
+        )
         xlsxpress = packages["xlsxpress"]
         assert (xlsxpress.source, xlsxpress.url, xlsxpress.tag, xlsxpress.version) == (
             Source.GIT,
@@ -69,7 +75,13 @@ class TestLoadDefinitionFile:
             None,
         )
         cli = xlsxpress.applications["cli"]
-        assert (cli.entry_point, cli.description, cli.visible, cli.documentation) == (None, None, False, None)
+        assert (cli.entry_point, cli.description, cli.visible, cli.documentation, cli.icon) == (
+            None,
+            None,
+            False,
+            None,
+            None,
+        )
 
     def test_accepts_a_package_that_sets_only_some_fields(self, tmp_path: Path) -> None:
         path = write_definition_file(tmp_path, "[packages.rawtrace-qc.applications.gui]\nvisible = false\n")
@@ -102,6 +114,8 @@ class TestLoadDefinitionFile:
             ("[packages.p.applications.a]\nvisible = 'no'", "visible"),
             ("[packages.p.applications.a]\ndocumentation = 'file:///C:/docs.html'", "documentation"),
             ("[packages.p.applications.a]\ndocumentation = 'https://[x'", "documentation"),
+            ("[packages.p.applications.a]\nicon = 'icons/tool.svg'", "icon"),
+            ("[packages.p.applications.a]\nicon = 'my icon'", "icon"),
         ],
     )
     def test_raises_on_invalid_field_value(self, tmp_path: Path, text: str, key: str) -> None:

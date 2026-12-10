@@ -18,6 +18,7 @@ entry_point = "rawtrace-qc-gui"
 name = "RawTrace QC"
 description = "Interactive quality control reports from mass spectrometry raw files"
 documentation = "https://github.com/maxperutzlabs-ms/rawtrace-qc"
+icon = "rawtrace-qc"
 ```
 
 The name after `packages.` is the package ID, and the name after `applications.` is the application ID. IDs identify a package and its applications across definition files, so they must not change. An application ID must be unique within its package.
@@ -54,8 +55,11 @@ Every package needs at least one application.
 | `description` | no | Description to show in the launcher. |
 | `visible` | no | `true` (default) to show the application, `false` to hide it. A hidden application stays installed. |
 | `documentation` | no | Web address of the documentation. Starts with `https://` or `http://`. |
+| `icon` | no | Name of an icon that comes with the launcher, for example `"rawtrace-qc"`. Letters, digits, `.`, `_` and `-`, without a folder or spaces. |
 
 An application without an `entry_point` is install-only: you can install, update and uninstall it from the launcher, but it has nothing to start. Use it for a tool without a graphical interface, such as a command line tool.
+
+The `icon` field names one of the launcher's own icons; it is not a file. For now, the launcher shows every application with the initials of its name. A name that the launcher does not know is not an error: the application is shown with its initials.
 
 ## Where the files are
 

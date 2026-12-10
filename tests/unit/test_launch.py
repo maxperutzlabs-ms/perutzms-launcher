@@ -13,7 +13,15 @@ from perutzms_launcher.launch import launch
 
 
 def application(entry_point: str | None = "demo-app") -> ApplicationDefinition:
-    return ApplicationDefinition("app", "Demo App", entry_point, None, True, None)
+    return ApplicationDefinition(
+        id="app",
+        name="Demo App",
+        entry_point=entry_point,
+        description=None,
+        visible=True,
+        documentation=None,
+        icon=None,
+    )
 
 
 def tool(executables: dict[str, Path]) -> InstalledTool:

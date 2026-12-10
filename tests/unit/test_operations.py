@@ -13,7 +13,11 @@ from perutzms_launcher.definitions import ApplicationDefinition, PackageDefiniti
 from perutzms_launcher.errors import UvError, UvTimeoutError
 
 RECORDINGS = Path(__file__).parents[1] / "data" / "uv-0.13.13"
-APPLICATIONS = {"gui": ApplicationDefinition("gui", "Demo", "demo-tool", None, True, None)}
+APPLICATIONS = {
+    "gui": ApplicationDefinition(
+        id="gui", name="Demo", entry_point="demo-tool", description=None, visible=True, documentation=None, icon=None
+    )
+}
 GIT_URL = "https://example.org/lab/demo-tool"
 
 

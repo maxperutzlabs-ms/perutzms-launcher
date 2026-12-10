@@ -54,6 +54,8 @@ class ApplicationDefinition:
         description: Description shown in the launcher, or None.
         visible: Whether the launcher shows the application.
         documentation: Web address of the documentation, or None.
+        icon: Name of an icon that ships with the launcher, or None. A name that
+            the launcher does not know is not an error.
     """
 
     id: str
@@ -62,6 +64,7 @@ class ApplicationDefinition:
     description: str | None
     visible: bool
     documentation: str | None
+    icon: str | None
 
 
 @dataclass(frozen=True)
@@ -208,6 +211,7 @@ def build_package(
                 description=application.get("description"),
                 visible=application.get("visible", True),
                 documentation=application.get("documentation"),
+                icon=application.get("icon"),
             )
             for application_id, application in fields["applications"].items()
         },
@@ -317,7 +321,7 @@ def _find_package_problem(fields: Mapping[str, Any]) -> str | None:
     return None
 
 
-_ENTRY_POINT_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+_BARE_NAME_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 
 def _check_distribution(value: Any) -> str | None:
@@ -391,11 +395,21 @@ def _check_version(value: Any) -> str | None:
 
 
 def _check_entry_point(value: Any) -> str | None:
-    if not isinstance(value, str) or not _ENTRY_POINT_PATTERN.fullmatch(value):
+    if not isinstance(value, str) or not _BARE_NAME_PATTERN.fullmatch(value):
         return (
             f"must be the bare name of a program, such as 'rawtrace-qc-gui', not "
             f"{value!r}. Use only letters, digits, '.', '_' and '-', without a "
             "folder, spaces or arguments."
+        )
+    return None
+
+
+def _check_icon(value: Any) -> str | None:
+    if not isinstance(value, str) or not _BARE_NAME_PATTERN.fullmatch(value):
+        return (
+            f"must be the name of one of the launcher's icons, such as 'rawtrace-qc', "
+            f"not {value!r}. Use only letters, digits, '.', '_' and '-', without a "
+            "folder or spaces."
         )
     return None
 
@@ -466,4 +480,5 @@ _APPLICATION_CHECKS: dict[str, Callable[[Any], str | None]] = {
     "description": _check_description,
     "visible": _check_visible,
     "documentation": _check_documentation,
+    "icon": _check_icon,
 }
