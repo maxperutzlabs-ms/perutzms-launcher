@@ -1,0 +1,93 @@
+"""Unit tests for the uv runner, with Python standing in for uv."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from perutzms_launcher.errors import UvError, UvNotFoundError
+from perutzms_launcher.logs import configure_logging
+from perutzms_launcher.uv import run_uv, uv_version
+
+
+@pytest.fixture
+def fake_uv(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("perutzms_launcher.system.find_uv", lambda: Path(sys.executable))
+
+
+def python_code(code: str) -> list[str]:
+    return ["-c", f"import sys, time; {code}"]
+
+
+@pytest.mark.usefixtures("fake_uv")
+class TestRunUv:
+    def test_returns_output_decoded_as_utf8(self) -> None:
+        result = run_uv(
+            python_code("sys.stdout.buffer.write('Grüße'.encode()); sys.stderr.buffer.write('µs'.encode())"),
+            timeout=30,
+        )
+
+        assert (result.stdout, result.stderr) == ("Grüße", "µs")
+        assert result.args[-2:] == ["--color", "never"]
+
+    def test_raises_uv_error_with_output_on_failure(self) -> None:
+        with pytest.raises(UvError) as error_info:
+            run_uv(python_code("print('out'); sys.exit('failed')"), timeout=30)
+
+        assert error_info.value.returncode == 1
+        assert error_info.value.stderr.strip() == "failed"
+        assert "failed" not in str(error_info.value)
+
+    def test_raises_uv_error_on_timeout(self) -> None:
+        with pytest.raises(UvError) as error_info:
+            run_uv(python_code("time.sleep(30)"), timeout=0.5)
+
+        assert error_info.value.returncode is None
+
+    def test_rejects_a_string_of_arguments(self) -> None:
+        with pytest.raises(TypeError):
+            run_uv("tool list", timeout=30)
+
+    def test_logs_each_call_to_the_log_file(self) -> None:
+        log_file = configure_logging()
+
+        run_uv(python_code("sys.stderr.write('logged' + '-stderr')"), timeout=30)
+
+        log = log_file.read_text(encoding="utf-8")
+        assert "exited with 0" in log
+        assert "logged-stderr" in log.split("stderr:")[-1]
+
+    def test_raises_uv_error_if_uv_cannot_start(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr("perutzms_launcher.system.find_uv", lambda: tmp_path)
+
+        with pytest.raises(UvError) as error_info:
+            run_uv(["--version"], timeout=30)
+
+        assert error_info.value.returncode is None
+
+    def test_raises_uv_not_found_error_if_uv_is_missing(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr("perutzms_launcher.system.find_uv", lambda: None)
+
+        with pytest.raises(UvNotFoundError):
+            run_uv(["--version"], timeout=30)
+
+
+class TestUvVersion:
+    @pytest.mark.parametrize(
+        ("stdout", "expected"), [("uv 0.13.13 (f213d1e48 2026-12-04)\n", "0.13.13"), ("unexpected\n", None)]
+    )
+    def test_reads_version_from_output(
+        self, monkeypatch: pytest.MonkeyPatch, stdout: str, expected: str | None
+    ) -> None:
+        monkeypatch.setattr(
+            "perutzms_launcher.uv.run_uv", lambda arguments, **_: subprocess.CompletedProcess(arguments, 0, stdout, "")
+        )
+
+        assert uv_version() == expected
+
+    def test_returns_none_if_uv_is_missing(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr("perutzms_launcher.system.find_uv", lambda: None)
+
+        assert uv_version() is None

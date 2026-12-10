@@ -27,3 +27,42 @@ class DefinitionError(LauncherError):
     def __init__(self, message: str, *, paths: Iterable[Path]) -> None:
         self.paths = tuple(paths)
         super().__init__(message)
+
+
+class UvNotFoundError(LauncherError):
+    """Raise when the `uv` program is not installed or cannot be found."""
+
+
+class UvError(LauncherError):
+    """Raise when a call of `uv` fails: it cannot start, times out or reports an error.
+
+    The output of `uv` is kept in the attributes and is not part of the message.
+
+    Args:
+        message: Message for the user.
+        command: The arguments of the call, starting with the `uv` executable.
+        returncode: Exit code of `uv`, or None if it did not exit by itself.
+        stdout: Standard output of `uv`.
+        stderr: Standard error of `uv`.
+
+    Attributes:
+        command: The arguments of the call, starting with the `uv` executable.
+        returncode: Exit code of `uv`, or None if it did not exit by itself.
+        stdout: Standard output of `uv`.
+        stderr: Standard error of `uv`.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        command: Iterable[str],
+        returncode: int | None,
+        stdout: str,
+        stderr: str,
+    ) -> None:
+        self.command = tuple(command)
+        self.returncode = returncode
+        self.stdout = stdout
+        self.stderr = stderr
+        super().__init__(message)
