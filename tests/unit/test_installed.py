@@ -12,7 +12,6 @@ from perutzms_launcher.errors import UvError
 from perutzms_launcher.installed import GitRequirement, UrlRequirement, read_installed_tools
 
 RECORDINGS = Path(__file__).parents[1] / "data" / "uv-0.13.13"
-TOOLS = Path(r"C:\Users\user\AppData\Local\Temp\uv rec")
 
 
 def recorded(case: str) -> tuple[str, str]:
@@ -49,8 +48,8 @@ class TestReadInstalledTools:
             SpecifierSet(">=0.0.0.1, <1"),
             ("gui", "cli"),
         )
-        assert pycowsay.directory == TOOLS / "tools" / "pycowsay"
-        assert pycowsay.executables == {"pycowsay": TOOLS / "bin" / "pycowsay.exe"}
+        assert pycowsay.directory == Path(r"C:\Users\user\AppData\Local\Temp\uv rec\tools\pycowsay")
+        assert pycowsay.executables == {"pycowsay": Path(r"C:\Users\user\AppData\Local\Temp\uv rec\bin\pycowsay.exe")}
         assert installed.tools["demo-tool"].requirement == UrlRequirement(
             "file:///C:/Users/user/AppData/Local/Temp/uv%20rec/local%20pkg"
         )
