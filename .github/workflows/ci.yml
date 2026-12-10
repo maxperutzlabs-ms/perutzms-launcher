@@ -1,7 +1,7 @@
 # Lints, type-checks, and runs the test suite using the locked dependencies
 # from `uv.lock`. Windows is the target platform; Linux also runs the tests to
 # keep the core logic platform-independent. Tests marked `network` run only in
-# the `test-full` job.
+# the `test-full` job. The Python version comes from `.python-version`.
 
 name: CI
 on:
@@ -31,7 +31,6 @@ jobs:
       uses: astral-sh/setup-uv@v7
       with:
         enable-cache: true
-        python-version: "3.12"
 
     - name: Install dependencies
       run: uv sync --locked
@@ -45,19 +44,11 @@ jobs:
     - name: Pyrefly
       run: uv run pyrefly check
 
+  # Windows runs the whole suite in the `test-full` job.
   test-no-network:
-    name: Test without network tests (${{ matrix.os }}, Python ${{ matrix.python-version }})
-    runs-on: ${{ matrix.os }}
+    name: Test without network tests (Linux)
+    runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-        python-version: ["3.12", "3.13", "3.14"]
-        exclude:
-        # Covered by the `test-full` job.
-        - os: windows-latest
-          python-version: "3.12"
     env:
       # Run Qt without a display server so the GUI tests work on headless runners.
       QT_QPA_PLATFORM: offscreen
@@ -72,7 +63,6 @@ jobs:
       uses: astral-sh/setup-uv@v7
       with:
         enable-cache: true
-        python-version: ${{ matrix.python-version }}
 
     - name: Install dependencies
       run: uv sync --locked
@@ -80,18 +70,11 @@ jobs:
     - name: Run tests
       run: uv run pytest -m "not network" --cov --cov-report=term
 
-  # Runs the whole suite, including the `network` tests, on Windows with the
-  # oldest supported Python. Exclude this combination from `test-no-network`.
+  # Runs the whole suite, including the `network` tests, on Windows.
   test-full:
-    name: Full test (${{ matrix.os }}, Python ${{ matrix.python-version }})
-    runs-on: ${{ matrix.os }}
+    name: Full test (Windows)
+    runs-on: windows-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-        - os: windows-latest
-          python-version: "3.12"
     env:
       # Run Qt without a display server so the GUI tests work on headless runners.
       QT_QPA_PLATFORM: offscreen
@@ -102,7 +85,6 @@ jobs:
       uses: astral-sh/setup-uv@v7
       with:
         enable-cache: true
-        python-version: ${{ matrix.python-version }}
 
     - name: Install dependencies
       run: uv sync --locked
