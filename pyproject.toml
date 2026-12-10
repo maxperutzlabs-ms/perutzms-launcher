@@ -27,6 +27,7 @@ classifiers = [
 ]
 dependencies = [
     "packaging>=26.4",
+    "platformdirs>=4.14.9",
     "pyside6-essentials>=6.12.1",
 ]
 

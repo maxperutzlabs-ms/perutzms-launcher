@@ -1,0 +1,22 @@
+# Built-in configuration of the launcher (level 0). Format: docs/configuration.md.
+# Only public tools belong here.
+
+[packages.rawtrace-qc]
+distribution = "rawtrace-qc"
+source = "pypi"
+extras = ["gui"]
+
+[packages.rawtrace-qc.applications.gui]
+entry_point = "rawtrace-qc-gui"
+name = "RawTrace QC"
+description = "Interactive quality control reports from mass spectrometry raw files"
+documentation = "https://github.com/maxperutzlabs-ms/rawtrace-qc"
+
+[packages.xlsxpress]
+distribution = "xlsxpress"
+source = "pypi"
+
+[packages.xlsxpress.applications.cli]
+name = "XlsxPress"
+description = "Opens text and Parquet tables in Excel without changing their values"
+documentation = "https://github.com/maxperutzlabs-ms/xlsxpress"

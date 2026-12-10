@@ -16,7 +16,7 @@ version = ">=0.3, <0.4"
 [packages.rawtrace-qc.applications.gui]
 entry_point = "rawtrace-qc-gui"
 name = "RawTrace QC"
-description = "Interactive reports from mass spectrometry raw files"
+description = "Interactive quality control reports from mass spectrometry raw files"
 documentation = "https://github.com/maxperutzlabs-ms/rawtrace-qc"
 ```
 
@@ -57,6 +57,18 @@ Every package needs at least one application.
 
 An application without an `entry_point` is install-only: you can install, update and uninstall it from the launcher, but it has nothing to start. Use it for a tool without a graphical interface, such as a command line tool.
 
+## Where the files are
+
+The launcher comes with a built-in configuration for the facility's public tools: RawTrace QC (package ID `rawtrace-qc`, application ID `gui`) and XlsxPress (package ID `xlsxpress`, application ID `cli`).
+
+Your own definition files are every file with the extension `.toml` in the folder `definitions` inside the launcher's configuration folder. On Windows, this is:
+
+```
+%LOCALAPPDATA%\perutzms\perutzms-launcher\definitions
+```
+
+Create the folder if it does not exist. The order of the files does not matter: two of your files must not set the same field of a package to different values (see [Conflicts](#conflicts)). If one of your files cannot be read or is invalid, the launcher shows the problem and ignores that file; your other files still apply.
+
 ## How files are combined
 
 The launcher combines all definition files into one configuration. Each file has a priority level, and a file of a higher level overrides a file of a lower level:
@@ -96,13 +108,14 @@ The other packages can still be used.
 ## Example: a tool from a git repository
 
 ```toml
-[packages.xlsxpress]
-distribution = "xlsxpress"
+[packages.my-tool]
+distribution = "my-tool"
 source = "git"
-url = "https://github.com/maxperutzlabs-ms/xlsxpress"
-tag = "v0.4.0"
+url = "https://github.com/my-group/my-tool"
+tag = "v1.2.0"
 
-[packages.xlsxpress.applications.cli]
-name = "XlsxPress"
-description = "Opens text tables in Excel without changing their values"
+[packages.my-tool.applications.gui]
+entry_point = "my-tool-gui"
+name = "My Tool"
+description = "Shows what my tool does"
 ```
