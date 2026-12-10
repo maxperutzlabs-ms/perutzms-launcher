@@ -214,6 +214,15 @@ def build_package(
     )
 
 
+def canonical_extras(extras: Iterable[str]) -> frozenset[str]:
+    """Return extras as a set of canonical names, to compare them by meaning.
+
+    Order and spelling do not matter: `["GUI", "Cli_Tools"]` and
+    `["cli-tools", "gui"]` give the same set.
+    """
+    return frozenset(canonicalize_name(extra) for extra in extras)
+
+
 def _check_file(data: dict[str, Any], path: Path) -> dict[str, dict[str, Any]]:
     _check_known_keys(data, {"packages"}, path, "At the top level")
     packages = data.get("packages", {})

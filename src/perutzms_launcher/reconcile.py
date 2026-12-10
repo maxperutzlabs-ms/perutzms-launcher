@@ -1,0 +1,114 @@
+"""Reconciliation of the resolved configuration with the installed tools."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from enum import StrEnum
+from urllib.parse import urlsplit, urlunsplit
+
+from packaging.utils import canonicalize_name
+
+from perutzms_launcher.definitions import PackageDefinition, Source, canonical_extras
+from perutzms_launcher.installed import GitRequirement, InstalledTool, InstalledTools
+from perutzms_launcher.merge import Configuration
+
+_LAUNCHER_DISTRIBUTION = "perutzms-launcher"
+
+
+class PackageState(StrEnum):
+    """Installation state of a configured package."""
+
+    NOT_INSTALLED = "not installed"
+    INSTALLED = "installed"
+    INSTALLATION_CHANGE = "installation change"
+    """Installed, but from another source, or with other extras or another version
+    constraint than configured. A reinstall applies the configuration."""
+
+
+@dataclass(frozen=True)
+class PackageStatus:
+    """State of a configured package.
+
+    Attributes:
+        package: Definition of the package.
+        state: Installation state of the package.
+        installed: The installed tool of the package, or None if it is not installed.
+    """
+
+    package: PackageDefinition
+    state: PackageState
+    installed: InstalledTool | None
+
+
+@dataclass(frozen=True)
+class Reconciliation:
+    """State of every configured package, and the installed tools nobody configured.
+
+    Attributes:
+        packages: State of each package, keyed by package ID, in the order of the
+            configuration.
+        unreferenced: Installed tools that no package of the configuration
+            installs, except the launcher itself.
+    """
+
+    packages: Mapping[str, PackageStatus]
+    unreferenced: tuple[InstalledTool, ...]
+
+
+def reconcile(
+    configuration: Configuration, installed: InstalledTools
+) -> Reconciliation:
+    """Compare the configured packages with the installed tools.
+
+    A package and a tool belong together when the tool's name is the package's
+    distribution, compared as canonical package names. An installed package is an
+    installation change when its source, extras or version constraint differs from
+    the configuration. The Python that a tool runs on is not compared.
+
+    Args:
+        configuration: The resolved configuration.
+        installed: The installed tools.
+
+    Returns:
+        The state of each configured package and the unreferenced tools.
+    """
+    tools: dict[str, InstalledTool] = {
+        canonicalize_name(tool.name): tool for tool in installed.tools.values()
+    }
+    statuses: dict[str, PackageStatus] = {}
+    for package_id, package in configuration.packages.items():
+        tool = tools.pop(canonicalize_name(package.distribution), None)
+        if tool is None:
+            state = PackageState.NOT_INSTALLED
+        elif _is_installed_as_configured(package, tool):
+            state = PackageState.INSTALLED
+        else:
+            state = PackageState.INSTALLATION_CHANGE
+        statuses[package_id] = PackageStatus(
+            package=package, state=state, installed=tool
+        )
+    tools.pop(_LAUNCHER_DISTRIBUTION, None)
+    return Reconciliation(packages=statuses, unreferenced=tuple(tools.values()))
+
+
+def _is_installed_as_configured(
+    package: PackageDefinition, tool: InstalledTool
+) -> bool:
+    if canonical_extras(package.extras) != canonical_extras(tool.extras):
+        return False
+    if package.source == Source.GIT:
+        return (
+            isinstance(tool.requirement, GitRequirement)
+            and tool.requirement.revision == package.tag
+            and _normalize_url(tool.requirement.url) == _normalize_url(package.url)
+        )
+    return tool.requirement == package.version
+
+
+def _normalize_url(url: str | None) -> str | None:
+    if url is None:
+        return None
+    parts = urlsplit(url)
+    user, separator, host = parts.netloc.rpartition("@")
+    return urlunsplit(parts._replace(netloc=user + separator + host.lower()))

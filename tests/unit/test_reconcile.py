@@ -1,0 +1,126 @@
+"""Unit tests for reconciling the configuration with the installed tools."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from packaging.specifiers import SpecifierSet
+from perutzms_launcher.definitions import ApplicationDefinition, PackageDefinition, Source
+from perutzms_launcher.installed import (
+    GitRequirement,
+    InstalledTool,
+    InstalledTools,
+    Requirement,
+    UrlRequirement,
+)
+from perutzms_launcher.merge import Configuration
+from perutzms_launcher.reconcile import PackageState, Reconciliation, reconcile
+
+GIT_URL = "https://example.org/lab/demo-tool"
+APPLICATIONS = {"gui": ApplicationDefinition("gui", "Demo", "demo-tool", None, True, None)}
+
+
+def pypi_package(version: str | None = None, extras: tuple[str, ...] = ("gui",)) -> PackageDefinition:
+    return PackageDefinition(
+        id="demo",
+        distribution="Demo_Tool",
+        source=Source.PYPI,
+        url=None,
+        tag=None,
+        extras=extras,
+        version=None if version is None else SpecifierSet(version),
+        applications=APPLICATIONS,
+    )
+
+
+def git_package(url: str = GIT_URL, tag: str = "v1.0") -> PackageDefinition:
+    return PackageDefinition(
+        id="demo",
+        distribution="demo-tool",
+        source=Source.GIT,
+        url=url,
+        tag=tag,
+        extras=("gui",),
+        version=None,
+        applications=APPLICATIONS,
+    )
+
+
+def tool(name: str = "demo-tool", requirement: Requirement = None, extras: tuple[str, ...] = ("gui",)) -> InstalledTool:
+    return InstalledTool(
+        name=name,
+        version="1.0",
+        requirement=requirement,
+        extras=extras,
+        directory=Path("tools") / name,
+        executables={name: Path("bin") / f"{name}.exe"},
+    )
+
+
+def reconcile_one(package: PackageDefinition, installed: InstalledTool) -> Reconciliation:
+    configuration = Configuration(packages={package.id: package}, problems=())
+    return reconcile(configuration, InstalledTools(tools={installed.name: installed}, broken=()))
+
+
+class TestReconcile:
+    def test_reports_missing_package_and_unreferenced_tools_except_the_launcher(self) -> None:
+        configuration = Configuration(packages={"demo": pypi_package()}, problems=())
+        others = [tool("pycowsay"), tool("perutzms-launcher")]
+
+        result = reconcile(configuration, InstalledTools(tools={t.name: t for t in others}, broken=()))
+
+        status = result.packages["demo"]
+        assert (status.state, status.installed) == (PackageState.NOT_INSTALLED, None)
+        assert [t.name for t in result.unreferenced] == ["pycowsay"]
+
+    @pytest.mark.parametrize(
+        ("package", "installed"),
+        [
+            (pypi_package(), tool()),
+            (pypi_package(">=0.3, <0.4"), tool(requirement=SpecifierSet("<0.4,>=0.3"))),
+            (pypi_package(extras=("GUI", "Cli_Tools")), tool(extras=("cli-tools", "gui"))),
+            (git_package(), tool(requirement=GitRequirement(GIT_URL, "v1.0"))),
+            (git_package(url="https://Example.org/lab/demo-tool"), tool(requirement=GitRequirement(GIT_URL, "v1.0"))),
+            (
+                git_package(url="ssh://git@Example.org/lab/demo-tool"),
+                tool(requirement=GitRequirement("ssh://git@example.org/lab/demo-tool", "v1.0")),
+            ),
+        ],
+        ids=["pypi", "specifier-order", "extras-order-and-spelling", "git", "git-host-case", "git-ssh-host-case"],
+    )
+    def test_installed_as_configured(self, package: PackageDefinition, installed: InstalledTool) -> None:
+        result = reconcile_one(package, installed)
+
+        assert result.packages[package.id].state == PackageState.INSTALLED
+        assert result.packages[package.id].installed is installed
+        assert result.unreferenced == ()
+
+    @pytest.mark.parametrize(
+        ("package", "installed"),
+        [
+            (pypi_package(">=0.3"), tool()),
+            (pypi_package(), tool(requirement=SpecifierSet("==1.0"))),
+            (pypi_package(), tool(extras=())),
+            (pypi_package(), tool(requirement=GitRequirement(GIT_URL, "v1.0"))),
+            (pypi_package(), tool(requirement=UrlRequirement("file:///C:/Users/user/demo-tool"))),
+            (git_package(), tool(requirement=GitRequirement(GIT_URL, "v0.9"))),
+            (git_package(), tool(requirement=GitRequirement("https://example.org/other/demo-tool", "v1.0"))),
+            (git_package(), tool()),
+        ],
+        ids=[
+            "constraint-added",
+            "constraint-removed",
+            "extras",
+            "pypi-installed-from-git",
+            "pypi-installed-from-file",
+            "git-tag",
+            "git-url",
+            "git-installed-from-pypi",
+        ],
+    )
+    def test_installation_change(self, package: PackageDefinition, installed: InstalledTool) -> None:
+        result = reconcile_one(package, installed)
+
+        assert result.packages[package.id].state == PackageState.INSTALLATION_CHANGE
+        assert result.packages[package.id].installed is installed

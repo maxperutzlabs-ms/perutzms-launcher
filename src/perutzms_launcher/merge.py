@@ -30,6 +30,7 @@ from perutzms_launcher.definitions import (
     Level,
     PackageDefinition,
     build_package,
+    canonical_extras,
 )
 from perutzms_launcher.errors import DefinitionError
 
@@ -126,7 +127,7 @@ def _comparable(field: tuple[str, ...], value: Any) -> Any:
     if field == ("version",):
         return SpecifierSet(value)
     if field == ("extras",):
-        return frozenset(canonicalize_name(extra) for extra in value)
+        return canonical_extras(value)
     return value
 
 
