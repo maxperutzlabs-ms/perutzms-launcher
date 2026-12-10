@@ -42,7 +42,7 @@ The launcher rejects a field it does not know, so that a misspelled field is not
 
 A git source installs exactly the release tag in `tag`. To update such a tool, change its `tag`. A git source cannot have a `version`, and a PyPI source cannot have a `url` or a `tag`.
 
-Installing from a git source needs the program [Git](https://git-scm.com). Do not put a password or access token in the `url`. For a private repository, Git must already have a sign-in for it on this computer, for example one that Git Credential Manager stored when you cloned the repository once. The launcher does not ask you to sign in: without a stored sign-in, the installation fails with a message that the repository could not be reached.
+Installing from a git source needs the program [Git](https://git-scm.com/downloads). Do not put a password or access token in the `url`. For a private repository, Git must already have a sign-in for it on this computer, for example one that Git Credential Manager stored when you cloned the repository once. The launcher does not ask you to sign in: without a stored sign-in, the installation fails with a message that the repository could not be reached.
 
 ## Application fields
 

@@ -1,3 +1,87 @@
 # perutzms-launcher
 
 A small desktop launcher for the Python tools of the [mass spectrometry facility of the Max Perutz Labs](https://github.com/maxperutzlabs-ms). You use it to find, install, launch and update the facility's applications from one place.
+
+The launcher shows a strip of application icons at the edge of the screen. Click an icon to start its application, or to install it if it is not installed yet. For a tool without a window of its own, such as XlsxPress, a click shows its information instead. Right-click an icon to update, reinstall or uninstall it, or to see its information and documentation. The strip's menu (the ☰ button, or a right-click on the strip) lets you refresh the strip, choose where the launcher is shown, open its log file, uninstall other tools that uv has installed, and quit.
+
+The launcher uses [uv](https://docs.astral.sh/uv/) to install the applications. Each application gets its own Python environment, so the applications do not interfere with each other or with other Python installations on your computer.
+
+The launcher runs on Windows.
+
+## Install
+
+1. Install uv. Open PowerShell (search for "PowerShell" in the Start menu) and run:
+
+   ```powershell
+   powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+   ```
+
+   Close PowerShell and open it again afterwards.
+
+2. Install the launcher:
+
+   ```powershell
+   uv tool install --managed-python perutzms-launcher
+   ```
+
+   uv downloads a suitable Python version for the launcher by itself.
+
+3. Make sure that Windows finds the programs that uv installs:
+
+   ```powershell
+   uv tool update-shell
+   ```
+
+   If uv says that the folder is already on the PATH, nothing more is needed.
+
+## Start
+
+Press `Win+R`, type `perutzms-launcher` and press Enter. The strip appears at the left edge of the screen; "Show at" in the strip's menu moves it to the bottom edge or into a normal window.
+
+If Windows says that it cannot find `perutzms-launcher`, sign out of Windows and sign in again, then try once more.
+
+## Update
+
+The launcher does not update itself yet. To update it, quit it (strip menu, "Quit"), then run in PowerShell:
+
+```powershell
+uv tool upgrade perutzms-launcher
+```
+
+The applications are updated from the launcher: right-click an icon and choose "Update".
+
+## Add your own tools
+
+The launcher comes with the facility's public tools. To add another tool, or to change how a tool is shown, put a definition file in the folder `%LOCALAPPDATA%\perutzms\perutzms-launcher\definitions` and choose "Refresh" in the strip's menu. Create the folder if it does not exist; to open it, paste its path into the address bar of File Explorer. The file name must end in `.toml`: in Notepad, choose "All files" as the file type when you save it, so that Notepad does not add `.txt`.
+
+For example, this file adds the small tool `pycowsay`:
+
+```toml
+[packages.pycowsay]
+distribution = "pycowsay"
+source = "pypi"
+
+[packages.pycowsay.applications.cli]
+name = "pycowsay"
+description = "A cow that says what you tell it"
+```
+
+pycowsay is a command line tool without a window, so the file has no `entry_point` and the launcher only installs, updates and uninstalls it. For a tool with a window, add `entry_point` with the name of its program.
+
+[Configuration](https://github.com/maxperutzlabs-ms/perutzms-launcher/blob/main/docs/configuration.md) describes the format of definition files and where they are.
+
+## Tools from a private repository
+
+A tool can come from a git repository instead of PyPI. Installing it needs the program [Git](https://git-scm.com/downloads). For a private repository, Git must already have a sign-in for it on your computer, because the launcher never asks you to sign in. Without one, the installation fails with a message that the repository could not be reached.
+
+Git for Windows comes with Git Credential Manager, which stores the sign-in for an address that starts with `https://`. To store it, open a new PowerShell after installing Git and clone the repository once, with the address from the definition file:
+
+```powershell
+git clone https://github.com/my-group/my-tool
+```
+
+Sign in in the window that opens. Git Credential Manager then remembers the sign-in, and you can delete the folder `my-tool` that the command created. Install the tool from the launcher afterwards.
+
+## Problems
+
+If something goes wrong, the launcher shows a message that says what to do. If that does not help, choose "Open log folder" in the strip's menu, or open the folder `%LOCALAPPDATA%\perutzms\perutzms-launcher\Logs` if the strip does not appear, and send the file `perutzms-launcher.log` to the facility, or attach it to an [issue](https://github.com/maxperutzlabs-ms/perutzms-launcher/issues).
