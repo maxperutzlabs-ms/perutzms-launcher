@@ -5,7 +5,7 @@ from __future__ import annotations
 import html
 import subprocess
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from typing import Any, cast
@@ -40,6 +40,7 @@ from perutzms_launcher.definitions import Source
 from perutzms_launcher.errors import LauncherError, LaunchError
 from perutzms_launcher.launch import launch
 from perutzms_launcher.logs import log_file
+from perutzms_launcher.operations import uninstall
 from perutzms_launcher.reconcile import PackageState
 from perutzms_launcher.settings import Placement, Settings, save_settings
 from perutzms_launcher.strip import (
@@ -88,6 +89,22 @@ _PLACEMENT_TEXT = {
 }
 
 
+@dataclass(frozen=True)
+class _Operation:
+    """The running install, update, reinstall or uninstall.
+
+    Attributes:
+        name: Name shown to the user: of the application, or of an other tool.
+        action: The operation.
+        package: ID of the configured package it changes, or None for an other
+            tool.
+    """
+
+    name: str
+    action: Action
+    package: str | None
+
+
 class StripWindow(QWidget):
     """A strip of application icons, placed as the settings say.
 
@@ -98,7 +115,8 @@ class StripWindow(QWidget):
     its icons need. After the icons are notices for a `uv` problem and for
     problems with the definition files, and a menu button. Right-clicking the
     strip opens the same menu; right-clicking an icon opens the actions of its
-    application.
+    application. The menu also lists the installed tools that no definition
+    uses, and the broken ones, to uninstall them.
 
     One install, update, reinstall or uninstall runs at a time, and not while a
     refresh runs. Meanwhile the icons of its package are greyed out, and the
@@ -121,7 +139,7 @@ class StripWindow(QWidget):
         self.processes: list[subprocess.Popen[Any]] = []
         self._refreshing = False
         self._starting: set[tuple[str, str]] = set()
-        self._operation: tuple[StripApplication, Action] | None = None
+        self._operation: _Operation | None = None
         self._quit_confirmed = False
         self._handlers: dict[Action, Callable[[StripApplication], None]] = {
             Action.LAUNCH: self._launch,
@@ -159,6 +177,8 @@ class StripWindow(QWidget):
         self.menu = QMenu(self)
         self.refresh_action = self.menu.addAction("Refresh")
         self.refresh_action.triggered.connect(self.refresh)
+        self.other_tools_menu = self.menu.addMenu("Other installed tools")
+        self.other_tools_menu.setToolTipsVisible(True)
         placement_menu = self.menu.addMenu("Show at")
         placement_group = QActionGroup(self)
         self.placement_actions: dict[Placement, QAction] = {}
@@ -239,16 +259,15 @@ class StripWindow(QWidget):
             super().closeEvent(event)
             return
         event.ignore()
-        application, action = self._operation
         ask(
             self,
             TITLE,
             "Quit the launcher?",
-            f"{application.application.name} is still being "
-            f"{_PARTICIPLE[action]}. If you quit now, the launcher closes, but "
-            "the work goes on in the background until it has finished. The launcher "
-            "cannot tell you then whether it worked. Wait a few minutes before you "
-            "start the launcher again.",
+            f"{self._operation.name} is still being "
+            f"{_PARTICIPLE[self._operation.action]}. If you quit now, the launcher "
+            "closes, but the work goes on in the background until it has finished. "
+            "The launcher cannot tell you then whether it worked. Wait a few minutes "
+            "before you start the launcher again.",
             "Quit",
             self._quit,
         )
@@ -321,9 +340,34 @@ class StripWindow(QWidget):
         ]
         for button in self.application_buttons:
             self._application_layout.addWidget(button)
+        self._show_other_tools(state)
         self.uv_notice.setVisible(state.uv_problem is not None)
         self.problems_notice.setVisible(bool(state.problems))
         self._refresh_finished()
+
+    def _show_other_tools(self, state: StripState) -> None:
+        self.other_tools_menu.clear()
+        for tool in state.unreferenced:
+            self._add_other_tool(tool.name, f"{tool.name} {tool.version}", broken=False)
+        for name in state.broken:
+            self._add_other_tool(name, f"{name} (broken)", broken=True)
+        count = len(state.unreferenced) + len(state.broken)
+        self.other_tools_menu.setTitle(
+            "Other installed tools"
+            if state.uv_problem is not None
+            else f"Other installed tools ({count})"
+        )
+
+    def _add_other_tool(self, name: str, text: str, *, broken: bool) -> None:
+        action = self.other_tools_menu.addAction(text)
+        action.setToolTip(
+            f"The installation of {name} is broken. Click to uninstall it."
+            if broken
+            else f"No definition uses {name}. Click to uninstall it."
+        )
+        action.triggered.connect(
+            lambda: self._confirm_other_tool_uninstall(name, broken=broken)
+        )
 
     def _refresh_failed(self, error: Exception) -> None:
         self._refresh_finished()
@@ -336,12 +380,15 @@ class StripWindow(QWidget):
     def _update_availability(self) -> None:
         busy = self._busy()
         self.refresh_action.setEnabled(not busy)
+        self.other_tools_menu.menuAction().setEnabled(
+            not busy and not self.other_tools_menu.isEmpty()
+        )
         if self._state is None:
             return
         package, running = (
             (None, None)
             if self._operation is None
-            else (self._operation[0].package.id, self._operation[1])
+            else (self._operation.package, self._operation.action)
         )
         for application, button in zip(
             self._state.applications, self.application_buttons, strict=True
@@ -426,28 +473,54 @@ class StripWindow(QWidget):
             question,
             details,
             _ACTION_TEXT[action],
-            partial(self._start_operation, application, action),
+            partial(
+                self._start_operation,
+                _Operation(name, action, application.package.id),
+                partial(run_operation, application, action),
+            ),
         )
 
-    def _start_operation(self, application: StripApplication, action: Action) -> None:
-        self._operation = (application, action)
+    def _confirm_other_tool_uninstall(self, name: str, *, broken: bool) -> None:
+        details = (
+            f"The installation of {name} is broken, so it cannot be used, and no "
+            "definition of the launcher uses it. Uninstall it to remove it from this "
+            "computer."
+            if broken
+            else f"{name} is installed on this computer, but no definition of the "
+            "launcher uses it. It may have been installed by hand or for a "
+            "definition that was removed. If you do not need it, uninstalling "
+            "removes it from this computer."
+        )
+        ask(
+            self,
+            name,
+            f"Uninstall {name}?",
+            details,
+            _ACTION_TEXT[Action.UNINSTALL],
+            partial(
+                self._start_operation,
+                _Operation(name, Action.UNINSTALL, None),
+                partial(uninstall, name),
+            ),
+        )
+
+    def _start_operation(self, operation: _Operation, work: Callable[[], None]) -> None:
+        self._operation = operation
         self._update_availability()
         run_in_background(
             self,
-            partial(run_operation, application, action),
-            lambda _result: self._operation_succeeded(application, action),
-            partial(self._operation_failed, application),
+            work,
+            lambda _result: self._operation_succeeded(operation),
+            partial(self._operation_failed, operation),
         )
 
-    def _operation_succeeded(
-        self, application: StripApplication, action: Action
-    ) -> None:
+    def _operation_succeeded(self, operation: _Operation) -> None:
         self._operation = None
-        name = application.application.name
+        name = operation.name
         self._show_done_notice(
             f"{name} is up to date."
-            if action is Action.UPDATE
-            else f"{name} is {_PARTICIPLE[action]}."
+            if operation.action is Action.UPDATE
+            else f"{name} is {_PARTICIPLE[operation.action]}."
         )
         self.refresh()
 
@@ -467,13 +540,12 @@ class StripWindow(QWidget):
         self.done_notice.show()
         self._done_timer.start()
 
-    def _operation_failed(
-        self, application: StripApplication, error: Exception
-    ) -> None:
+    def _operation_failed(self, operation: _Operation, error: Exception) -> None:
         self._operation = None
         if isinstance(error, LauncherError):
-            name = application.application.name
-            show_message(self, name, name).setInformativeText(str(error))
+            show_message(self, operation.name, operation.name).setInformativeText(
+                str(error)
+            )
         else:
             report_unexpected_error(self, error)
         self.refresh()

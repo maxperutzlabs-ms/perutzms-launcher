@@ -61,11 +61,11 @@ def qt_application():
 
 @pytest.fixture
 def fake_installed(monkeypatch: pytest.MonkeyPatch):
-    def install(*tools: InstalledTool, error: Exception | None = None) -> None:
+    def install(*tools: InstalledTool, broken: tuple[str, ...] = (), error: Exception | None = None) -> None:
         def read_installed_tools() -> InstalledTools:
             if error is not None:
                 raise error
-            return InstalledTools(tools={t.name: t for t in tools}, broken=())
+            return InstalledTools(tools={t.name: t for t in tools}, broken=broken)
 
         monkeypatch.setattr("perutzms_launcher.strip.read_installed_tools", read_installed_tools)
 
@@ -366,14 +366,18 @@ def fake_operation(monkeypatch: pytest.MonkeyPatch):
     calls: list[tuple[str, Action]] = []
     outcome: dict[str, object] = {}
 
-    def run_operation(application, action) -> None:
-        calls.append((application.application.name, action))
+    def run(name: str, action: Action) -> None:
+        calls.append((name, action))
         if "wait" in outcome:
             outcome["wait"].wait(5)
         if "error" in outcome:
             raise outcome["error"]
 
-    monkeypatch.setattr("perutzms_launcher.ui.window.run_operation", run_operation)
+    monkeypatch.setattr(
+        "perutzms_launcher.ui.window.run_operation",
+        lambda application, action: run(application.application.name, action),
+    )
+    monkeypatch.setattr("perutzms_launcher.ui.window.uninstall", lambda name: run(name, Action.UNINSTALL))
     return calls, outcome
 
 
@@ -540,6 +544,61 @@ class TestOperations:
         assert quits == [True]
         release.set()
         wait_until(qt_application, window.refresh_action.isEnabled)
+
+
+class TestOtherTools:
+    @pytest.mark.parametrize(
+        ("tools", "broken", "title", "entries"),
+        [
+            ((), (), "Other installed tools (0)", []),
+            (UV_PROBLEM, (), "Other installed tools", []),
+            (
+                (tool("rawtrace-qc", ("gui",)), tool("ruff")),
+                ("cowsay",),
+                "Other installed tools (2)",
+                ["ruff 1.0", "cowsay (broken)"],
+            ),
+        ],
+    )
+    def test_menu_lists_tools_that_no_definition_uses(
+        self, fake_installed, refreshed, tools, broken, title, entries
+    ) -> None:
+        if isinstance(tools, Exception):
+            fake_installed(error=tools)
+        else:
+            fake_installed(*tools, broken=broken)
+
+        window = refreshed()
+
+        menu = window.other_tools_menu
+        assert menu.title() == title
+        assert menu.menuAction().isEnabled() is bool(entries)
+        assert [action.text() for action in menu.actions()] == entries
+
+    @pytest.mark.parametrize(("index", "name", "accept"), [(0, "ruff", True), (1, "cowsay", True), (0, "ruff", False)])
+    def test_uninstall_asks_first_and_blocks_other_operations(
+        self, qt_application, fake_installed, fake_operation, refreshed, index, name, accept
+    ) -> None:
+        fake_installed(tool("rawtrace-qc", ("gui",)), tool("ruff"), broken=("cowsay",))
+        calls, outcome = fake_operation
+        release = threading.Event()
+        outcome["wait"] = release
+        window = refreshed()
+
+        window.other_tools_menu.actions()[index].trigger()
+        box = question(window)
+        assert name in box.text()
+        answer(box, "Uninstall" if accept else "Cancel")
+
+        busy = accept
+        assert window.refresh_action.isEnabled() is not busy
+        assert window.other_tools_menu.menuAction().isEnabled() is not busy
+        assert menu_action(window.application_buttons[0], "Uninstall").isEnabled() is not busy
+        assert window.application_buttons[0].isEnabled()
+        release.set()
+        wait_until(qt_application, window.refresh_action.isEnabled)
+        assert calls == ([(name, Action.UNINSTALL)] if accept else [])
+        assert window.done_notice.isVisible() is accept
 
 
 class TestRunInBackground:
