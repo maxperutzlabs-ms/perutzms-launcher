@@ -5,6 +5,11 @@ from __future__ import annotations
 from collections.abc import Iterable
 from pathlib import Path
 
+TRY_AGAIN = (
+    "Try again. If it fails again, send the launcher's log file to the facility."
+)
+"""Advice at the end of messages for failures without a known cause."""
+
 
 class LauncherError(Exception):
     """Base class for expected launcher errors.
@@ -67,3 +72,7 @@ class UvError(LauncherError):
         self.stdout = stdout
         self.stderr = stderr
         super().__init__(message)
+
+
+class UvTimeoutError(UvError):
+    """Raise when a call of `uv` does not finish in time and is stopped."""

@@ -5,16 +5,21 @@ This is the only module with `sys.platform` checks or Windows process flags.
 
 from __future__ import annotations
 
+import logging
 import os
 import shutil
+import signal
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 from platformdirs import user_config_dir, user_log_dir
 
 _APP_NAME = "perutzms-launcher"
 _APP_AUTHOR = "perutzms"
+
+_logger = logging.getLogger(__name__)
 
 
 def user_config_directory() -> Path:
@@ -61,6 +66,50 @@ def hidden_process_flags() -> int:
     if sys.platform == "win32":
         return subprocess.CREATE_NO_WINDOW
     return 0
+
+
+def process_tree_options() -> dict[str, Any]:
+    """Return the `subprocess.Popen` options that `kill_process_tree()` relies on.
+
+    Outside Windows, the process starts in a session of its own, so that its
+    children can be stopped together with it. On Windows, no option is needed.
+    """
+    if sys.platform == "win32":
+        return {}
+    return {"start_new_session": True}
+
+
+def kill_process_tree(process: subprocess.Popen[Any]) -> None:
+    """Stop a process and every process it started, without waiting for them to exit.
+
+    Stopping only the process is not enough: a child that it started, such as
+    git asking for a sign-in, would keep running and keep its output pipes open.
+    Outside Windows, the process must have been started with the options of
+    `process_tree_options()`.
+    """
+    if sys.platform == "win32":
+        taskkill = Path(
+            os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe"
+        )
+        result = subprocess.run(
+            [str(taskkill), "/F", "/T", "/PID", str(process.pid)],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+        if result.returncode != 0:
+            _logger.warning(
+                "taskkill exited with %s: %s", result.returncode, result.stderr
+            )
+        process.kill()
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
 
 
 def _uv_install_directories() -> list[Path]:

@@ -1,0 +1,4 @@
+   Updating https://github.com/maxperutzlabs-ms/made-up-repo-x7q (v1.0)
+error: Failed to download and build `made-up-tool @ git+https://github.com/maxperutzlabs-ms/made-up-repo-x7q@v1.0`
+  cause: Git operation failed
+  cause: Git executable not found. Ensure that Git is installed and available.

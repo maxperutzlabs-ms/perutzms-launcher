@@ -1,0 +1,8 @@
+   Updating https://github.com/cs01/pycowsay (v9.9.9)
+error: Failed to download and build `pycowsay @ git+https://github.com/cs01/pycowsay@v9.9.9`
+  cause: Git operation failed
+  cause: failed to fetch into: C:\Users\user\AppData\Local\uv\cache\git-v2\db\131c5244a479e7d7
+  cause: failed to fetch branch or tag `v9.9.9`
+  cause: process didn't exit successfully: `C:\Program Files\Git\ucrt64\bin\git.exe fetch --force --update-head-ok 'https://github.com/cs01/pycowsay' '+refs/tags/v9.9.9:refs/remotes/origin/tags/v9.9.9'` (exit code: 128)
+         --- stderr
+         fatal: couldn't find remote ref refs/tags/v9.9.9

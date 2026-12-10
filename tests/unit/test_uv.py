@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -32,6 +33,14 @@ class TestRunUv:
         assert (result.stdout, result.stderr) == ("Grüße", "µs")
         assert result.args[-2:] == ["--color", "never"]
 
+    def test_disables_git_prompts(self) -> None:
+        result = run_uv(
+            python_code("import os; print(os.environ['GIT_TERMINAL_PROMPT'], os.environ['GCM_INTERACTIVE'])"),
+            timeout=30,
+        )
+
+        assert result.stdout.split() == ["0", "never"]
+
     def test_raises_uv_error_with_output_on_failure(self) -> None:
         with pytest.raises(UvError) as error_info:
             run_uv(python_code("print('out'); sys.exit('failed')"), timeout=30)
@@ -40,11 +49,15 @@ class TestRunUv:
         assert error_info.value.stderr.strip() == "failed"
         assert "failed" not in str(error_info.value)
 
-    def test_raises_uv_error_on_timeout(self) -> None:
+    def test_stops_uv_and_its_children_on_timeout(self) -> None:
+        child = "import subprocess; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])"
+        start = time.monotonic()
+
         with pytest.raises(UvError) as error_info:
-            run_uv(python_code("time.sleep(30)"), timeout=0.5)
+            run_uv(python_code(f"{child}; time.sleep(30)"), timeout=1)
 
         assert error_info.value.returncode is None
+        assert time.monotonic() - start < 15
 
     def test_rejects_a_string_of_arguments(self) -> None:
         with pytest.raises(TypeError):

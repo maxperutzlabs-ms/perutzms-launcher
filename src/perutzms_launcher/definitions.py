@@ -346,8 +346,8 @@ def _check_git_url(value: Any) -> str | None:
     if parts.password is not None or (parts.scheme == "https" and parts.username):
         return (
             "must not contain a user name, password or access token. Remove them "
-            "from the address. Git asks for your sign-in when it needs it, for "
-            "example through Git Credential Manager."
+            "from the address. For a private repository, Git uses the sign-in "
+            "stored on this computer, for example by Git Credential Manager."
         )
     if parts.query or parts.fragment:
         return (

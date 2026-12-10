@@ -3,24 +3,30 @@
 from __future__ import annotations
 
 import logging
+import os
 import subprocess
 import time
 from collections.abc import Sequence
 
 from perutzms_launcher import system
-from perutzms_launcher.errors import LauncherError, UvError, UvNotFoundError
+from perutzms_launcher.errors import (
+    TRY_AGAIN,
+    LauncherError,
+    UvError,
+    UvNotFoundError,
+    UvTimeoutError,
+)
 
 QUERY_TIMEOUT = 60.0
 """Timeout in seconds for calls that only read, such as `uv tool list`."""
 
 INSTALL_TIMEOUT = 1200.0
-"""Timeout in seconds for calls that install, which may include a git sign-in."""
+"""Timeout in seconds for calls that install, which may download large packages."""
 
 _GLOBAL_ARGUMENTS = ("--color", "never")
+_NO_GIT_PROMPTS = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
 _INSTALL_URL = "https://docs.astral.sh/uv/getting-started/installation/"
-_TRY_AGAIN = (
-    "Try again. If it fails again, send the launcher's log file to the facility."
-)
+_OUTPUT_AFTER_KILL_TIMEOUT = 5.0
 
 _logger = logging.getLogger(__name__)
 
@@ -31,14 +37,17 @@ def run_uv(
     """Run `uv` with the given arguments and return its decoded output.
 
     `uv` runs without a console window, without input, and with `--color never`
-    appended to the arguments. Its output is decoded as UTF-8, whatever the
+    appended to the arguments. Git, which `uv` runs for git sources, may not ask
+    for a sign-in: it uses only stored credentials, and fails at once without
+    them. Its output is decoded as UTF-8, whatever the
     Python's default encoding is. Every call is logged with its exit code,
     duration and output.
 
     Args:
         arguments: Arguments after the `uv` executable, for example
             `["tool", "list"]`.
-        timeout: Seconds after which `uv` is stopped. Use `QUERY_TIMEOUT` or
+        timeout: Seconds after which `uv` is stopped, together with every
+            process it started, such as git. Use `QUERY_TIMEOUT` or
             `INSTALL_TIMEOUT`.
 
     Returns:
@@ -48,8 +57,8 @@ def run_uv(
     Raises:
         TypeError: If `arguments` is a string.
         UvNotFoundError: If `uv` is not installed.
-        UvError: If `uv` cannot be started, exceeds the timeout or exits with
-            an error.
+        UvTimeoutError: If `uv` exceeds the timeout.
+        UvError: If `uv` cannot be started or exits with an error.
     """
     if isinstance(arguments, str):
         raise TypeError("arguments must be a sequence of arguments, not a string.")
@@ -64,27 +73,17 @@ def run_uv(
     command = [str(executable), *arguments, *_GLOBAL_ARGUMENTS]
     start = time.monotonic()
     try:
-        result = subprocess.run(
+        process = subprocess.Popen(
             command,
             stdin=subprocess.DEVNULL,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             encoding="utf-8",
             errors="replace",
-            timeout=timeout,
-            check=False,
+            env={**os.environ, **_NO_GIT_PROMPTS},
             creationflags=system.hidden_process_flags(),
+            **system.process_tree_options(),
         )
-    except subprocess.TimeoutExpired as error:
-        stdout, stderr = _decode(error.stdout), _decode(error.stderr)
-        _log_call(command, None, time.monotonic() - start, stdout, stderr)
-        raise UvError(
-            f"uv did not finish within {_describe_duration(timeout)} and was "
-            f"stopped. {_TRY_AGAIN}",
-            command=command,
-            returncode=None,
-            stdout=stdout,
-            stderr=stderr,
-        ) from error
     except OSError as error:
         _logger.warning("uv call %r could not be started: %s", command, error)
         raise UvError(
@@ -96,22 +95,36 @@ def run_uv(
             stderr="",
         ) from error
 
-    _log_call(
-        command,
-        result.returncode,
-        time.monotonic() - start,
-        result.stdout,
-        result.stderr,
-    )
-    if result.returncode != 0:
+    with process:
+        try:
+            stdout, stderr = process.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired as error:
+            system.kill_process_tree(process)
+            try:
+                stdout, stderr = process.communicate(timeout=_OUTPUT_AFTER_KILL_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                _logger.warning("A process started by uv still holds its output.")
+                stdout, stderr = "", ""
+            _log_call(command, None, time.monotonic() - start, stdout, stderr)
+            raise UvTimeoutError(
+                f"uv did not finish within {_describe_duration(timeout)} and was "
+                f"stopped. {TRY_AGAIN}",
+                command=command,
+                returncode=None,
+                stdout=stdout,
+                stderr=stderr,
+            ) from error
+
+    _log_call(command, process.returncode, time.monotonic() - start, stdout, stderr)
+    if process.returncode != 0:
         raise UvError(
-            f"uv could not complete the task. {_TRY_AGAIN}",
+            f"uv could not complete the task. {TRY_AGAIN}",
             command=command,
-            returncode=result.returncode,
-            stdout=result.stdout,
-            stderr=result.stderr,
+            returncode=process.returncode,
+            stdout=stdout,
+            stderr=stderr,
         )
-    return result
+    return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
 
 
 def uv_version() -> str | None:
@@ -150,9 +163,3 @@ def _describe_duration(seconds: float) -> str:
         return f"{seconds:g} seconds"
     minutes = round(seconds / 60)
     return "1 minute" if minutes == 1 else f"{minutes} minutes"
-
-
-def _decode(output: bytes | str | None) -> str:
-    if isinstance(output, bytes):
-        return output.decode("utf-8", errors="replace")
-    return output or ""

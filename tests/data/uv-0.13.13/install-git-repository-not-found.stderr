@@ -1,0 +1,9 @@
+   Updating https://codeberg.org/made-up-org-x7q/made-up-repo (v1.0)
+error: Failed to download and build `made-up-tool @ git+https://codeberg.org/made-up-org-x7q/made-up-repo@v1.0`
+  cause: Git operation failed
+  cause: failed to fetch into: C:\Users\user\AppData\Local\uv\cache\git-v2\db\5fe2d0920a3a96df
+  cause: failed to fetch branch or tag `v1.0`
+  cause: process didn't exit successfully: `C:\Program Files\Git\ucrt64\bin\git.exe fetch --force --update-head-ok 'https://codeberg.org/made-up-org-x7q/made-up-repo' '+refs/tags/v1.0:refs/remotes/origin/tags/v1.0'` (exit code: 128)
+         --- stderr
+         remote: Not found.
+         fatal: repository 'https://codeberg.org/made-up-org-x7q/made-up-repo/' not found
