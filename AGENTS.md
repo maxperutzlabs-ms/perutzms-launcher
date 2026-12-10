@@ -1,0 +1,43 @@
+# Agent instructions for perutzms-launcher
+
+These instructions add to the global agent instructions and take precedence where they conflict. The launcher is a small desktop strip from which users install, launch, update and remove the facility's Python tools through `uv tool`. Which tools exist is defined in configuration files, never in launcher code.
+
+The rules below describe the target layout. Some of the modules, files and tests they name are added step by step; create them where a rule needs them and they do not exist yet.
+
+## Design
+
+- Keep the layout: flat modules in `src/perutzms_launcher/`. The core (every module except `system` and `ui/`) has no Qt. The `system` module is the platform layer: the only place with `sys.platform` checks or Windows process flags; other modules get such flags, for example the ones that hide console windows, from `system`. `perutzms_launcher/ui/` is the only package that imports Qt. A test checks in a subprocess that every other module imports without PySide6; keep it passing when you add modules.
+- Put behaviour in the core. The UI only presents results and starts actions; validation, merging, error classification and every decision about what to install belong in the core.
+- Definitions name packages, entry points and validated metadata (source URL and tag, extras, version constraints, display text, documentation links), never commands, file paths or arguments. Commands are built by the launcher, always as an argument list, never as a shell string.
+- Installed state is always read from the text output of `uv tool list`, never from uv's receipt files or from a record of the launcher's own.
+- In `src/`, every call of `uv` goes through the runner. Do not start `uv` anywhere else.
+- Every install and reinstall passes `--managed-python`.
+- Configuration and state files are TOML: read with `tomllib`, written with `tomli-w`.
+- Keep the launcher small. Leave installation, environments and package updates to `uv`.
+- Do not write code comments, except for something that the code and docstring alone do not explain.
+
+## Errors
+
+- Raise a subclass of the launcher's base error class from the `errors` module for an expected failure that the UI catches and shows to the user, such as an invalid definition file or a failed `uv` call. Use the most specific existing class that fits. Add a new class only where callers handle the failure differently.
+- Write messages for users without a technical background: say what went wrong and what to do. Keep tool output (such as `uv`'s stderr) out of the message; put it in the log and keep it on the error as attributes.
+- Built-in exceptions such as `ValueError` or `TypeError` are fine for an invalid argument.
+
+## Tools that are not public
+
+- The repo and its releases are public. Never name a tool that is not public anywhere in the repo: code, tests, test data, docs, changelog, commit messages. Such tools are added by their users through a user configuration file.
+- Tests and examples use the public facility tools (rawtrace-qc, xlsxpress), a small public package such as `pycowsay`, or made-up names.
+- Recorded `uv` output in test data must not contain real user names: replace the user profile in paths (for example `C:\Users\user\...`).
+
+## Tests
+
+- Tests must never touch the developer's own uv tools. Before the first test that runs the real `uv`, `tests/conftest.py` must set `UV_TOOL_DIR` and `UV_TOOL_BIN_DIR` to temporary folders once for the whole test session, so that a forgotten fixture cannot change the developer's tools. Never bypass it.
+- Tests that read or write the launcher's user directories point them at a temporary folder, never at the real ones.
+- Unit tests go in `tests/unit/`, tests that run real tools such as `uv` in `tests/integration/`. Mark tests that need the network with `network`. Check that `uv run pytest -m "not network"` passes.
+- Network tests install small public packages, not the facility tools (PySide6 and polars are large downloads).
+
+## Workflow
+
+- Python conventions and checks: `python-dev` skill. Docstrings: `python-docstrings` skill. Tests: `python-unit-tests` skill. The skills are in `.agents/skills/`.
+- The format of definition files is a user-facing contract. Update `docs/configuration.md` in the same change when it changes, and `README.md` when user-facing behaviour changes.
+- Every user-facing change needs an entry in `CHANGELOG.md` under `[Unreleased]`. Until the first release, add entries only for behaviour users can reach (once the launcher has a UI).
+- Use Conventional Commits with a scope where it helps, such as `fix(ui): ...`. Mark a breaking change with `!` after the tag (for example `feat!:`) and start its changelog entry with `**Breaking:**`. Say what users or callers must change.
