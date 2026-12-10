@@ -12,10 +12,11 @@ from itertools import combinations
 from pathlib import Path
 
 import pytest
-from perutzms_launcher.errors import TRY_AGAIN, LaunchError, UvNotFoundError
+from perutzms_launcher.errors import TRY_AGAIN, LaunchError, UvError, UvNotFoundError
 from perutzms_launcher.installed import InstalledTool, InstalledTools
 from perutzms_launcher.reconcile import PackageState
 from perutzms_launcher.settings import Placement, Settings, load_settings
+from perutzms_launcher.strip import Action
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -358,6 +359,187 @@ class TestApplicationActions:
 
         expected = user_log_directory / "perutzms-launcher.log" if is_file else user_log_directory
         assert [Path(url) for url in opened_urls] == [expected]
+
+
+@pytest.fixture
+def fake_operation(monkeypatch: pytest.MonkeyPatch):
+    calls: list[tuple[str, Action]] = []
+    outcome: dict[str, object] = {}
+
+    def run_operation(application, action) -> None:
+        calls.append((application.application.name, action))
+        if "wait" in outcome:
+            outcome["wait"].wait(5)
+        if "error" in outcome:
+            raise outcome["error"]
+
+    monkeypatch.setattr("perutzms_launcher.ui.window.run_operation", run_operation)
+    return calls, outcome
+
+
+DEMO_DEFINITION = """
+[packages.demo]
+distribution = "demo-tool"
+source = "pypi"
+
+[packages.demo.applications.gui]
+name = "Demo"
+entry_point = "demo-tool"
+
+[packages.demo.applications.cli]
+name = "Demo CLI"
+
+[packages.demo.applications.hidden]
+name = "Demo Hidden"
+entry_point = "demo-hidden"
+visible = false
+"""
+
+
+@pytest.fixture
+def demo_definition(user_config_directory: Path) -> None:
+    definitions = user_config_directory / "definitions"
+    definitions.mkdir(parents=True)
+    (definitions / "demo.toml").write_text(DEMO_DEFINITION, encoding="utf-8")
+
+
+def question(window: StripWindow) -> QtWidgets.QMessageBox:
+    [box] = [box for box in window.findChildren(QtWidgets.QMessageBox) if box.isVisible()]
+    return box
+
+
+def answer(box: QtWidgets.QMessageBox, text: str) -> None:
+    next(button for button in box.buttons() if button.text() == text).click()
+
+
+class TestOperations:
+    @pytest.mark.parametrize(
+        ("tools", "index", "trigger", "action", "accept"),
+        [
+            ((), 1, None, Action.INSTALL, True),
+            ((), 0, "Install", Action.INSTALL, True),
+            ((tool("rawtrace-qc", ("gui",)),), 0, "Update", Action.UPDATE, True),
+            ((tool("rawtrace-qc"),), 0, "Reinstall", Action.REINSTALL, True),
+            ((tool("rawtrace-qc", ("gui",)),), 0, "Uninstall", Action.UNINSTALL, True),
+            ((tool("rawtrace-qc", ("gui",)),), 0, "Uninstall", Action.UNINSTALL, False),
+        ],
+    )
+    def test_operation_asks_first_and_runs_only_when_accepted(
+        self, qt_application, fake_installed, fake_operation, refreshed, tools, index, trigger, action, accept
+    ) -> None:
+        fake_installed(*tools)
+        calls, _ = fake_operation
+        window = refreshed()
+        button = window.application_buttons[index]
+        name = button.toolTip().splitlines()[0]
+
+        if trigger is None:
+            button.click()
+        else:
+            menu_action(button, trigger).trigger()
+        box = question(window)
+        assert name in box.text()
+        answer(box, action.capitalize() if accept else "Cancel")
+        wait_until(qt_application, window.refresh_action.isEnabled)
+
+        assert calls == ([(name, action)] if accept else [])
+
+    def test_uninstall_lists_every_application_of_the_package(
+        self, fake_installed, fake_operation, refreshed, demo_definition
+    ) -> None:
+        fake_installed(tool("demo-tool"))
+        window = refreshed()
+
+        menu_action(window.application_buttons[2], "Uninstall").trigger()
+
+        details = question(window).informativeText()
+        assert all(name in details for name in ("Demo", "Demo CLI", "Demo Hidden"))
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            None,
+            UvError("xlsxpress could not be installed.", command=["uv"], returncode=1, stdout="", stderr=""),
+            RuntimeError("bug"),
+        ],
+    )
+    def test_operation_blocks_other_operations_and_refresh_but_not_launch(
+        self,
+        qt_application,
+        fake_installed,
+        fake_operation,
+        fake_launch,
+        refreshed,
+        demo_definition,
+        monkeypatch,
+        error,
+    ) -> None:
+        fake_installed(tool("rawtrace-qc", ("gui",)))
+        calls, outcome = fake_operation
+        release = threading.Event()
+        outcome.update(wait=release)
+        if error is not None:
+            outcome["error"] = error
+        window = refreshed()
+        rawtrace, xlsxpress, demo, _ = window.application_buttons
+        xlsxpress.click()
+        answer(question(window), "Install")
+
+        assert not xlsxpress.isEnabled()
+        assert "installed, please wait" in xlsxpress.toolTip()
+        assert not window.refresh_action.isEnabled()
+        assert not menu_action(rawtrace, "Uninstall").isEnabled()
+        assert menu_action(rawtrace, "Information").isEnabled()
+        rawtrace.click()
+        wait_until(qt_application, rawtrace.isEnabled)
+        assert fake_launch[0] == ["RawTrace QC"]
+        demo.click()
+        busy = question(window)
+        assert "busy" in busy.text()
+        busy.close()
+
+        refreshes = []
+        monkeypatch.setattr(
+            window, "_show_state", lambda state, show=window._show_state: (refreshes.append(state), show(state))
+        )
+        release.set()
+        wait_until(qt_application, window.refresh_action.isEnabled)
+
+        assert calls == [("XlsxPress", Action.INSTALL)]
+        assert len(refreshes) == 1
+        assert menu_action(window.application_buttons[0], "Uninstall").isEnabled()
+        boxes = [box for box in window.findChildren(QtWidgets.QMessageBox) if box.isVisible()]
+        assert window.done_notice.isVisible() is (error is None)
+        if error is None:
+            assert boxes == []
+            assert window.done_notice.text() == "XlsxPress is installed."
+        elif isinstance(error, UvError):
+            [box] = boxes
+            assert (box.windowTitle(), box.text(), box.informativeText()) == ("XlsxPress", "XlsxPress", str(error))
+        else:
+            assert [TRY_AGAIN in box.text() for box in boxes] == [True]
+
+    def test_quit_during_an_operation_asks_first(
+        self, qt_application, fake_installed, fake_operation, refreshed, monkeypatch
+    ) -> None:
+        fake_installed()
+        _, outcome = fake_operation
+        release = threading.Event()
+        outcome["wait"] = release
+        quits = []
+        monkeypatch.setattr(QtWidgets.QApplication, "quit", lambda: quits.append(True))
+        window = refreshed()
+        window.application_buttons[1].click()
+        answer(question(window), "Install")
+
+        assert not window.close()
+        answer(question(window), "Cancel")
+        assert not window.close()
+        answer(question(window), "Quit")
+
+        assert quits == [True]
+        release.set()
+        wait_until(qt_application, window.refresh_action.isEnabled)
 
 
 class TestRunInBackground:

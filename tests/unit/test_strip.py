@@ -8,7 +8,7 @@ import pytest
 from perutzms_launcher.errors import UvError, UvNotFoundError
 from perutzms_launcher.installed import InstalledTool, InstalledTools
 from perutzms_launcher.reconcile import PackageState
-from perutzms_launcher.strip import Action, StripState, refresh
+from perutzms_launcher.strip import Action, StripState, refresh, run_operation
 
 DEMO_DEFINITION = """
 [packages.demo]
@@ -145,3 +145,28 @@ class TestRefresh:
             "cli": (None, Action.INFORMATION, (Action.INFORMATION,)),
         }
         assert all(app.installed is None for app in state.applications)
+
+
+class TestRunOperation:
+    @pytest.mark.parametrize(
+        ("action", "function", "argument"),
+        [
+            (Action.INSTALL, "install", "package"),
+            (Action.REINSTALL, "reinstall", "package"),
+            (Action.UPDATE, "upgrade", "demo-tool"),
+            (Action.UNINSTALL, "uninstall", "demo-tool"),
+        ],
+    )
+    def test_runs_the_operation_with_the_package_or_tool_name(
+        self, fake_installed, monkeypatch, action, function, argument
+    ) -> None:
+        calls = []
+        for name in ("install", "reinstall", "upgrade", "uninstall"):
+            monkeypatch.setattr(f"perutzms_launcher.strip.{name}", lambda arg, name=name: calls.append((name, arg)))
+        fake_installed(tool("demo-tool"))
+        application = next(app for app in refresh().applications if app.package.id == "demo")
+
+        run_operation(application, action)
+
+        expected = application.package if argument == "package" else argument
+        assert calls == [(function, expected)]

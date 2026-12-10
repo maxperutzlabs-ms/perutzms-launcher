@@ -10,10 +10,11 @@ from functools import partial
 from pathlib import Path
 from typing import Any, cast
 
-from PySide6.QtCore import QSize, Qt, QUrl, Slot
+from PySide6.QtCore import QSize, Qt, QTimer, QUrl, Slot
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
+    QCloseEvent,
     QContextMenuEvent,
     QDesktopServices,
     QGuiApplication,
@@ -23,24 +24,33 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QApplication,
     QBoxLayout,
+    QFrame,
+    QLabel,
     QLayout,
     QMenu,
     QMessageBox,
     QStyle,
     QToolButton,
+    QToolTip,
     QWidget,
 )
 
 from perutzms_launcher import strip
 from perutzms_launcher.definitions import Source
-from perutzms_launcher.errors import LaunchError
+from perutzms_launcher.errors import LauncherError, LaunchError
 from perutzms_launcher.launch import launch
 from perutzms_launcher.logs import log_file
 from perutzms_launcher.reconcile import PackageState
 from perutzms_launcher.settings import Placement, Settings, save_settings
-from perutzms_launcher.strip import Action, StripApplication, StripState
+from perutzms_launcher.strip import (
+    OPERATIONS,
+    Action,
+    StripApplication,
+    StripState,
+    run_operation,
+)
 from perutzms_launcher.ui.icons import ICON_SIZE, application_icon
-from perutzms_launcher.ui.messages import report_unexpected_error, show_message
+from perutzms_launcher.ui.messages import ask, report_unexpected_error, show_message
 from perutzms_launcher.ui.worker import run_in_background
 
 TITLE = "PerutzMS Launcher"
@@ -55,7 +65,21 @@ _STATE_TEXT = {
 _ACTION_TEXT = {
     Action.INFORMATION: "Information",
     Action.DOCUMENTATION: "Documentation",
+    Action.INSTALL: "Install",
+    Action.UPDATE: "Update",
+    Action.REINSTALL: "Reinstall",
+    Action.UNINSTALL: "Uninstall",
 }
+
+_PARTICIPLE = {
+    Action.INSTALL: "installed",
+    Action.UPDATE: "updated",
+    Action.REINSTALL: "reinstalled",
+    Action.UNINSTALL: "uninstalled",
+}
+
+_DONE_DISPLAY_TIME = 5000
+"""How long the notice of a finished operation is shown, in milliseconds."""
 
 _PLACEMENT_TEXT = {
     Placement.LEFT: "Left screen edge",
@@ -76,6 +100,10 @@ class StripWindow(QWidget):
     strip opens the same menu; right-clicking an icon opens the actions of its
     application.
 
+    One install, update, reinstall or uninstall runs at a time, and not while a
+    refresh runs. Meanwhile the icons of its package are greyed out, and the
+    other operations and refresh are unavailable; launching stays available.
+
     Args:
         settings: The launcher's settings; the placement is taken from them.
 
@@ -93,11 +121,17 @@ class StripWindow(QWidget):
         self.processes: list[subprocess.Popen[Any]] = []
         self._refreshing = False
         self._starting: set[tuple[str, str]] = set()
+        self._operation: tuple[StripApplication, Action] | None = None
+        self._quit_confirmed = False
         self._handlers: dict[Action, Callable[[StripApplication], None]] = {
             Action.LAUNCH: self._launch,
             Action.INFORMATION: self._show_information,
             Action.DOCUMENTATION: self._open_documentation,
         }
+        for operation in OPERATIONS:
+            self._handlers[operation] = partial(
+                self._confirm_operation, action=operation
+            )
 
         self._layout = QBoxLayout(QBoxLayout.Direction.TopToBottom, self)
         self._layout.setSizeConstraint(QLayout.SizeConstraint.SetFixedSize)
@@ -159,6 +193,16 @@ class StripWindow(QWidget):
             self._menu_button, alignment=Qt.AlignmentFlag.AlignCenter
         )
 
+        self.done_notice = QLabel(self, Qt.WindowType.ToolTip)
+        self.done_notice.setPalette(QToolTip.palette())
+        self.done_notice.setAutoFillBackground(True)
+        self.done_notice.setFrameStyle(QFrame.Shape.Box | QFrame.Shadow.Plain)
+        self.done_notice.setMargin(4)
+        self._done_timer = QTimer(self)
+        self._done_timer.setSingleShot(True)
+        self._done_timer.setInterval(_DONE_DISPLAY_TIME)
+        self._done_timer.timeout.connect(self.done_notice.hide)
+
         self._apply_placement()
         application = cast(QGuiApplication, QGuiApplication.instance())
         application.primaryScreenChanged.connect(self._watch_screen)
@@ -182,13 +226,32 @@ class StripWindow(QWidget):
     def refresh(self) -> None:
         """Read the configuration and the installed tools again, off the UI thread.
 
-        Does nothing while a refresh runs.
+        Does nothing while a refresh or an operation runs.
         """
-        if self._refreshing:
+        if self._busy():
             return
         self._refreshing = True
-        self.refresh_action.setEnabled(False)
+        self._update_availability()
         run_in_background(self, strip.refresh, self._show_state, self._refresh_failed)
+
+    def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
+        if self._operation is None or self._quit_confirmed:
+            super().closeEvent(event)
+            return
+        event.ignore()
+        application, action = self._operation
+        ask(
+            self,
+            TITLE,
+            "Quit the launcher?",
+            f"{application.application.name} is still being "
+            f"{_PARTICIPLE[action]}. If you quit now, the launcher closes, but "
+            "the work goes on in the background until it has finished. The launcher "
+            "cannot tell you then whether it worked. Wait a few minutes before you "
+            "start the launcher again.",
+            "Quit",
+            self._quit,
+        )
 
     def contextMenuEvent(self, event: QContextMenuEvent) -> None:  # noqa: N802
         self.menu.exec(event.globalPos())
@@ -242,8 +305,14 @@ class StripWindow(QWidget):
         # adds the old title bar's size to a moved frameless window.
         self.setGeometry(left, top, self.width(), self.height())
 
+    def _quit(self) -> None:
+        self._quit_confirmed = True
+        QApplication.quit()
+
+    def _busy(self) -> bool:
+        return self._refreshing or self._operation is not None
+
     def _show_state(self, state: StripState) -> None:
-        self._refresh_finished()
         self._state = state
         for button in self.application_buttons:
             button.deleteLater()
@@ -254,6 +323,7 @@ class StripWindow(QWidget):
             self._application_layout.addWidget(button)
         self.uv_notice.setVisible(state.uv_problem is not None)
         self.problems_notice.setVisible(bool(state.problems))
+        self._refresh_finished()
 
     def _refresh_failed(self, error: Exception) -> None:
         self._refresh_finished()
@@ -261,7 +331,27 @@ class StripWindow(QWidget):
 
     def _refresh_finished(self) -> None:
         self._refreshing = False
-        self.refresh_action.setEnabled(True)
+        self._update_availability()
+
+    def _update_availability(self) -> None:
+        busy = self._busy()
+        self.refresh_action.setEnabled(not busy)
+        if self._state is None:
+            return
+        package, running = (
+            (None, None)
+            if self._operation is None
+            else (self._operation[0].package.id, self._operation[1])
+        )
+        for application, button in zip(
+            self._state.applications, self.application_buttons, strict=True
+        ):
+            changing = application.package.id == package
+            button.setEnabled(not changing and _key(application) not in self._starting)
+            button.setToolTip(_tooltip(application, running if changing else None))
+            for menu_action in button.actions():
+                if menu_action.data() in OPERATIONS:
+                    menu_action.setEnabled(not busy)
 
     def _application_button(self, application: StripApplication) -> QToolButton:
         button = QToolButton(self)
@@ -269,19 +359,13 @@ class StripWindow(QWidget):
         button.setIcon(application_icon(name, application.state))
         button.setIconSize(QSize(ICON_SIZE, ICON_SIZE))
         button.setAutoRaise(True)
-        lines = [
-            name,
-            application.application.description,
-            _STATE_TEXT[application.state],
-        ]
-        button.setToolTip("\n".join(line for line in lines if line))
-        button.setEnabled(_key(application) not in self._starting)
         if handler := self._handlers.get(application.click):
             button.clicked.connect(partial(handler, application))
         button.setContextMenuPolicy(Qt.ContextMenuPolicy.ActionsContextMenu)
         for action in application.actions:
             if handler := self._handlers.get(action):
                 menu_action = QAction(_ACTION_TEXT[action], button)
+                menu_action.setData(action)
                 menu_action.triggered.connect(partial(handler, application))
                 button.addAction(menu_action)
         return button
@@ -292,7 +376,7 @@ class StripWindow(QWidget):
         if tool is None:
             return
         self._starting.add(key)
-        self._enable_buttons(key, False)
+        self._update_availability()
         run_in_background(
             self,
             partial(launch, application.application, tool),
@@ -321,16 +405,78 @@ class StripWindow(QWidget):
 
     def _launch_finished(self, key: tuple[str, str]) -> None:
         self._starting.discard(key)
-        self._enable_buttons(key, True)
+        self._update_availability()
 
-    def _enable_buttons(self, key: tuple[str, str], enabled: bool) -> None:
-        if self._state is None:
+    def _confirm_operation(self, application: StripApplication, action: Action) -> None:
+        name = application.application.name
+        if self._busy():
+            show_message(
+                self,
+                name,
+                "The launcher is busy with another installation, update or "
+                "uninstall, or is checking which tools are installed. Try again "
+                "when it has finished.",
+                QMessageBox.Icon.Information,
+            )
             return
-        for application, button in zip(
-            self._state.applications, self.application_buttons, strict=True
-        ):
-            if _key(application) == key:
-                button.setEnabled(enabled)
+        question, details = _confirmation(application, action)
+        ask(
+            self,
+            name,
+            question,
+            details,
+            _ACTION_TEXT[action],
+            partial(self._start_operation, application, action),
+        )
+
+    def _start_operation(self, application: StripApplication, action: Action) -> None:
+        self._operation = (application, action)
+        self._update_availability()
+        run_in_background(
+            self,
+            partial(run_operation, application, action),
+            lambda _result: self._operation_succeeded(application, action),
+            partial(self._operation_failed, application),
+        )
+
+    def _operation_succeeded(
+        self, application: StripApplication, action: Action
+    ) -> None:
+        self._operation = None
+        name = application.application.name
+        self._show_done_notice(
+            f"{name} is up to date."
+            if action is Action.UPDATE
+            else f"{name} is {_PARTICIPLE[action]}."
+        )
+        self.refresh()
+
+    def _show_done_notice(self, text: str) -> None:
+        self.done_notice.setText(text)
+        self.done_notice.adjustSize()
+        frame = self.frameGeometry()
+        if self._settings.placement == Placement.LEFT:
+            self.done_notice.move(
+                frame.right() + 4, frame.center().y() - self.done_notice.height() // 2
+            )
+        else:
+            self.done_notice.move(
+                frame.center().x() - self.done_notice.width() // 2,
+                frame.top() - self.done_notice.height() - 4,
+            )
+        self.done_notice.show()
+        self._done_timer.start()
+
+    def _operation_failed(
+        self, application: StripApplication, error: Exception
+    ) -> None:
+        self._operation = None
+        if isinstance(error, LauncherError):
+            name = application.application.name
+            show_message(self, name, name).setInformativeText(str(error))
+        else:
+            report_unexpected_error(self, error)
+        self.refresh()
 
     def _show_information(self, application: StripApplication) -> None:
         box = show_message(
@@ -389,6 +535,53 @@ class StripWindow(QWidget):
 
 def _key(application: StripApplication) -> tuple[str, str]:
     return application.package.id, application.application.id
+
+
+def _tooltip(application: StripApplication, running: Action | None) -> str:
+    lines = [
+        application.application.name,
+        application.application.description,
+        _STATE_TEXT[application.state]
+        if running is None
+        else f"Being {_PARTICIPLE[running]}, please wait",
+    ]
+    return "\n".join(line for line in lines if line)
+
+
+def _confirmation(application: StripApplication, action: Action) -> tuple[str, str]:
+    name = application.application.name
+    wait = "This may take a few minutes."
+    match action:
+        case Action.INSTALL:
+            details = f"The launcher downloads {name} and everything it needs. {wait}"
+        case Action.UPDATE:
+            details = (
+                f"The launcher downloads the newest version of {name} that its "
+                f"installation allows, if there is one. {wait}"
+            )
+            if application.state is PackageState.INSTALLATION_CHANGE:
+                details += (
+                    f" {name} is installed differently from its definition: to "
+                    "apply the definition, use Reinstall instead."
+                )
+        case Action.REINSTALL:
+            details = (
+                f"{name} is installed differently from its definition. A reinstall "
+                f"installs it again as the definition says. {wait}"
+            )
+        case _:
+            names = [app.name for app in application.package.applications.values()]
+            if len(names) == 1:
+                details = (
+                    f"This removes {name} from this computer. You can install it "
+                    "again later."
+                )
+            else:
+                details = (
+                    "This removes these applications from this computer: "
+                    f"{', '.join(names)}. You can install them again later."
+                )
+    return f"{_ACTION_TEXT[action]} {name}?", details
 
 
 def _information_text(application: StripApplication) -> str:

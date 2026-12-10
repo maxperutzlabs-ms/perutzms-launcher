@@ -14,6 +14,7 @@ from perutzms_launcher.configuration import load_configuration
 from perutzms_launcher.definitions import ApplicationDefinition, PackageDefinition
 from perutzms_launcher.errors import DefinitionError, UvError, UvNotFoundError
 from perutzms_launcher.installed import InstalledTool, read_installed_tools
+from perutzms_launcher.operations import install, reinstall, uninstall, upgrade
 from perutzms_launcher.reconcile import PackageState, reconcile
 
 
@@ -31,6 +32,12 @@ class Action(StrEnum):
     REINSTALL = "reinstall"
     """Install the package again, to apply an installation change."""
     UNINSTALL = "uninstall"
+
+
+OPERATIONS = frozenset(
+    {Action.INSTALL, Action.UPDATE, Action.REINSTALL, Action.UNINSTALL}
+)
+"""The actions that change installed tools. Only one of them runs at a time."""
 
 
 @dataclass(frozen=True)
@@ -114,6 +121,40 @@ def refresh() -> StripState:
         broken=reconciliation.broken,
         uv_problem=None,
     )
+
+
+def run_operation(application: StripApplication, action: Action) -> None:
+    """Install, update, reinstall or uninstall the package of an application.
+
+    Blocks until `uv` has finished, which may take minutes.
+
+    Args:
+        application: The application whose package the operation acts on.
+        action: One of `OPERATIONS`.
+
+    Raises:
+        ValueError: If the action is not an operation, or updates or uninstalls
+            a package that is not installed.
+        UvNotFoundError: If `uv` is not installed.
+        UvError: If the operation fails.
+    """
+    match action:
+        case Action.INSTALL:
+            install(application.package)
+        case Action.REINSTALL:
+            reinstall(application.package)
+        case Action.UPDATE:
+            upgrade(_tool_name(application))
+        case Action.UNINSTALL:
+            uninstall(_tool_name(application))
+        case _:
+            raise ValueError(f"{action} is not an operation.")
+
+
+def _tool_name(application: StripApplication) -> str:
+    if application.installed is None:
+        raise ValueError(f"{application.package.id} is not installed.")
+    return application.installed.name
 
 
 def _applications(

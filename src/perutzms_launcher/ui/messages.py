@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import sys
+from collections.abc import Callable
 from types import TracebackType
 
 import shiboken6
@@ -32,6 +33,39 @@ def show_message(
     box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
     box.open()
     return box
+
+
+def ask(
+    parent: QWidget,
+    title: str,
+    question: str,
+    details: str,
+    accept_text: str,
+    on_accept: Callable[[], None],
+) -> None:
+    """Ask the user to confirm an action, without waiting for the answer.
+
+    Args:
+        parent: The widget that the dialog belongs to.
+        title: Title of the dialog.
+        question: The question, in a short sentence.
+        details: What happens when the user accepts.
+        accept_text: Text of the button that accepts, such as "Install".
+        on_accept: Called when the user accepts. Nothing is called on cancel.
+    """
+    box = QMessageBox(
+        QMessageBox.Icon.Question,
+        title,
+        question,
+        QMessageBox.StandardButton.Cancel,
+        parent,
+    )
+    box.setInformativeText(details)
+    box.addButton(accept_text, QMessageBox.ButtonRole.AcceptRole).clicked.connect(
+        on_accept
+    )
+    box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+    box.open()
 
 
 def report_unexpected_error(parent: QWidget, error: BaseException) -> None:
