@@ -15,6 +15,7 @@ import pytest
 from perutzms_launcher.errors import TRY_AGAIN, UvNotFoundError
 from perutzms_launcher.installed import InstalledTool, InstalledTools
 from perutzms_launcher.reconcile import PackageState
+from perutzms_launcher.settings import Placement, Settings, load_settings
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -23,7 +24,7 @@ from perutzms_launcher.ui.icons import ICON_SIZE, application_icon
 from perutzms_launcher.ui.messages import install_excepthook
 from perutzms_launcher.ui.window import StripWindow
 from perutzms_launcher.ui.worker import run_in_background
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 UV_PROBLEM = UvNotFoundError("uv is missing")
 
@@ -184,6 +185,51 @@ class TestStripWindow:
 
         assert all(isinstance(record.exc_info[1], RuntimeError) for record in caplog.records)
         assert [TRY_AGAIN in text for text in message_texts(window)] == [True]
+
+    @pytest.mark.parametrize(
+        ("placement", "direction", "frameless"),
+        [
+            (Placement.BOTTOM, QtWidgets.QBoxLayout.Direction.LeftToRight, True),
+            (Placement.WINDOW, QtWidgets.QBoxLayout.Direction.LeftToRight, False),
+            (Placement.LEFT, QtWidgets.QBoxLayout.Direction.TopToBottom, True),
+        ],
+    )
+    def test_placement_chosen_in_the_menu_is_applied_and_saved(
+        self, qt_application, fake_installed, placement, direction, frameless
+    ) -> None:
+        fake_installed()
+        start = Placement.WINDOW if placement == Placement.LEFT else Placement.LEFT
+        window = StripWindow(Settings(placement=start))
+        window.show()
+        window.refresh()
+        wait_until(qt_application, window.refresh_action.isEnabled)
+
+        window.placement_actions[placement].trigger()
+        qt_application.processEvents()
+
+        area = QtGui.QGuiApplication.primaryScreen().availableGeometry()
+        assert load_settings().placement == placement
+        assert window.isVisible()
+        assert window.layout().direction() == direction
+        assert bool(window.windowFlags() & QtCore.Qt.WindowType.FramelessWindowHint) is frameless
+        if placement == Placement.LEFT:
+            assert window.x() == area.left()
+            assert window.y() == area.top() + (area.height() - window.height()) // 2
+        elif placement == Placement.BOTTOM:
+            assert window.x() == area.left() + (area.width() - window.width()) // 2
+            assert window.y() + window.height() == area.top() + area.height()
+        shiboken6.delete(window)
+
+    def test_strip_moves_back_into_place_when_the_screen_changes(self, qt_application, window) -> None:
+        window.show()
+        screen = QtGui.QGuiApplication.primaryScreen()
+        area = screen.availableGeometry()
+        window.setGeometry(area.left() + 100, area.top() + 10, window.width(), window.height())
+
+        screen.availableGeometryChanged.emit(area)
+
+        assert window.x() == area.left()
+        assert window.y() == area.top() + (area.height() - window.height()) // 2
 
 
 class TestRunInBackground:

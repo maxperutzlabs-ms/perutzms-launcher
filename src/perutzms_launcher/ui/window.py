@@ -1,21 +1,32 @@
-"""The strip: a frameless window at the left screen edge, an icon per application."""
+"""The strip: an icon per application, at a screen edge or in a normal window."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QContextMenuEvent, QGuiApplication, QResizeEvent
+from dataclasses import replace
+from typing import cast
+
+from PySide6.QtCore import QSize, Qt, Slot
+from PySide6.QtGui import (
+    QAction,
+    QActionGroup,
+    QContextMenuEvent,
+    QGuiApplication,
+    QResizeEvent,
+    QScreen,
+)
 from PySide6.QtWidgets import (
     QApplication,
+    QBoxLayout,
     QLayout,
     QMenu,
     QStyle,
     QToolButton,
-    QVBoxLayout,
     QWidget,
 )
 
 from perutzms_launcher import strip
 from perutzms_launcher.reconcile import PackageState
+from perutzms_launcher.settings import Placement, Settings, save_settings
 from perutzms_launcher.strip import StripApplication, StripState
 from perutzms_launcher.ui.icons import ICON_SIZE, application_icon
 from perutzms_launcher.ui.messages import report_unexpected_error, show_message
@@ -30,56 +41,107 @@ _STATE_TEXT = {
     None: "Unknown: the launcher could not check which tools are installed",
 }
 
+_PLACEMENT_TEXT = {
+    Placement.LEFT: "Left screen edge",
+    Placement.BOTTOM: "Bottom screen edge",
+    Placement.WINDOW: "Window",
+}
+
 
 class StripWindow(QWidget):
-    """A strip of application icons at the left edge of the primary screen.
+    """A strip of application icons, placed as the settings say.
 
-    It is as long as its icons need and centred vertically. Below the icons are
-    notices for a `uv` problem and for problems with the definition files, and a
-    menu button. Right-clicking the strip opens the same menu.
+    At the left screen edge the strip is vertical and centred vertically, at the
+    bottom edge horizontal and centred horizontally, both on the primary screen
+    and without a title bar. It moves back into place when the screen changes. As
+    a normal window it is horizontal and has a title bar. The strip is as long as
+    its icons need. After the icons are notices for a `uv` problem and for
+    problems with the definition files, and a menu button. Right-clicking the
+    strip opens the same menu.
+
+    Args:
+        settings: The launcher's settings; the placement is taken from them.
     """
 
-    def __init__(self) -> None:
-        super().__init__(None, Qt.WindowType.FramelessWindowHint)
+    def __init__(self, settings: Settings | None = None) -> None:
+        super().__init__(None)
         self.setWindowTitle(TITLE)
+        self._settings = Settings() if settings is None else settings
         self._state: StripState | None = None
         self.application_buttons: list[QToolButton] = []
         self._refreshing = False
 
-        layout = QVBoxLayout(self)
-        layout.setSizeConstraint(QLayout.SizeConstraint.SetFixedSize)
-        layout.setContentsMargins(4, 4, 4, 4)
-        layout.setSpacing(4)
-        self._application_layout = QVBoxLayout()
+        self._layout = QBoxLayout(QBoxLayout.Direction.TopToBottom, self)
+        self._layout.setSizeConstraint(QLayout.SizeConstraint.SetFixedSize)
+        self._layout.setContentsMargins(4, 4, 4, 4)
+        self._layout.setSpacing(4)
+        self._application_layout = QBoxLayout(QBoxLayout.Direction.TopToBottom)
         self._application_layout.setSpacing(4)
-        layout.addLayout(self._application_layout)
+        self._layout.addLayout(self._application_layout)
 
         self.uv_notice = self._notice_button(
             QStyle.StandardPixmap.SP_MessageBoxCritical,
             "The launcher cannot check which tools are installed. Click for details.",
         )
         self.uv_notice.clicked.connect(self._show_uv_problem)
-        layout.addWidget(self.uv_notice)
+        self._layout.addWidget(self.uv_notice, alignment=Qt.AlignmentFlag.AlignCenter)
         self.problems_notice = self._notice_button(
             QStyle.StandardPixmap.SP_MessageBoxWarning,
             "Some definition files have problems. Click for details.",
         )
         self.problems_notice.clicked.connect(self._show_problems)
-        layout.addWidget(self.problems_notice)
+        self._layout.addWidget(
+            self.problems_notice, alignment=Qt.AlignmentFlag.AlignCenter
+        )
 
         self.menu = QMenu(self)
         self.refresh_action = self.menu.addAction("Refresh")
         self.refresh_action.triggered.connect(self.refresh)
+        placement_menu = self.menu.addMenu("Show at")
+        placement_group = QActionGroup(self)
+        self.placement_actions: dict[Placement, QAction] = {}
+        for placement, text in _PLACEMENT_TEXT.items():
+            action = placement_menu.addAction(text)
+            action.setCheckable(True)
+            action.setActionGroup(placement_group)
+            action.triggered.connect(
+                lambda _checked=False, placement=placement: self.choose_placement(
+                    placement
+                )
+            )
+            self.placement_actions[placement] = action
         self.menu.addAction("Quit").triggered.connect(QApplication.quit)
-        menu_button = QToolButton(self)
-        menu_button.setText("☰")
-        menu_button.setToolTip("Menu")
-        menu_button.setAutoRaise(True)
-        menu_button.setFixedWidth(ICON_SIZE)
-        menu_button.setMenu(self.menu)
-        menu_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        menu_button.setStyleSheet("QToolButton::menu-indicator { image: none; }")
-        layout.addWidget(menu_button, alignment=Qt.AlignmentFlag.AlignHCenter)
+        self._menu_button = QToolButton(self)
+        self._menu_button.setText("☰")
+        self._menu_button.setToolTip("Menu")
+        self._menu_button.setAutoRaise(True)
+        self._menu_button.setFixedSize(ICON_SIZE, ICON_SIZE)
+        self._menu_button.setMenu(self.menu)
+        self._menu_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self._menu_button.setStyleSheet("QToolButton::menu-indicator { image: none; }")
+        self._layout.addWidget(
+            self._menu_button, alignment=Qt.AlignmentFlag.AlignCenter
+        )
+
+        self._apply_placement()
+        application = cast(QGuiApplication, QGuiApplication.instance())
+        application.primaryScreenChanged.connect(self._watch_screen)
+        self._watch_screen(QGuiApplication.primaryScreen())
+
+    def choose_placement(self, placement: Placement) -> None:
+        """Show the strip at another place, and save it in the settings.
+
+        Args:
+            placement: Where to show the strip.
+        """
+        if placement == self._settings.placement:
+            return
+        self._settings = replace(self._settings, placement=placement)
+        visible = self.isVisible()
+        self._apply_placement()
+        if visible:
+            self.show()
+        save_settings(self._settings)
 
     def refresh(self) -> None:
         """Read the configuration and the installed tools again, off the UI thread.
@@ -97,8 +159,52 @@ class StripWindow(QWidget):
 
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
         super().resizeEvent(event)
+        self._keep_in_place()
+
+    def _apply_placement(self) -> None:
+        placement = self._settings.placement
+        self.placement_actions[placement].setChecked(True)
+        if placement == Placement.WINDOW:
+            self.setWindowFlags(Qt.WindowType.Window)
+        else:
+            self.setWindowFlags(
+                Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint
+            )
+        direction = (
+            QBoxLayout.Direction.TopToBottom
+            if placement == Placement.LEFT
+            else QBoxLayout.Direction.LeftToRight
+        )
+        self._layout.setDirection(direction)
+        self._application_layout.setDirection(direction)
+        self.adjustSize()
+        if placement == Placement.WINDOW:
+            area = QGuiApplication.primaryScreen().availableGeometry()
+            self.move(area.center() - self.rect().center())
+        else:
+            self._keep_in_place()
+
+    def _watch_screen(self, screen: QScreen) -> None:
+        screen.availableGeometryChanged.connect(
+            self._keep_in_place, Qt.ConnectionType.UniqueConnection
+        )
+        self._keep_in_place()
+
+    @Slot()
+    def _keep_in_place(self) -> None:
         area = QGuiApplication.primaryScreen().availableGeometry()
-        self.move(area.left(), area.top() + (area.height() - self.height()) // 2)
+        match self._settings.placement:
+            case Placement.LEFT:
+                left = area.left()
+                top = area.top() + (area.height() - self.height()) // 2
+            case Placement.BOTTOM:
+                left = area.left() + (area.width() - self.width()) // 2
+                top = area.top() + area.height() - self.height()
+            case Placement.WINDOW:
+                return
+        # Not move(): after a change from the window with a title bar, Qt still
+        # adds the old title bar's size to a moved frameless window.
+        self.setGeometry(left, top, self.width(), self.height())
 
     def _show_state(self, state: StripState) -> None:
         self._refresh_finished()
@@ -141,7 +247,7 @@ class StripWindow(QWidget):
         button = QToolButton(self)
         button.setIcon(self.style().standardIcon(pixmap))
         button.setIconSize(QSize(ICON_SIZE // 2, ICON_SIZE // 2))
-        button.setFixedWidth(ICON_SIZE)
+        button.setFixedSize(ICON_SIZE, ICON_SIZE)
         button.setAutoRaise(True)
         button.setToolTip(tooltip)
         button.setVisible(False)

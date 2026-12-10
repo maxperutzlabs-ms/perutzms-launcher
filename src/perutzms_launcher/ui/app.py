@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QApplication
 
 from perutzms_launcher import __version__
 from perutzms_launcher.logs import configure_logging
+from perutzms_launcher.settings import load_settings
 from perutzms_launcher.ui.messages import install_excepthook
 from perutzms_launcher.ui.window import TITLE, StripWindow
 
@@ -27,7 +28,7 @@ def main() -> int:
     _logger.info("Launcher %s started, log file %s", __version__, log_file)
     application = QApplication(sys.argv)
     application.setApplicationName(TITLE)
-    window = StripWindow()
+    window = StripWindow(load_settings())
 
     install_excepthook(window)
     window.show()
