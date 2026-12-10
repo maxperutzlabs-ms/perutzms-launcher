@@ -5,7 +5,9 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+import pytest
 from packaging.version import Version
+from perutzms_launcher.installed import read_installed_tools
 from perutzms_launcher.uv import QUERY_TIMEOUT, run_uv, uv_version
 
 
@@ -20,3 +22,10 @@ class TestRealUv:
         result = run_uv(["tool", "dir"], timeout=QUERY_TIMEOUT)
 
         assert Path(result.stdout.strip()) == Path(os.environ["UV_TOOL_DIR"])
+
+    def test_reads_an_empty_tool_list(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("UV_TOOL_DIR", str(tmp_path))
+
+        installed = read_installed_tools()
+
+        assert (installed.tools, installed.broken) == ({}, ())

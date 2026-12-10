@@ -1,0 +1,4 @@
+demo-tool v0.1.0 [required: file:///C:/Users/user/AppData/Local/Temp/uv%20rec/local%20pkg] [extras: gui] (C:\Users\user\AppData\Local\Temp\uv rec\tools\demo-tool)
+- demo-tool (C:\Users\user\AppData\Local\Temp\uv rec\bin\demo-tool.exe)
+pycowsay v0.0.0.2 [required: >=0.0.0.1, <1] [extras: gui, cli] (C:\Users\user\AppData\Local\Temp\uv rec\tools\pycowsay)
+- pycowsay (C:\Users\user\AppData\Local\Temp\uv rec\bin\pycowsay.exe)

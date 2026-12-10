@@ -1,0 +1,214 @@
+r"""The installed tools, as `uv tool list` reports them.
+
+`uv` has no machine-readable output for its tools, so the text output of
+`uv tool list --show-version-specifiers --show-extras --show-paths` is parsed. For
+each tool, it has one line with the name, version, requirement, extras and folder,
+followed by one line per executable:
+
+```
+rawtrace-qc v0.3.0 [required: >=0.3, <0.4] [extras: gui] (C:\...\tools\rawtrace-qc)
+- rawtrace-qc-gui (C:\...\bin\rawtrace-qc-gui.exe)
+```
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
+
+from packaging.specifiers import InvalidSpecifier, SpecifierSet
+
+from perutzms_launcher import uv
+from perutzms_launcher.errors import UvError
+
+_ISSUES_URL = "https://github.com/maxperutzlabs-ms/perutzms-launcher/issues"
+
+_TOOL_LINE = re.compile(
+    r"(?P<name>\S+) v(?P<version>\S+)(?P<annotations>(?: \[[^\]]*\])*) \((?P<path>.*)\)"
+)
+_ANNOTATION = re.compile(r" \[(?P<key>[a-z-]+): *(?P<value>[^\]]*)\]")
+_EXECUTABLE_LINE = re.compile(r"- (?P<name>\S+) \((?P<path>.*)\)")
+_BROKEN_TOOL_WARNINGS = (
+    re.compile(r"warning: Ignoring malformed tool `(?P<name>[^`]+)`"),
+    re.compile(r"warning: Tool `(?P<name>[^`]+)` environment not found"),
+)
+_KNOWN_ANNOTATIONS = {"required", "extras"}
+
+_logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class GitRequirement:
+    """A tool installed from a git repository.
+
+    Attributes:
+        url: Address of the repository, without `git+` and without the revision.
+        revision: Tag, branch or commit that was installed, or None if none was
+            given.
+    """
+
+    url: str
+    revision: str | None
+
+
+@dataclass(frozen=True)
+class UrlRequirement:
+    """A tool installed from another address, such as a local folder (`file:///`).
+
+    Attributes:
+        url: The address as `uv` reports it.
+    """
+
+    url: str
+
+
+type Requirement = SpecifierSet | GitRequirement | UrlRequirement | None
+"""What a tool was installed from: a version constraint for a package index, a
+git repository, another address, or None for a package index without a constraint.
+"""
+
+
+@dataclass(frozen=True)
+class InstalledTool:
+    """A tool that `uv` has installed.
+
+    Attributes:
+        name: Name of the tool, which is the name of its package.
+        version: Installed version of the package.
+        requirement: What the tool was installed from.
+        extras: Extras that were installed, as `uv` reports them.
+        directory: Folder of the tool's environment.
+        executables: Paths of the tool's executables, keyed by entry point name.
+    """
+
+    name: str
+    version: str
+    requirement: Requirement
+    extras: tuple[str, ...]
+    directory: Path
+    executables: Mapping[str, Path]
+
+
+@dataclass(frozen=True)
+class InstalledTools:
+    """The installed tools, and the broken tools that `uv` leaves out.
+
+    Attributes:
+        tools: Installed tools, keyed by name, in the order `uv` lists them.
+        broken: Names of tools whose installation is broken, for example because
+            their files are damaged or their Python was removed. `uv` leaves them
+            out of the list and suggests to uninstall or reinstall them.
+    """
+
+    tools: Mapping[str, InstalledTool]
+    broken: tuple[str, ...]
+
+
+def read_installed_tools() -> InstalledTools:
+    """Return the tools that `uv` has installed, read from `uv tool list`.
+
+    Returns:
+        The installed tools and the names of broken ones.
+
+    Raises:
+        UvNotFoundError: If `uv` is not installed.
+        UvError: If `uv tool list` fails, or its output cannot be read.
+    """
+    result = uv.run_uv(
+        ["tool", "list", "--show-version-specifiers", "--show-extras", "--show-paths"],
+        timeout=uv.QUERY_TIMEOUT,
+    )
+    broken = tuple(
+        match["name"]
+        for line in result.stderr.splitlines()
+        for pattern in _BROKEN_TOOL_WARNINGS
+        if (match := pattern.match(line.strip()))
+    )
+    if broken:
+        _logger.warning("uv reports broken tools: %s", ", ".join(broken))
+    try:
+        tools = _parse_tool_list(result.stdout)
+    except ValueError as error:
+        version = uv.uv_version()
+        _logger.error(
+            "Cannot read the output of uv tool list (uv %s): %s\nstdout:\n%s",
+            version or "unknown",
+            error,
+            result.stdout,
+        )
+        known_version = (
+            f"Your uv version is {version}."
+            if version
+            else "Your uv version is unknown."
+        )
+        raise UvError(
+            "The launcher could not read the list of installed tools from uv. This is "
+            f"unexpected: please report it at {_ISSUES_URL} and attach the "
+            f"launcher's log file. {known_version}",
+            command=result.args,
+            returncode=result.returncode,
+            stdout=result.stdout,
+            stderr=result.stderr,
+        ) from error
+    return InstalledTools(tools=tools, broken=broken)
+
+
+def _parse_tool_list(output: str) -> dict[str, InstalledTool]:
+    tools: dict[str, InstalledTool] = {}
+    executables: dict[str, Path] | None = None
+    for line in output.splitlines():
+        if not line.strip():
+            continue
+        if match := _EXECUTABLE_LINE.fullmatch(line):
+            if executables is None:
+                raise ValueError(f"executable before the first tool: {line!r}")
+            executables[match["name"]] = Path(match["path"])
+        elif match := _TOOL_LINE.fullmatch(line):
+            annotations = _parse_annotations(match["annotations"])
+            extras = annotations.get("extras")
+            executables = {}
+            tools[match["name"]] = InstalledTool(
+                name=match["name"],
+                version=match["version"],
+                requirement=_parse_requirement(annotations.get("required")),
+                extras=tuple(extras.split(", ")) if extras else (),
+                directory=Path(match["path"]),
+                executables=executables,
+            )
+        else:
+            raise ValueError(f"unknown line: {line!r}")
+    return tools
+
+
+def _parse_annotations(text: str) -> dict[str, str]:
+    annotations = {}
+    for match in _ANNOTATION.finditer(text):
+        if match["key"] not in _KNOWN_ANNOTATIONS:
+            raise ValueError(f"unknown annotation: {match[0]!r}")
+        annotations[match["key"]] = match["value"].strip()
+    if _ANNOTATION.sub("", text):
+        raise ValueError(f"unknown annotation in {text!r}")
+    return annotations
+
+
+def _parse_requirement(value: str | None) -> Requirement:
+    if not value:
+        return None
+    if value.startswith("git+"):
+        parts = urlsplit(value.removeprefix("git+"))
+        path, separator, revision = parts.path.rpartition("@")
+        if not separator:
+            path, revision = parts.path, None
+        return GitRequirement(
+            url=urlunsplit(parts._replace(path=path)), revision=revision
+        )
+    if "://" in value:
+        return UrlRequirement(url=value)
+    try:
+        return SpecifierSet(value)
+    except InvalidSpecifier as error:
+        raise ValueError(f"unknown requirement: {value!r}") from error

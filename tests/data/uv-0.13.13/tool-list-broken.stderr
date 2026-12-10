@@ -1,0 +1,2 @@
+warning: Tool `cowsay` environment not found (run `uv tool install cowsay --reinstall` to reinstall)
+warning: Ignoring malformed tool `demo-tool` (run `uv tool uninstall demo-tool` to remove)

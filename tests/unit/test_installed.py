@@ -1,0 +1,123 @@
+"""Unit tests for reading the installed tools from recorded `uv tool list` output."""
+
+from __future__ import annotations
+
+import subprocess
+from collections.abc import Sequence
+from pathlib import Path
+
+import pytest
+from packaging.specifiers import SpecifierSet
+from perutzms_launcher.errors import UvError
+from perutzms_launcher.installed import GitRequirement, UrlRequirement, read_installed_tools
+
+RECORDINGS = Path(__file__).parents[1] / "data" / "uv-0.13.13"
+TOOLS = Path(r"C:\Users\user\AppData\Local\Temp\uv rec")
+
+
+def recorded(case: str) -> tuple[str, str]:
+    outputs = []
+    for stream in ("stdout", "stderr"):
+        path = RECORDINGS / f"tool-list-{case}.{stream}"
+        outputs.append(path.read_text(encoding="utf-8") if path.exists() else "")
+    return outputs[0], outputs[1]
+
+
+@pytest.fixture
+def fake_uv(monkeypatch: pytest.MonkeyPatch):
+    def install(stdout: str, stderr: str = "", version: str = "uv 0.13.13 (f213d1e48 2026-12-04)\n") -> None:
+        def run_uv(arguments: Sequence[str], **_: object) -> subprocess.CompletedProcess[str]:
+            if list(arguments) == ["--version"]:
+                return subprocess.CompletedProcess(["uv", *arguments], 0, version, "")
+            return subprocess.CompletedProcess(["uv", *arguments], 0, stdout, stderr)
+
+        monkeypatch.setattr("perutzms_launcher.uv.run_uv", run_uv)
+
+    return install
+
+
+class TestReadInstalledTools:
+    def test_reads_pypi_install_with_constraint_and_file_install(self, fake_uv) -> None:
+        fake_uv(*recorded("pypi-and-file"))
+
+        installed = read_installed_tools()
+
+        assert list(installed.tools) == ["demo-tool", "pycowsay"]
+        pycowsay = installed.tools["pycowsay"]
+        assert (pycowsay.version, pycowsay.requirement, pycowsay.extras) == (
+            "0.0.0.2",
+            SpecifierSet(">=0.0.0.1, <1"),
+            ("gui", "cli"),
+        )
+        assert pycowsay.directory == TOOLS / "tools" / "pycowsay"
+        assert pycowsay.executables == {"pycowsay": TOOLS / "bin" / "pycowsay.exe"}
+        assert installed.tools["demo-tool"].requirement == UrlRequirement(
+            "file:///C:/Users/user/AppData/Local/Temp/uv%20rec/local%20pkg"
+        )
+        assert installed.broken == ()
+
+    def test_reads_git_install_with_extras(self, fake_uv) -> None:
+        fake_uv(*recorded("git"))
+
+        tool = read_installed_tools().tools["pycowsay"]
+
+        assert tool.requirement == GitRequirement(
+            "https://github.com/cs01/pycowsay", "b24b4d0fcf57f5d928c6c6811df8aebce0ba119a"
+        )
+        assert tool.extras == ("gui",)
+
+    def test_reads_no_tools(self, fake_uv) -> None:
+        fake_uv(*recorded("none"))
+
+        installed = read_installed_tools()
+
+        assert (installed.tools, installed.broken) == ({}, ())
+
+    def test_reports_broken_tools_without_failing(self, fake_uv) -> None:
+        fake_uv(*recorded("broken"))
+
+        installed = read_installed_tools()
+
+        assert list(installed.tools) == ["pycowsay"]
+        assert installed.broken == ("cowsay", "demo-tool")
+
+    def test_reads_paths_with_parentheses_from_the_end_of_the_line(self, fake_uv) -> None:
+        fake_uv("tool v1.0 (C:\\Users\\A (Lab)\\tools\\tool)\n- tool (C:\\Users\\A (Lab)\\bin\\tool.exe)\n")
+
+        tool = read_installed_tools().tools["tool"]
+
+        assert tool.requirement is None
+        assert tool.directory == Path(r"C:\Users\A (Lab)\tools\tool")
+        assert tool.executables == {"tool": Path(r"C:\Users\A (Lab)\bin\tool.exe")}
+
+    def test_reads_git_requirement_without_revision(self, fake_uv) -> None:
+        fake_uv("tool v1.0 [required:  git+ssh://git@example.org/lab/tool] (C:\\tools\\tool)\n")
+
+        tool = read_installed_tools().tools["tool"]
+
+        assert tool.requirement == GitRequirement("ssh://git@example.org/lab/tool", None)
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "pycowsay 0.0.0.2 {new format}",
+            "tool v1.0 [required: ???] (C:\\tools\\tool)",
+            "tool v1.0 [source: pypi] (C:\\tools\\tool)",
+            "tool v1.0 [editable] (C:\\tools\\tool)",
+        ],
+        ids=["unknown-line", "invalid-requirement", "unknown-annotation", "annotation-without-value"],
+    )
+    @pytest.mark.parametrize(
+        ("version_output", "expected_version"),
+        [("uv 0.99.0 (abc 2027-01-01)\n", "0.99.0"), ("", "unknown")],
+    )
+    def test_raises_uv_error_naming_the_uv_version_on_unreadable_output(
+        self, fake_uv, line, version_output, expected_version
+    ) -> None:
+        fake_uv(line + "\n", version=version_output)
+
+        with pytest.raises(UvError, match=expected_version) as error_info:
+            read_installed_tools()
+
+        assert "github.com/maxperutzlabs-ms/perutzms-launcher/issues" in str(error_info.value)
+        assert error_info.value.stdout == line + "\n"

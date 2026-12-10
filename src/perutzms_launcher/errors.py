@@ -36,7 +36,8 @@ class UvNotFoundError(LauncherError):
 class UvError(LauncherError):
     """Raise when a call of `uv` fails: it cannot start, times out or reports an error.
 
-    The output of `uv` is kept in the attributes and is not part of the message.
+    Also raised when the output of `uv` cannot be read. The output of `uv` is kept
+    in the attributes and is not part of the message.
 
     Args:
         message: Message for the user.
