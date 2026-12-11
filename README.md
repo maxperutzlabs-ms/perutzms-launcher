@@ -2,7 +2,7 @@
 
 A small desktop launcher for the Python tools of the [mass spectrometry facility of the Max Perutz Labs](https://github.com/maxperutzlabs-ms). You use it to find, install, launch and update the facility's applications from one place.
 
-The launcher shows a strip of application icons at the edge of the screen. Click an icon to start its application, or to install it if it is not installed yet. For a tool without a window of its own, such as XlsxPress, a click shows its information instead. Right-click an icon to update, reinstall or uninstall it, or to see its information and documentation. The strip's menu (the ☰ button, or a right-click on the strip) lets you refresh the strip, choose where the launcher is shown, open its log file, uninstall other tools that uv has installed, and quit.
+The launcher shows a strip of application icons at the edge of the screen. Click an icon to start its application, or to install it if it is not installed yet. For a tool without a window of its own, such as XlsxPress, a click shows its information instead. Right-click an icon to update, reinstall or uninstall it, or to see its information and documentation. The strip's menu (the ☰ button, or a right-click on the strip) lets you refresh the strip, choose where the launcher is shown, start it when you sign in, open its log file, uninstall other tools that uv has installed, and quit.
 
 The launcher uses [uv](https://docs.astral.sh/uv/) to install the applications. Each application gets its own Python environment, so the applications do not interfere with each other or with other Python installations on your computer.
 
@@ -39,6 +39,8 @@ The launcher runs on Windows.
 Press `Win+R`, type `perutzms-launcher` and press Enter. The strip appears at the left edge of the screen; "Show at" in the strip's menu moves it to the bottom edge or into a normal window.
 
 If Windows says that it cannot find `perutzms-launcher`, sign out of Windows and sign in again, then try once more.
+
+To start the launcher every time you sign in to Windows, choose "Start at sign-in" in the strip's menu; choose it again to turn it off. The entry is greyed out when the launcher cannot check which tools are installed, or when the running launcher is not the one installed with uv, for example a developer's copy.
 
 Only one launcher runs at a time. If you start it again while it runs, it says so and does not start a second time. If you quit it while it was still installing or updating something, it does the same until that has finished.
 

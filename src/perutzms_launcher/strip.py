@@ -9,13 +9,21 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
+from pathlib import Path
 
+from perutzms_launcher import DISTRIBUTION
 from perutzms_launcher.configuration import load_configuration
 from perutzms_launcher.definitions import ApplicationDefinition, PackageDefinition
 from perutzms_launcher.errors import DefinitionError, UvError, UvNotFoundError
-from perutzms_launcher.installed import InstalledTool, read_installed_tools
+from perutzms_launcher.installed import (
+    InstalledTool,
+    InstalledTools,
+    read_installed_tools,
+)
 from perutzms_launcher.operations import install, reinstall, uninstall, upgrade
 from perutzms_launcher.reconcile import PackageState, reconcile
+from perutzms_launcher.self_update import running_launcher
+from perutzms_launcher.system import autostart_available
 
 
 class Action(StrEnum):
@@ -77,6 +85,10 @@ class StripState:
             not installed instead.
         uv_problem: The error if `uv` is missing or its list of tools could not
             be read, otherwise None. Then the state of every package is unknown.
+        autostart_executable: The executable to start at sign-in: the running
+            launcher's. None if starting at sign-in cannot be turned on or off:
+            outside Windows, if the running launcher is not the installed `uv`
+            tool, or if the installed tools are unknown.
     """
 
     applications: tuple[StripApplication, ...]
@@ -84,6 +96,7 @@ class StripState:
     unreferenced: tuple[InstalledTool, ...]
     broken: tuple[str, ...]
     uv_problem: UvNotFoundError | UvError | None
+    autostart_executable: Path | None
 
 
 def refresh() -> StripState:
@@ -109,6 +122,7 @@ def refresh() -> StripState:
             unreferenced=(),
             broken=(),
             uv_problem=error,
+            autostart_executable=None,
         )
     reconciliation = reconcile(configuration, installed)
     return StripState(
@@ -120,6 +134,7 @@ def refresh() -> StripState:
         unreferenced=reconciliation.unreferenced,
         broken=reconciliation.broken,
         uv_problem=None,
+        autostart_executable=_autostart_executable(installed),
     )
 
 
@@ -199,3 +214,10 @@ def _actions(
             actions.append(Action.REINSTALL)
         actions.append(Action.UNINSTALL)
     return tuple(actions)
+
+
+def _autostart_executable(installed: InstalledTools) -> Path | None:
+    if not autostart_available():
+        return None
+    launcher = running_launcher(installed)
+    return None if launcher is None else launcher.executables.get(DISTRIBUTION)

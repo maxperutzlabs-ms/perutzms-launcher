@@ -17,10 +17,18 @@ from typing import Any
 
 from platformdirs import user_config_dir, user_log_dir
 
+from perutzms_launcher.errors import TRY_AGAIN, AutostartError
+
 _APP_NAME = "perutzms-launcher"
 _APP_AUTHOR = "perutzms"
 _INSTANCE_LOCK_FILE_NAME = "instance.lock"
 _LOCK_CONFLICT_ERRNOS = {errno.EACCES, errno.EDEADLK, errno.EAGAIN, errno.EWOULDBLOCK}
+
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+"""Registry key under `HKEY_CURRENT_USER` whose values Windows starts at sign-in.
+
+The functions of this module read it at each call, so that tests can point it at
+a test key."""
 
 _logger = logging.getLogger(__name__)
 
@@ -85,6 +93,94 @@ def lock_instance() -> InstanceLock | None:
             _logger.warning("Cannot lock %s, taken as held", path, exc_info=True)
         return None
     return InstanceLock(descriptor)
+
+
+def autostart_available() -> bool:
+    """Return whether the launcher can be started at sign-in on this platform.
+
+    Only Windows is supported, through a value in the `RUN_KEY` registry key.
+    """
+    return sys.platform == "win32"
+
+
+def autostart_enabled() -> bool:
+    """Return whether the launcher is started at sign-in.
+
+    It is if the launcher's value exists in the `RUN_KEY` registry key, whatever
+    program it names. A key that cannot be read is logged and taken as off.
+    Always False where autostart is not available.
+    """
+    if not autostart_available():
+        return False
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
+            winreg.QueryValueEx(key, _APP_NAME)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        _logger.warning("Cannot read the autostart value", exc_info=True)
+        return False
+    return True
+
+
+def enable_autostart(executable: Path) -> None:
+    """Start the launcher at sign-in.
+
+    Writes the launcher's value in the `RUN_KEY` registry key, replacing an
+    existing one. The value is a command line: the path in double quotes, since
+    it may contain spaces.
+
+    Args:
+        executable: The launcher's executable.
+
+    Raises:
+        NotImplementedError: If autostart is not available.
+        AutostartError: If the value cannot be written.
+    """
+    if not autostart_available():
+        raise NotImplementedError("Autostart is available only on Windows.")
+    import winreg
+
+    try:
+        with winreg.CreateKeyEx(
+            winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE
+        ) as key:
+            winreg.SetValueEx(key, _APP_NAME, 0, winreg.REG_SZ, f'"{executable}"')
+    except OSError as error:
+        _logger.warning("Cannot write the autostart value", exc_info=True)
+        raise AutostartError(
+            f"The launcher could not be set to start when you sign in. {TRY_AGAIN}"
+        ) from error
+
+
+def disable_autostart() -> None:
+    """Stop starting the launcher at sign-in.
+
+    Removes the launcher's value from the `RUN_KEY` registry key, if it exists.
+
+    Raises:
+        NotImplementedError: If autostart is not available.
+        AutostartError: If the value cannot be removed.
+    """
+    if not autostart_available():
+        raise NotImplementedError("Autostart is available only on Windows.")
+    import winreg
+
+    try:
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE
+        ) as key:
+            winreg.DeleteValue(key, _APP_NAME)
+    except FileNotFoundError:
+        return
+    except OSError as error:
+        _logger.warning("Cannot remove the autostart value", exc_info=True)
+        raise AutostartError(
+            "The launcher could not be stopped from starting when you sign in. "
+            f"{TRY_AGAIN}"
+        ) from error
 
 
 def find_uv() -> Path | None:

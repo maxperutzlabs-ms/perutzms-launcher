@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import logging
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
 _TESTS_ROOT = Path(__file__).resolve().parent
+TEST_RUN_KEY = r"Software\perutzms-launcher-tests\Run"
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
@@ -50,3 +52,21 @@ def user_log_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Itera
         logger.removeHandler(handler)
         handler.close()
     logger.setLevel(level)
+
+
+@pytest.fixture(autouse=True)
+def autostart_key(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
+    """Point the autostart registry key at a test key under `HKCU\\Software`, and remove it after the test.
+
+    Autouse, so that no test can write the real key that Windows starts programs from at sign-in.
+    """
+    monkeypatch.setattr("perutzms_launcher.system.RUN_KEY", TEST_RUN_KEY)
+    yield TEST_RUN_KEY
+    if sys.platform == "win32":
+        import winreg
+
+        for key in (TEST_RUN_KEY, TEST_RUN_KEY.rpartition("\\")[0]):
+            try:
+                winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key)
+            except FileNotFoundError:
+                pass

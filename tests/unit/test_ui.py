@@ -13,7 +13,7 @@ from itertools import combinations
 from pathlib import Path
 
 import pytest
-from perutzms_launcher.errors import TRY_AGAIN, LaunchError, UvError, UvNotFoundError
+from perutzms_launcher.errors import TRY_AGAIN, AutostartError, LaunchError, UvError, UvNotFoundError
 from perutzms_launcher.installed import InstalledTool, InstalledTools
 from perutzms_launcher.reconcile import PackageState
 from perutzms_launcher.settings import Placement, Settings, load_settings
@@ -724,6 +724,70 @@ class TestSelfUpdate:
 
         assert finished_at_check == [False, True]
         assert window.update_notice.isEnabled()
+
+
+LAUNCHER_EXECUTABLE = Path("bin") / "perutzms-launcher.exe"
+
+
+@pytest.fixture
+def fake_autostart(monkeypatch: pytest.MonkeyPatch, fake_installed):
+    """Run as the installed launcher, with a fake registry value for autostart."""
+    fake_installed(replace(tool("perutzms-launcher"), executables={"perutzms-launcher": LAUNCHER_EXECUTABLE}))
+    registry: dict[str, object] = {}
+
+    def enable(executable: Path) -> None:
+        if "error" in registry:
+            raise registry["error"]
+        registry["value"] = executable
+
+    def disable() -> None:
+        if "error" in registry:
+            raise registry["error"]
+        registry.pop("value", None)
+
+    monkeypatch.setattr("perutzms_launcher.ui.window.enable_autostart", enable)
+    monkeypatch.setattr("perutzms_launcher.ui.window.disable_autostart", disable)
+    monkeypatch.setattr("perutzms_launcher.ui.window.autostart_enabled", lambda: "value" in registry)
+    monkeypatch.setattr("perutzms_launcher.strip.autostart_available", lambda: True)
+    monkeypatch.setattr(
+        "perutzms_launcher.strip.running_launcher", lambda installed: installed.tools.get("perutzms-launcher")
+    )
+    return registry
+
+
+class TestAutostart:
+    @pytest.mark.parametrize("enabled", [False, True])
+    def test_menu_entry_shows_and_switches_autostart(self, fake_autostart, refreshed, enabled) -> None:
+        if enabled:
+            fake_autostart["value"] = LAUNCHER_EXECUTABLE
+        window = refreshed()
+        action = window.autostart_action
+
+        assert action.isEnabled()
+        assert action.isChecked() is enabled
+
+        action.trigger()
+
+        assert action.isChecked() is not enabled
+        assert fake_autostart.get("value") == (None if enabled else LAUNCHER_EXECUTABLE)
+
+    def test_failure_shows_its_message_and_keeps_the_entry_unchanged(self, fake_autostart, refreshed) -> None:
+        fake_autostart["error"] = AutostartError("cannot write")
+        window = refreshed()
+
+        window.autostart_action.trigger()
+
+        assert not window.autostart_action.isChecked()
+        assert message_texts(window) == ["cannot write"]
+
+    def test_menu_entry_is_unavailable_without_an_executable_to_start(
+        self, fake_autostart, refreshed, monkeypatch
+    ) -> None:
+        monkeypatch.setattr("perutzms_launcher.strip.running_launcher", lambda installed: None)
+
+        window = refreshed()
+
+        assert not window.autostart_action.isEnabled()
 
 
 class TestRunInBackground:

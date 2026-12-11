@@ -78,6 +78,10 @@ class UvTimeoutError(UvError):
     """Raise when a call of `uv` does not finish in time and is stopped."""
 
 
+class AutostartError(LauncherError):
+    """Raise when starting the launcher at sign-in cannot be turned on or off."""
+
+
 class LaunchError(LauncherError):
     """Raise when an application cannot be started, or stops with an error at once.
 

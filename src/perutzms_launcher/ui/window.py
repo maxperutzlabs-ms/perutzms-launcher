@@ -38,7 +38,7 @@ from PySide6.QtWidgets import (
 
 from perutzms_launcher import strip
 from perutzms_launcher.definitions import Source
-from perutzms_launcher.errors import LauncherError, LaunchError
+from perutzms_launcher.errors import AutostartError, LauncherError, LaunchError
 from perutzms_launcher.installed import InstalledTool
 from perutzms_launcher.launch import launch
 from perutzms_launcher.logs import log_file
@@ -52,6 +52,11 @@ from perutzms_launcher.strip import (
     StripApplication,
     StripState,
     run_operation,
+)
+from perutzms_launcher.system import (
+    autostart_enabled,
+    disable_autostart,
+    enable_autostart,
 )
 from perutzms_launcher.ui.icons import ICON_SIZE, application_icon
 from perutzms_launcher.ui.messages import ask, report_unexpected_error, show_message
@@ -122,7 +127,8 @@ class StripWindow(QWidget):
     and a menu button. Right-clicking the strip opens the same menu;
     right-clicking an icon opens the actions of its application. The menu also
     lists the installed tools that no definition uses, and the broken ones, to
-    uninstall them.
+    uninstall them, and turns starting the launcher at sign-in on and off, where
+    the last refresh says that this is possible.
 
     One install, update, reinstall or uninstall runs at a time, and not while a
     refresh runs. Meanwhile the icons of its package are greyed out, and the
@@ -212,6 +218,11 @@ class StripWindow(QWidget):
                 )
             )
             self.placement_actions[placement] = action
+        self.autostart_action = self.menu.addAction("Start at sign-in")
+        self.autostart_action.setCheckable(True)
+        self.autostart_action.setEnabled(False)
+        self.autostart_action.setChecked(autostart_enabled())
+        self.autostart_action.triggered.connect(self._set_autostart)
         self.menu.addSeparator()
         self.menu.addAction("Show log").triggered.connect(
             lambda: self._open_file(log_file())
@@ -434,7 +445,21 @@ class StripWindow(QWidget):
         self._show_other_tools(state)
         self.uv_notice.setVisible(state.uv_problem is not None)
         self.problems_notice.setVisible(bool(state.problems))
+        self.autostart_action.setEnabled(state.autostart_executable is not None)
+        self.autostart_action.setChecked(autostart_enabled())
         self._refresh_finished()
+
+    def _set_autostart(self, enable: bool) -> None:
+        executable = None if self._state is None else self._state.autostart_executable
+        if executable is not None:
+            try:
+                if enable:
+                    enable_autostart(executable)
+                else:
+                    disable_autostart()
+            except AutostartError as error:
+                show_message(self, TITLE, str(error))
+        self.autostart_action.setChecked(autostart_enabled())
 
     def _show_other_tools(self, state: StripState) -> None:
         self.other_tools_menu.clear()

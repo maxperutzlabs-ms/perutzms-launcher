@@ -8,7 +8,15 @@ import time
 from pathlib import Path
 
 import pytest
-from perutzms_launcher.system import find_uv, lock_instance
+from perutzms_launcher.errors import AutostartError
+from perutzms_launcher.system import (
+    autostart_available,
+    autostart_enabled,
+    disable_autostart,
+    enable_autostart,
+    find_uv,
+    lock_instance,
+)
 
 UV_NAME = "uv.exe" if sys.platform == "win32" else "uv"
 
@@ -105,3 +113,57 @@ class TestLockInstance:
             time.sleep(0.05)
         assert lock is not None
         lock.release()
+
+
+def read_autostart_value(key_name: str) -> str:
+    import winreg
+
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_name) as key:
+        return winreg.QueryValueEx(key, "perutzms-launcher")[0]
+
+
+class TestAutostart:
+    @pytest.mark.skipif(sys.platform != "win32", reason="autostart uses the Windows registry")
+    def test_enable_writes_the_quoted_path_and_disable_removes_it(self, autostart_key: str) -> None:
+        executable = Path(r"C:\Users\Jane Doe\.local\bin\perutzms-launcher.exe")
+        assert autostart_enabled() is False
+
+        enable_autostart(Path("old.exe"))
+        enable_autostart(executable)
+
+        assert autostart_enabled() is True
+        assert read_autostart_value(autostart_key) == f'"{executable}"'
+
+        disable_autostart()
+        disable_autostart()
+
+        assert autostart_enabled() is False
+
+    @pytest.mark.skipif(sys.platform != "win32", reason="autostart uses the Windows registry")
+    @pytest.mark.parametrize(("function", "failing"), [("enable", "SetValueEx"), ("disable", "DeleteValue")])
+    def test_registry_failure_raises_autostart_error(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, function: str, failing: str
+    ) -> None:
+        import winreg
+
+        enable_autostart(Path("perutzms-launcher.exe"))
+
+        def fail(*args: object) -> None:
+            raise PermissionError("access denied")
+
+        monkeypatch.setattr(winreg, failing, fail)
+
+        with pytest.raises(AutostartError):
+            if function == "enable":
+                enable_autostart(Path("perutzms-launcher.exe"))
+            else:
+                disable_autostart()
+        assert "access denied" in caplog.text
+
+    def test_is_not_available_outside_windows(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(sys, "platform", "linux")
+
+        assert autostart_available() is False
+        assert autostart_enabled() is False
+        with pytest.raises(NotImplementedError):
+            enable_autostart(Path("perutzms-launcher"))

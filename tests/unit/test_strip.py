@@ -145,6 +145,24 @@ class TestRefresh:
             "cli": (None, Action.INFORMATION, (Action.INFORMATION,)),
         }
         assert all(app.installed is None for app in state.applications)
+        assert state.autostart_executable is None
+
+    @pytest.mark.parametrize(("available", "running"), [(True, True), (True, False), (False, True)])
+    def test_autostart_is_offered_for_the_running_installed_launcher_where_available(
+        self, fake_installed, monkeypatch, available, running
+    ) -> None:
+        launcher = tool("perutzms-launcher", extras=())
+        fake_installed(launcher)
+        monkeypatch.setattr("perutzms_launcher.strip.autostart_available", lambda: available)
+        monkeypatch.setattr(
+            "perutzms_launcher.strip.running_launcher",
+            lambda installed: installed.tools["perutzms-launcher"] if running else None,
+        )
+
+        state = refresh()
+
+        expected = launcher.executables["perutzms-launcher"] if available and running else None
+        assert state.autostart_executable == expected
 
 
 class TestRunOperation:
