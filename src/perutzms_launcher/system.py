@@ -110,19 +110,19 @@ def autostart_enabled() -> bool:
     program it names. A key that cannot be read is logged and taken as off.
     Always False where autostart is not available.
     """
-    if not autostart_available():
-        return False
-    import winreg
+    if sys.platform == "win32":
+        import winreg
 
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
-            winreg.QueryValueEx(key, _APP_NAME)
-    except FileNotFoundError:
-        return False
-    except OSError:
-        _logger.warning("Cannot read the autostart value", exc_info=True)
-        return False
-    return True
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
+                winreg.QueryValueEx(key, _APP_NAME)
+        except FileNotFoundError:
+            return False
+        except OSError:
+            _logger.warning("Cannot read the autostart value", exc_info=True)
+            return False
+        return True
+    return False
 
 
 def enable_autostart(executable: Path) -> None:
@@ -139,20 +139,21 @@ def enable_autostart(executable: Path) -> None:
         NotImplementedError: If autostart is not available.
         AutostartError: If the value cannot be written.
     """
-    if not autostart_available():
+    if sys.platform != "win32":
         raise NotImplementedError("Autostart is available only on Windows.")
-    import winreg
+    else:  # Lets type checkers on other platforms skip the Windows-only code.
+        import winreg
 
-    try:
-        with winreg.CreateKeyEx(
-            winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE
-        ) as key:
-            winreg.SetValueEx(key, _APP_NAME, 0, winreg.REG_SZ, f'"{executable}"')
-    except OSError as error:
-        _logger.warning("Cannot write the autostart value", exc_info=True)
-        raise AutostartError(
-            f"The launcher could not be set to start when you sign in. {TRY_AGAIN}"
-        ) from error
+        try:
+            with winreg.CreateKeyEx(
+                winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE
+            ) as key:
+                winreg.SetValueEx(key, _APP_NAME, 0, winreg.REG_SZ, f'"{executable}"')
+        except OSError as error:
+            _logger.warning("Cannot write the autostart value", exc_info=True)
+            raise AutostartError(
+                f"The launcher could not be set to start when you sign in. {TRY_AGAIN}"
+            ) from error
 
 
 def disable_autostart() -> None:
@@ -164,23 +165,24 @@ def disable_autostart() -> None:
         NotImplementedError: If autostart is not available.
         AutostartError: If the value cannot be removed.
     """
-    if not autostart_available():
+    if sys.platform != "win32":
         raise NotImplementedError("Autostart is available only on Windows.")
-    import winreg
+    else:  # Lets type checkers on other platforms skip the Windows-only code.
+        import winreg
 
-    try:
-        with winreg.OpenKey(
-            winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE
-        ) as key:
-            winreg.DeleteValue(key, _APP_NAME)
-    except FileNotFoundError:
-        return
-    except OSError as error:
-        _logger.warning("Cannot remove the autostart value", exc_info=True)
-        raise AutostartError(
-            "The launcher could not be stopped from starting when you sign in. "
-            f"{TRY_AGAIN}"
-        ) from error
+        try:
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE
+            ) as key:
+                winreg.DeleteValue(key, _APP_NAME)
+        except FileNotFoundError:
+            return
+        except OSError as error:
+            _logger.warning("Cannot remove the autostart value", exc_info=True)
+            raise AutostartError(
+                "The launcher could not be stopped from starting when you sign in. "
+                f"{TRY_AGAIN}"
+            ) from error
 
 
 def find_uv() -> Path | None:
