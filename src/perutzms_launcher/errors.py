@@ -41,8 +41,9 @@ class UvNotFoundError(LauncherError):
 class UvError(LauncherError):
     """Raise when a call of `uv` or git cannot start, times out or reports an error.
 
-    Also raised when the output of `uv` cannot be read, and when git, which the
-    launcher runs itself for some tasks, is not installed. The output of the
+    Also raised when the output of `uv` cannot be read, when git, which the
+    launcher runs itself for some tasks, is not installed, and when a git
+    repository has no release tag that the definition allows. The output of the
     program is kept in the attributes and is not part of the message.
 
     Args:

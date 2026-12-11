@@ -13,14 +13,25 @@ from pathlib import Path
 
 from perutzms_launcher import DISTRIBUTION
 from perutzms_launcher.configuration import load_configuration
-from perutzms_launcher.definitions import ApplicationDefinition, PackageDefinition
+from perutzms_launcher.definitions import (
+    ApplicationDefinition,
+    PackageDefinition,
+    Source,
+)
 from perutzms_launcher.errors import DefinitionError, UvError, UvNotFoundError
 from perutzms_launcher.installed import (
+    GitRequirement,
     InstalledTool,
     InstalledTools,
     read_installed_tools,
 )
-from perutzms_launcher.operations import install, reinstall, uninstall, upgrade
+from perutzms_launcher.operations import (
+    install,
+    reinstall,
+    uninstall,
+    update_to_newest_tag,
+    upgrade,
+)
 from perutzms_launcher.reconcile import PackageState, reconcile
 from perutzms_launcher.self_update import running_launcher
 from perutzms_launcher.system import autostart_available
@@ -36,7 +47,9 @@ class Action(StrEnum):
     UPDATE = "update"
     """Upgrade the installed tool to the newest version its installation allows.
 
-    A changed configuration is applied by a reinstall, not by an update."""
+    A git package that follows release tags is reinstalled at its newest one. A
+    git package with a fixed `tag` has no update. A changed configuration is
+    applied by a reinstall, not by an update."""
     REINSTALL = "reinstall"
     """Install the package again, to apply an installation change."""
     UNINSTALL = "uninstall"
@@ -158,6 +171,8 @@ def run_operation(application: StripApplication, action: Action) -> None:
             install(application.package)
         case Action.REINSTALL:
             reinstall(application.package)
+        case Action.UPDATE if application.package.follows_tags:
+            update_to_newest_tag(application.package, _installed_tag(application))
         case Action.UPDATE:
             upgrade(_tool_name(application))
         case Action.UNINSTALL:
@@ -172,6 +187,17 @@ def _tool_name(application: StripApplication) -> str:
     return application.installed.name
 
 
+def _installed_tag(application: StripApplication) -> str | None:
+    if application.installed is None:
+        raise ValueError(f"{application.package.id} is not installed.")
+    requirement = application.installed.requirement
+    if application.state is not PackageState.INSTALLED or not isinstance(
+        requirement, GitRequirement
+    ):
+        return None
+    return requirement.revision
+
+
 def _applications(
     statuses: Iterable[
         tuple[PackageDefinition, PackageState | None, InstalledTool | None]
@@ -184,7 +210,7 @@ def _applications(
             state=state,
             installed=tool,
             click=_click(application, state),
-            actions=_actions(application, state),
+            actions=_actions(application, package, state),
         )
         for package, state, tool in statuses
         for application in package.applications.values()
@@ -201,7 +227,9 @@ def _click(application: ApplicationDefinition, state: PackageState | None) -> Ac
 
 
 def _actions(
-    application: ApplicationDefinition, state: PackageState | None
+    application: ApplicationDefinition,
+    package: PackageDefinition,
+    state: PackageState | None,
 ) -> tuple[Action, ...]:
     actions = [Action.INFORMATION]
     if application.documentation is not None:
@@ -209,7 +237,8 @@ def _actions(
     if state is PackageState.NOT_INSTALLED:
         actions.append(Action.INSTALL)
     elif state is not None:
-        actions.append(Action.UPDATE)
+        if package.source != Source.GIT or package.follows_tags:
+            actions.append(Action.UPDATE)
         if state is PackageState.INSTALLATION_CHANGE:
             actions.append(Action.REINSTALL)
         actions.append(Action.UNINSTALL)

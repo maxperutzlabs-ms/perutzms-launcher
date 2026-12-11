@@ -56,6 +56,18 @@ def uv_calls(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
 
 
 @pytest.fixture
+def fake_tags(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
+    def set_tags(*tags: str) -> None:
+        stdout = "".join(f"0000000000000000000000000000000000000000\trefs/tags/{tag}\n" for tag in tags)
+        monkeypatch.setattr("perutzms_launcher.git.shutil.which", lambda _: "git.exe")
+        monkeypatch.setattr(
+            "perutzms_launcher.process.run", lambda command, **_: subprocess.CompletedProcess(command, 0, stdout, "")
+        )
+
+    return set_tags
+
+
+@pytest.fixture
 def failing_uv(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
     def fail(stderr: str, error_class: type[UvError] = UvError, returncode: int | None = 2) -> None:
         def run_uv(arguments: Sequence[str], **_: object) -> subprocess.CompletedProcess[str]:
@@ -88,6 +100,35 @@ class TestCommands:
             ["tool", "install", "--managed-python", requirement],
             ["tool", "install", "--managed-python", "--reinstall", requirement],
         ]
+
+    def test_install_and_reinstall_follow_the_newest_release_tag(
+        self, uv_calls: list[list[str]], fake_tags: Callable[..., None]
+    ) -> None:
+        fake_tags("v0.9", "v1.1", "v2.0")
+        definition = package(Source.GIT, url=GIT_URL, version="<2")
+
+        operations.install(definition)
+        operations.reinstall(definition)
+
+        requirement = f"demo-tool @ git+{GIT_URL}@v1.1"
+        assert uv_calls == [
+            ["tool", "install", "--managed-python", requirement],
+            ["tool", "install", "--managed-python", "--reinstall", requirement],
+        ]
+
+    @pytest.mark.parametrize(
+        ("installed_tag", "expected"),
+        [("v1.0", True), ("v1.1", False), ("1.1.0", False), ("v2.0rc1", False), ("main", True), (None, True)],
+    )
+    def test_update_to_newest_tag_reinstalls_only_if_the_tag_changes(
+        self, uv_calls: list[list[str]], fake_tags: Callable[..., None], installed_tag: str | None, expected: bool
+    ) -> None:
+        fake_tags("v1.0", "v1.1")
+
+        operations.update_to_newest_tag(package(Source.GIT, url=GIT_URL), installed_tag)
+
+        reinstall = ["tool", "install", "--managed-python", "--reinstall", f"demo-tool @ git+{GIT_URL}@v1.1"]
+        assert uv_calls == ([reinstall] if expected else [])
 
     def test_uninstall_and_upgrade_use_the_tool_name(self, uv_calls: list[list[str]]) -> None:
         operations.uninstall("pycowsay")

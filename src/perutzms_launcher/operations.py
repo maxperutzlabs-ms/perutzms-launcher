@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from dataclasses import replace
 
 from perutzms_launcher import git, uv
 from perutzms_launcher.definitions import PackageDefinition, Source
@@ -20,30 +21,35 @@ _FILES_IN_USE = re.compile(r"\(os error (5|32)\)")
 def install(package: PackageDefinition) -> None:
     """Install a package as a `uv` tool, from its configured source.
 
+    A git package without a `tag` is installed at its newest release tag.
+
     Args:
         package: Definition of the package.
 
     Raises:
         UvNotFoundError: If `uv` is not installed.
-        UvError: If the installation fails.
+        UvError: If the installation fails, or the newest release tag cannot be
+            found.
     """
-    _run_install(package, reinstall=False)
+    _run_install(package, reinstall=False, verb="installed")
 
 
 def reinstall(package: PackageDefinition) -> None:
     """Install a package again, to apply an installation change.
 
     The installed tool is replaced by one from the configured source, with the
-    configured extras and version constraint.
+    configured extras and version constraint. A git package without a `tag` is
+    installed at its newest release tag.
 
     Args:
         package: Definition of the package.
 
     Raises:
         UvNotFoundError: If `uv` is not installed.
-        UvError: If the installation fails.
+        UvError: If the installation fails, or the newest release tag cannot be
+            found.
     """
-    _run_install(package, reinstall=True)
+    _run_install(package, reinstall=True, verb="reinstalled")
 
 
 def uninstall(tool_name: str) -> None:
@@ -76,13 +82,47 @@ def upgrade(tool_name: str) -> None:
     _run(["tool", "upgrade", tool_name], tool_name, "updated")
 
 
-def _run_install(package: PackageDefinition, *, reinstall: bool) -> None:
+def update_to_newest_tag(package: PackageDefinition, installed_tag: str | None) -> None:
+    """Reinstall a git package that follows release tags at its newest one.
+
+    Does nothing if the installed tag is a version at least as new as the
+    newest release tag, so that an update never goes back to an older version.
+
+    Args:
+        package: Definition of a git package without a `tag`.
+        installed_tag: Tag that the package is installed at as configured, or
+            None if it is not, for example after an installation change.
+
+    Raises:
+        ValueError: If the package is not a git package without a `tag`.
+        UvNotFoundError: If `uv` is not installed.
+        UvError: If the installation fails, or the newest release tag cannot be
+            found.
+    """
+    if not package.follows_tags:
+        raise ValueError(f"{package.id} does not follow release tags.")
+    tag = _newest_tag(package, "updated")
+    if not git.is_newer_tag(tag, installed_tag):
+        return
+    _run_install(replace(package, tag=tag), reinstall=True, verb="updated")
+
+
+def _run_install(package: PackageDefinition, *, reinstall: bool, verb: str) -> None:
+    if package.follows_tags:
+        package = replace(package, tag=_newest_tag(package, verb))
     arguments = ["tool", "install", "--managed-python"]
     if reinstall:
         arguments.append("--reinstall")
     arguments.append(_requirement(package))
-    verb = "reinstalled" if reinstall else "installed"
     _run(arguments, package.distribution, verb)
+
+
+def _newest_tag(package: PackageDefinition, verb: str) -> str:
+    if package.url is None:
+        raise ValueError(f"{package.id} has no git repository.")
+    return git.find_release_tag(
+        package.url, package.version, name=package.distribution, verb=verb
+    )
 
 
 def _requirement(package: PackageDefinition) -> str:

@@ -783,9 +783,12 @@ def _information_text(application: StripApplication) -> str:
     rows += [("Package", package.id), ("Python package", package.distribution)]
     if package.source is Source.PYPI:
         rows.append(("Source", "PyPI"))
-        rows.append(("Versions", str(package.version) if package.version else "any"))
-    else:
+    elif package.tag is not None:
         rows.append(("Source", f"{package.url}, tag {package.tag}"))
+    else:
+        rows.append(("Source", f"{package.url}, newest release tag"))
+    if package.tag is None:
+        rows.append(("Versions", str(package.version) if package.version else "any"))
     rows.append(("Extras", ", ".join(package.extras) or "none"))
     rows.append(
         (

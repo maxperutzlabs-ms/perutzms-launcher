@@ -36,11 +36,13 @@ The launcher rejects a field it does not know, so that a misspelled field is not
 | `distribution` | yes | Name of the Python package to install, for example `"rawtrace-qc"`. Letters, digits, `.`, `_` and `-`, starting and ending with a letter or digit. |
 | `source` | yes | `"pypi"` to install from the Python Package Index (PyPI), or `"git"` to install from a git repository. |
 | `url` | for `git` | Address of the git repository. Starts with `https://` or `ssh://`, without a password or access token. |
-| `tag` | for `git` | Release tag of the git repository to install, for example `"v0.4.0"`. |
+| `tag` | no | Only for `git`: release tag of the git repository to install, for example `"v0.4.0"`. Without it, the launcher installs the newest release tag. |
 | `extras` | no | List of optional features (extras) of the package to install, for example `["gui"]`. |
-| `version` | no | Versions to allow, for example `">=0.3, <0.4"`. For exactly one version, write `"==0.3"`. Only for `pypi`. Without it, every version is allowed. |
+| `version` | no | Versions to allow, for example `">=0.3, <0.4"`. For exactly one version, write `"==0.3"`. Without it, every version is allowed. For `git`, it limits the release tags to install, and only without `tag`. |
 
-A git source installs exactly the release tag in `tag`. To update such a tool, change its `tag`. A git source cannot have a `version`, and a PyPI source cannot have a `url` or a `tag`.
+A git source either installs exactly the release tag in `tag`, or, without `tag`, follows the newest release tag of the repository that `version` allows. A release tag is a tag that is a version number, with or without a leading `v`, for example `v1.2.0` or `26.1`; other tags, such as `latest` or `my-tool-1.2.0`, are ignored. Pre-releases, such as `v2.0rc1`, count only if `version` names one, for example `">=2.0rc1"`, or if the repository has no other release tag that `version` allows.
+
+To update a tool with a fixed `tag`, change its `tag`. A tool that follows the newest release tag is updated with "Update", which installs the newest release tag if it is not installed yet. A git source cannot have both `tag` and `version`, and a PyPI source cannot have a `url` or a `tag`.
 
 Installing from a git source needs the program [Git](https://git-scm.com/downloads). Do not put a password or access token in the `url`. For a private repository, Git must already have a sign-in for it on this computer, for example one that Git Credential Manager stored when you cloned the repository once. The launcher does not ask you to sign in: without a stored sign-in, the installation fails with a message that the repository could not be reached.
 
@@ -119,15 +121,27 @@ The other packages can still be used.
 
 ## Example: a tool from a git repository
 
+This package follows the newest release tag of the repository, but stays below version 2:
+
+```toml
+[packages.my-tool]
+distribution = "my-tool"
+source = "git"
+url = "https://github.com/my-group/my-tool"
+version = "<2"
+
+[packages.my-tool.applications.gui]
+entry_point = "my-tool-gui"
+name = "My Tool"
+description = "Shows what my tool does"
+```
+
+To install exactly one release tag instead, replace `version` with `tag`:
+
 ```toml
 [packages.my-tool]
 distribution = "my-tool"
 source = "git"
 url = "https://github.com/my-group/my-tool"
 tag = "v1.2.0"
-
-[packages.my-tool.applications.gui]
-entry_point = "my-tool-gui"
-name = "My Tool"
-description = "Shows what my tool does"
 ```

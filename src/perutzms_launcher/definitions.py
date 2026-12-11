@@ -76,9 +76,11 @@ class PackageDefinition:
         distribution: Name of the Python package that `uv` installs.
         source: Source that the package is installed from.
         url: Address of the git repository. None for a PyPI source.
-        tag: Release tag of the git repository to install. None for a PyPI source.
+        tag: Release tag of the git repository to install. None for a PyPI
+            source, and for a git source that follows the newest release tag.
         extras: Extras to install, as written in the definition.
-        version: Version constraint of a PyPI source, or None.
+        version: Version constraint, or None. For a git source, it limits the
+            release tags to follow, and is None if `tag` is set.
         applications: Applications of the package, keyed by application ID.
     """
 
@@ -90,6 +92,11 @@ class PackageDefinition:
     extras: tuple[str, ...]
     version: SpecifierSet | None
     applications: Mapping[str, ApplicationDefinition]
+
+    @property
+    def follows_tags(self) -> bool:
+        """Whether the package is a git source that follows the newest release tag."""
+        return self.source == Source.GIT and self.tag is None
 
 
 @dataclass(frozen=True)
@@ -179,7 +186,8 @@ def build_package(
 
     Raises:
         DefinitionError: If `distribution` or `source` is missing.
-        DefinitionError: If a git source lacks `url` or `tag`, or has `version`.
+        DefinitionError: If a git source lacks `url`, or has both `tag` and
+            `version`.
         DefinitionError: If a PyPI source has `url` or `tag`.
         DefinitionError: If the package has no application, or an application has
             no `name`.
@@ -294,12 +302,11 @@ def _find_package_problem(fields: Mapping[str, Any]) -> str | None:
     if fields["source"] == Source.GIT:
         if "url" not in fields:
             return "A git source needs the field 'url' with the repository address."
-        if "tag" not in fields:
-            return "A git source needs the field 'tag' with the release tag to install."
-        if "version" in fields:
+        if "tag" in fields and "version" in fields:
             return (
-                "A git source installs the release tag in 'tag' and cannot have a "
-                "version constraint. Remove the field 'version'."
+                "A git source installs either the release tag in 'tag', or the "
+                "newest release tag that 'version' allows. Remove one of the two "
+                "fields."
             )
     else:
         present = [key for key in ("url", "tag") if key in fields]

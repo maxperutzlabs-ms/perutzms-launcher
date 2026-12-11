@@ -339,6 +339,26 @@ class TestApplicationActions:
         if information is not None:
             assert information in texts[0]
 
+    def test_information_of_a_git_package_following_tags_names_the_versions(
+        self, qt_application, fake_installed, fake_launch, refreshed, user_config_directory
+    ) -> None:
+        definitions = user_config_directory / "definitions"
+        definitions.mkdir(parents=True)
+        (definitions / "git.toml").write_text(
+            "[packages.xlsxpress]\nsource = 'git'\nurl = 'https://example.org/lab/xlsxpress'\nversion = '<1'\n",
+            encoding="utf-8",
+        )
+        fake_installed(tool("xlsxpress"))
+        window = refreshed()
+        button = window.application_buttons[1]
+
+        button.click()
+        wait_until(qt_application, button.isEnabled)
+
+        text = message_texts(window)[0]
+        assert "https://example.org/lab/xlsxpress, newest release tag" in text
+        assert "&lt;1" in text
+
     def test_second_click_is_ignored_while_starting_and_finished_processes_are_dropped(
         self, qt_application, fake_installed, fake_launch, refreshed
     ) -> None:

@@ -7,8 +7,9 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
+from packaging.specifiers import SpecifierSet
 from perutzms_launcher.errors import UvError, UvTimeoutError
-from perutzms_launcher.git import QUERY_TIMEOUT, list_tags
+from perutzms_launcher.git import QUERY_TIMEOUT, find_release_tag, list_tags, newest_release_tag
 
 RECORDINGS = Path(__file__).parents[1] / "data" / "git-2.56.1"
 URL = "https://github.com/VaasuDevanS/cowsay-python"
@@ -83,3 +84,45 @@ class TestListTags:
             list_tags(URL, name="cowsay", verb="installed")
 
         assert calls == []
+
+
+class TestNewestReleaseTag:
+    @pytest.mark.parametrize(
+        ("tags", "version", "expected"),
+        [
+            (["v0.9", "v0.10", "v0.4.0"], None, "v0.10"),
+            (["26.0", "26.1", "v25.0"], None, "26.1"),
+            (["v1.0", "v2.0rc1"], None, "v1.0"),
+            (["v1.0", "v2.0rc1"], ">=2.0rc1", "v2.0rc1"),
+            (["v2.0rc1", "latest"], None, "v2.0rc1"),
+            (["v0.3.2", "v0.4.0"], "<0.4", "v0.3.2"),
+            (["main", "v1.0@build", "release-1.0"], None, None),
+            (["v0.4.0"], "<0.4", None),
+        ],
+        ids=[
+            "numeric-order",
+            "without-v",
+            "final-over-pre-release",
+            "pre-release-named",
+            "only-pre-release",
+            "constraint",
+            "no-release-tag",
+            "none-allowed",
+        ],
+    )
+    def test_returns_the_newest_allowed_tag_as_listed(
+        self, tags: list[str], version: str | None, expected: str | None
+    ) -> None:
+        assert newest_release_tag(tags, None if version is None else SpecifierSet(version)) == expected
+
+
+class TestFindReleaseTag:
+    def test_returns_the_newest_tag_or_raises_an_error_for_the_user(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        stdout = "9b627e154adb29f3840a0f92229b88fbd495baf4\trefs/tags/v6.1\n"
+        fake_git(monkeypatch, subprocess.CompletedProcess(["git"], 0, stdout, ""))
+
+        assert find_release_tag(URL, None, name="cowsay", verb="installed") == "v6.1"
+        with pytest.raises(UvError, match="no release tag") as error_info:
+            find_release_tag(URL, SpecifierSet("<6"), name="cowsay", verb="installed")
+
+        assert error_info.value.stdout == stdout

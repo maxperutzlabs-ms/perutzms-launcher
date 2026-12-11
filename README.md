@@ -62,7 +62,7 @@ If the launcher does not start any more after an update, wait a few minutes firs
 uv tool install --managed-python --reinstall perutzms-launcher
 ```
 
-The applications are updated from the launcher: right-click an icon and choose "Update".
+The applications are updated from the launcher: right-click an icon and choose "Update". A tool from a git repository with a fixed `tag` in its definition has no "Update"; change its `tag` instead (see [Configuration](https://github.com/maxperutzlabs-ms/perutzms-launcher/blob/main/docs/configuration.md)).
 
 ## Add your own tools
 

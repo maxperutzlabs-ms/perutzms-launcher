@@ -9,7 +9,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from packaging.utils import canonicalize_name
 
-from perutzms_launcher import DISTRIBUTION
+from perutzms_launcher import DISTRIBUTION, git
 from perutzms_launcher.definitions import PackageDefinition, Source, canonical_extras
 from perutzms_launcher.installed import GitRequirement, InstalledTool, InstalledTools
 from perutzms_launcher.merge import Configuration
@@ -67,7 +67,9 @@ def reconcile(
     A package and a tool belong together when the tool's name is the package's
     distribution, compared as canonical package names. An installed package is an
     installation change when its source, extras or version constraint differs from
-    the configuration. The Python that a tool runs on is not compared.
+    the configuration. A git package without a `tag` is installed as configured
+    when its installed revision is a release tag that its `version` allows. The
+    Python that a tool runs on is not compared.
 
     Args:
         configuration: The resolved configuration.
@@ -111,11 +113,14 @@ def _is_installed_as_configured(
     if canonical_extras(package.extras) != canonical_extras(tool.extras):
         return False
     if package.source == Source.GIT:
-        return (
-            isinstance(tool.requirement, GitRequirement)
-            and tool.requirement.revision == package.tag
-            and _normalize_url(tool.requirement.url) == _normalize_url(package.url)
-        )
+        if not isinstance(tool.requirement, GitRequirement) or _normalize_url(
+            tool.requirement.url
+        ) != _normalize_url(package.url):
+            return False
+        revision = tool.requirement.revision
+        if package.tag is not None:
+            return revision == package.tag
+        return revision is not None and git.is_release_tag(revision, package.version)
     return tool.requirement == package.version
 
 

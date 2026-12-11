@@ -10,6 +10,10 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
+from collections.abc import Iterable
+
+from packaging.specifiers import SpecifierSet
+from packaging.version import InvalidVersion, Version
 
 from perutzms_launcher import process
 from perutzms_launcher.errors import TRY_AGAIN, UvError, UvTimeoutError
@@ -58,6 +62,110 @@ def list_tags(url: str, *, name: str, verb: str) -> list[str]:
         UvError: If git is not installed, cannot be started, or fails, for
             example because the repository cannot be reached.
     """
+    return _parse_tags(_ls_remote(url, name, verb).stdout)
+
+
+def find_release_tag(
+    url: str, version: SpecifierSet | None, *, name: str, verb: str
+) -> str:
+    """Return the newest release tag of a git repository that a constraint allows.
+
+    Lists the tags like `list_tags()` and picks one like `newest_release_tag()`.
+
+    Args:
+        url: Address of the repository.
+        version: Version constraint that the tag must satisfy, or None to allow
+            every version.
+        name: Name of the package, used in error messages.
+        verb: What the failure prevents, used in error messages as
+            "<name> could not be <verb>", for example `"installed"`.
+
+    Returns:
+        The tag name as the repository lists it, such as `v0.4.0`.
+
+    Raises:
+        UvTimeoutError: If git does not finish within `QUERY_TIMEOUT`.
+        UvError: If git is not installed, cannot be started, or fails.
+        UvError: If no tag of the repository is a release tag that the
+            constraint allows.
+    """
+    result = _ls_remote(url, name, verb)
+    tag = newest_release_tag(_parse_tags(result.stdout), version)
+    if tag is None:
+        raise UvError(
+            f"{name} could not be {verb}, because its git repository has no release "
+            "tag that matches the definition. A release tag is a version number, "
+            "such as 'v1.2.0'. Check the fields 'url' and 'version' in the "
+            "definition.",
+            command=result.args,
+            returncode=result.returncode,
+            stdout=result.stdout,
+            stderr=result.stderr,
+        )
+    return tag
+
+
+def newest_release_tag(tags: Iterable[str], version: SpecifierSet | None) -> str | None:
+    """Return the newest release tag that a version constraint allows.
+
+    A release tag is a tag that is a version number, with or without a leading
+    `v`, such as `v0.4.0` or `26.1`. Pre-releases count only if the constraint
+    names one, or if no final release is allowed.
+
+    Args:
+        tags: Tag names, as the repository lists them.
+        version: Version constraint, or None to allow every version.
+
+    Returns:
+        The tag name as listed, not normalized, or None if no tag qualifies.
+    """
+    versions: dict[Version, str] = {}
+    for tag in tags:
+        if (parsed := _release_version(tag)) is not None:
+            versions.setdefault(parsed, tag)
+    allowed = list((version or SpecifierSet()).filter(versions))
+    return versions[max(allowed)] if allowed else None
+
+
+def is_release_tag(tag: str, version: SpecifierSet | None) -> bool:
+    """Return whether a tag is a release tag that a version constraint allows.
+
+    Pre-releases count, unlike in `newest_release_tag()`, since without the
+    other tags of the repository a pre-release may be the newest it has.
+
+    Args:
+        tag: Tag name.
+        version: Version constraint, or None to allow every version.
+    """
+    parsed = _release_version(tag)
+    return parsed is not None and (version or SpecifierSet()).contains(
+        parsed, prereleases=True
+    )
+
+
+def is_newer_tag(tag: str, installed_tag: str | None) -> bool:
+    """Return whether a release tag is a newer version than an installed tag.
+
+    Tags are compared as versions, so `v1.0` and `1.0.0` are the same version.
+
+    Args:
+        tag: Release tag.
+        installed_tag: Installed tag, or None if there is none. A tag that is
+            not a version number counts as older than every release tag.
+    """
+    new = _release_version(tag)
+    old = None if installed_tag is None else _release_version(installed_tag)
+    return old is None or (new is not None and new > old)
+
+
+def _release_version(tag: str) -> Version | None:
+    try:
+        return Version(tag)
+    except InvalidVersion:
+        return None
+
+
+def _ls_remote(url: str, name: str, verb: str) -> subprocess.CompletedProcess[str]:
     executable = shutil.which("git")
     command = [
         "git" if executable is None else executable,
@@ -103,7 +211,7 @@ def list_tags(url: str, *, name: str, verb: str) -> list[str]:
             stdout=result.stdout,
             stderr=result.stderr,
         )
-    return _parse_tags(result.stdout)
+    return result
 
 
 def failure_message(stderr: str, name: str, verb: str) -> str | None:

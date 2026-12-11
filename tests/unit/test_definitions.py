@@ -33,6 +33,15 @@ tag = "v0.4.0"
 [packages.xlsxpress.applications.cli]
 name = "xlsxpress"
 visible = false
+
+[packages.my-tool]
+distribution = "my-tool"
+source = "git"
+url = "https://example.org/lab/my-tool"
+version = "<2"
+
+[packages.my-tool.applications.gui]
+name = "My Tool"
 """
 
 PYPI_PACKAGE = {"distribution": "demo-tool", "source": "pypi", "applications": {"app": {"name": "Demo"}}}
@@ -74,6 +83,8 @@ class TestLoadDefinitionFile:
             "v0.4.0",
             None,
         )
+        my_tool = packages["my-tool"]
+        assert (my_tool.tag, my_tool.version) == (None, SpecifierSet("<2"))
         cli = xlsxpress.applications["cli"]
         assert (cli.entry_point, cli.description, cli.visible, cli.documentation, cli.icon) == (
             None,
@@ -161,7 +172,6 @@ class TestBuildPackage:
             {key: value for key, value in PYPI_PACKAGE.items() if key != "distribution"},
             {key: value for key, value in PYPI_PACKAGE.items() if key != "source"},
             {key: value for key, value in GIT_PACKAGE.items() if key != "url"},
-            {key: value for key, value in GIT_PACKAGE.items() if key != "tag"},
             {**GIT_PACKAGE, "version": ">=1"},
             {**PYPI_PACKAGE, "tag": "v1.0"},
             {**PYPI_PACKAGE, "url": "https://example.org/demo.git"},

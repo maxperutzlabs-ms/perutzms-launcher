@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from perutzms_launcher.errors import UvError, UvNotFoundError
-from perutzms_launcher.installed import InstalledTool, InstalledTools
+from perutzms_launcher.installed import GitRequirement, InstalledTool, InstalledTools, Requirement
 from perutzms_launcher.reconcile import PackageState
 from perutzms_launcher.strip import Action, StripState, refresh, run_operation
 
@@ -30,12 +30,14 @@ entry_point = "demo-hidden"
 visible = false
 """
 
+GIT_URL = "https://example.org/lab/demo-tool"
 
-def tool(name: str, extras: tuple[str, ...] = ("gui",)) -> InstalledTool:
+
+def tool(name: str, extras: tuple[str, ...] = ("gui",), requirement: Requirement = None) -> InstalledTool:
     return InstalledTool(
         name=name,
         version="1.0",
-        requirement=None,
+        requirement=requirement,
         extras=extras,
         directory=Path("tools") / name,
         executables={name: Path("bin") / f"{name}.exe"},
@@ -47,6 +49,19 @@ def demo_definition(user_config_directory: Path) -> None:
     definitions = user_config_directory / "definitions"
     definitions.mkdir(parents=True)
     (definitions / "demo.toml").write_text(DEMO_DEFINITION, encoding="utf-8")
+
+
+@pytest.fixture
+def git_definition(user_config_directory: Path):
+    def write(tag: str | None) -> None:
+        text = DEMO_DEFINITION.replace('source = "pypi"', f'source = "git"\nurl = "{GIT_URL}"')
+        if tag is not None:
+            text = text.replace(
+                "[packages.demo.applications.gui]", f'tag = "{tag}"\n\n[packages.demo.applications.gui]'
+            )
+        (user_config_directory / "definitions" / "demo.toml").write_text(text, encoding="utf-8")
+
+    return write
 
 
 @pytest.fixture
@@ -103,6 +118,21 @@ class TestRefresh:
             "cli": (state, cli_click, (Action.INFORMATION, *operations)),
         }
         assert all(app.installed is installed for app in result.applications if app.package.id == "demo")
+
+    @pytest.mark.parametrize(
+        ("tag", "operations"), [("v1.0", (Action.UNINSTALL,)), (None, (Action.UPDATE, Action.UNINSTALL))]
+    )
+    def test_git_package_offers_update_only_if_it_follows_release_tags(
+        self, fake_installed, git_definition, tag, operations
+    ) -> None:
+        git_definition(tag)
+        fake_installed(tool("demo-tool", requirement=GitRequirement(GIT_URL, "v1.0")))
+
+        assert demo_applications(refresh())["cli"] == (
+            PackageState.INSTALLED,
+            Action.INFORMATION,
+            (Action.INFORMATION, *operations),
+        )
 
     def test_shows_visible_applications_in_order_with_problems_and_reconciles_hidden_ones(
         self, fake_installed, user_config_directory
@@ -188,3 +218,17 @@ class TestRunOperation:
 
         expected = application.package if argument == "package" else argument
         assert calls == [(function, expected)]
+
+    @pytest.mark.parametrize(("revision", "installed_tag"), [("v1.0", "v1.0"), ("main", None)])
+    def test_update_of_a_git_package_following_tags_reinstalls_at_the_newest_tag(
+        self, fake_installed, git_definition, monkeypatch, revision, installed_tag
+    ) -> None:
+        calls = []
+        monkeypatch.setattr("perutzms_launcher.strip.update_to_newest_tag", lambda *args: calls.append(args))
+        git_definition(None)
+        fake_installed(tool("demo-tool", requirement=GitRequirement(GIT_URL, revision)))
+        application = next(app for app in refresh().applications if app.package.id == "demo")
+
+        run_operation(application, Action.UPDATE)
+
+        assert calls == [(application.package, installed_tag)]

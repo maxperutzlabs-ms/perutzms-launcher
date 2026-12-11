@@ -38,7 +38,7 @@ def pypi_package(version: str | None = None, extras: tuple[str, ...] = ("gui",))
     )
 
 
-def git_package(url: str = GIT_URL, tag: str = "v1.0") -> PackageDefinition:
+def git_package(url: str = GIT_URL, tag: str | None = "v1.0", version: str | None = None) -> PackageDefinition:
     return PackageDefinition(
         id="demo",
         distribution="demo-tool",
@@ -46,7 +46,7 @@ def git_package(url: str = GIT_URL, tag: str = "v1.0") -> PackageDefinition:
         url=url,
         tag=tag,
         extras=("gui",),
-        version=None,
+        version=None if version is None else SpecifierSet(version),
         applications=APPLICATIONS,
     )
 
@@ -92,8 +92,19 @@ class TestReconcile:
                 git_package(url="ssh://git@Example.org/lab/demo-tool"),
                 tool(requirement=GitRequirement("ssh://git@example.org/lab/demo-tool", "v1.0")),
             ),
+            (git_package(tag=None), tool(requirement=GitRequirement(GIT_URL, "0.9"))),
+            (git_package(tag=None, version="<1"), tool(requirement=GitRequirement(GIT_URL, "v0.9rc1"))),
         ],
-        ids=["pypi", "specifier-order", "extras-order-and-spelling", "git", "git-host-case", "git-ssh-host-case"],
+        ids=[
+            "pypi",
+            "specifier-order",
+            "extras-order-and-spelling",
+            "git",
+            "git-host-case",
+            "git-ssh-host-case",
+            "git-following-tags",
+            "git-following-tags-pre-release",
+        ],
     )
     def test_installed_as_configured(self, package: PackageDefinition, installed: InstalledTool) -> None:
         result = reconcile_one(package, installed)
@@ -113,6 +124,9 @@ class TestReconcile:
             (git_package(), tool(requirement=GitRequirement(GIT_URL, "v0.9"))),
             (git_package(), tool(requirement=GitRequirement("https://example.org/other/demo-tool", "v1.0"))),
             (git_package(), tool()),
+            (git_package(tag=None, version="<1"), tool(requirement=GitRequirement(GIT_URL, "v1.0"))),
+            (git_package(tag=None), tool(requirement=GitRequirement(GIT_URL, "main"))),
+            (git_package(tag=None), tool(requirement=GitRequirement(GIT_URL, None))),
         ],
         ids=[
             "constraint-added",
@@ -123,6 +137,9 @@ class TestReconcile:
             "git-tag",
             "git-url",
             "git-installed-from-pypi",
+            "git-following-tags-outside-constraint",
+            "git-following-tags-branch",
+            "git-following-tags-no-revision",
         ],
     )
     def test_installation_change(self, package: PackageDefinition, installed: InstalledTool) -> None:
