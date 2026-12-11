@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (
 from perutzms_launcher import strip
 from perutzms_launcher.definitions import Source
 from perutzms_launcher.errors import AutostartError, LauncherError, LaunchError
-from perutzms_launcher.installed import InstalledTool
+from perutzms_launcher.installed import InstalledTool, read_installed_tools
 from perutzms_launcher.launch import launch
 from perutzms_launcher.logs import log_file
 from perutzms_launcher.operations import uninstall
@@ -386,7 +386,10 @@ class StripWindow(QWidget):
         self._checking = True
         self._update_availability()
         run_in_background(
-            self, find_update, self._show_update, self._update_check_failed
+            self,
+            lambda: find_update(read_installed_tools(outdated=True)),
+            self._show_update,
+            self._update_check_failed,
         )
 
     def _show_update(self, update: InstalledTool | None) -> None:

@@ -71,6 +71,7 @@ class TestReadInstalledTools:
             ("gui",),
             "0.0.0.2",
         )
+        assert tool.upgrade_version is None
 
     @pytest.mark.parametrize(("outdated", "environment"), [(True, {"UV_HTTP_RETRIES": "0"}), (False, None)])
     def test_disables_retries_only_for_outdated(

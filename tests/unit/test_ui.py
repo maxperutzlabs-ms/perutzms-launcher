@@ -79,12 +79,17 @@ def fake_update(monkeypatch: pytest.MonkeyPatch):
     calls: list[bool] = []
     outcome: dict[str, object] = {}
 
-    def find_update() -> InstalledTool | None:
+    def read_installed_tools(*, outdated: bool = False) -> InstalledTools:
+        assert outdated
         calls.append(True)
         if "error" in outcome:
             raise outcome["error"]
+        return InstalledTools(tools={}, broken=())
+
+    def find_update(outdated: InstalledTools) -> InstalledTool | None:
         return outcome.get("update")
 
+    monkeypatch.setattr("perutzms_launcher.ui.window.read_installed_tools", read_installed_tools)
     monkeypatch.setattr("perutzms_launcher.ui.window.find_update", find_update)
     return calls, outcome
 
@@ -727,7 +732,7 @@ class TestSelfUpdate:
         fake_operation[1]["wait"] = release
         finished_at_check: list[bool] = []
 
-        def find_update() -> InstalledTool:
+        def find_update(outdated: InstalledTools) -> InstalledTool:
             finished_at_check.append(release.is_set())
             return launcher_update()
 

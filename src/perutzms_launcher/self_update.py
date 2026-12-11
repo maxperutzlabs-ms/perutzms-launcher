@@ -2,7 +2,8 @@
 
 The launcher can update itself only where `uv tool upgrade` would move it to the
 newest version: when the running launcher is the installed `uv` tool, installed
-from a package index without a version constraint.
+from a package index without a version constraint, or with one that the newest
+version satisfies.
 
 A running launcher cannot be upgraded, because its files are in use. So the
 launcher starts a helper process with `start_update()` and quits. The helper runs
@@ -28,7 +29,6 @@ from perutzms_launcher.errors import TRY_AGAIN, LauncherError, LaunchError
 from perutzms_launcher.installed import (
     InstalledTool,
     InstalledTools,
-    read_installed_tools,
 )
 from perutzms_launcher.logs import configure_logging
 
@@ -50,26 +50,23 @@ _MODULE = "perutzms_launcher.self_update"
 _logger = logging.getLogger(_MODULE)
 
 
-def find_update() -> InstalledTool | None:
+def find_update(outdated: InstalledTools) -> InstalledTool | None:
     """Return the installed launcher if a newer version of it is available.
 
-    Asks `uv tool list --outdated`. Without network and without a cached answer,
-    `uv` either leaves the launcher out, which gives None, or fails.
+    Args:
+        outdated: The outdated tools, as `read_installed_tools(outdated=True)`
+            returns them. Without network and without a cached answer, `uv`
+            leaves the launcher out of them, which gives None.
 
     Returns:
         The installed tool of the running launcher, with the newer version in
         `latest`. None if the launcher is up to date, if the running launcher is
-        not the installed tool, or if it was installed with a version constraint,
-        from git or from a folder, which `uv tool upgrade` would not move to the
-        newest version.
-
-    Raises:
-        UvNotFoundError: If `uv` is not installed.
-        UvError: If `uv tool list` fails, for example without network, or its
-            output cannot be read.
+        not the installed tool, or if `uv tool upgrade` would not install the
+        newer version: with a version constraint that excludes it, or for an
+        installation from git or from a folder.
     """
-    tool = running_launcher(read_installed_tools(outdated=True))
-    if tool is None or tool.requirement is not None or tool.latest is None:
+    tool = running_launcher(outdated)
+    if tool is None or tool.upgrade_version is None:
         return None
     return tool
 

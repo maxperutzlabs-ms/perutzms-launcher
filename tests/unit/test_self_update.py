@@ -46,16 +46,8 @@ def environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return directory
 
 
-@pytest.fixture
-def fake_outdated(monkeypatch: pytest.MonkeyPatch):
-    def install(*tools: InstalledTool) -> None:
-        def read_installed_tools(*, outdated: bool = False) -> InstalledTools:
-            assert outdated
-            return InstalledTools(tools={t.name: t for t in tools}, broken=())
-
-        monkeypatch.setattr("perutzms_launcher.self_update.read_installed_tools", read_installed_tools)
-
-    return install
+def outdated(*tools: InstalledTool) -> InstalledTools:
+    return InstalledTools(tools={t.name: t for t in tools}, broken=())
 
 
 @pytest.fixture
@@ -89,28 +81,25 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple]:
 
 
 class TestFindUpdate:
-    def test_returns_installed_launcher_with_newer_version(self, environment, fake_outdated) -> None:
-        tool = launcher_tool(environment)
-        fake_outdated(tool)
+    @pytest.mark.parametrize(
+        "requirement", [None, SpecifierSet(">=0.2")], ids=["no-constraint", "constraint-allows-it"]
+    )
+    def test_returns_installed_launcher_with_newer_version(self, environment, requirement) -> None:
+        tool = launcher_tool(environment, requirement)
 
-        assert find_update() == tool
+        assert find_update(outdated(tool)) == tool
 
-    def test_returns_none_when_launcher_is_up_to_date_or_not_installed(self, environment, fake_outdated) -> None:
-        fake_outdated()
+    def test_returns_none_when_launcher_is_up_to_date_or_not_installed(self, environment) -> None:
+        assert find_update(outdated()) is None
 
-        assert find_update() is None
+    def test_returns_none_when_latest_version_is_unknown(self, environment) -> None:
+        assert find_update(outdated(launcher_tool(environment, latest=None))) is None
 
-    def test_returns_none_when_latest_version_is_unknown(self, environment, fake_outdated) -> None:
-        fake_outdated(launcher_tool(environment, latest=None))
-
-        assert find_update() is None
-
-    def test_returns_none_when_running_launcher_is_another_copy(self, environment, fake_outdated) -> None:
+    def test_returns_none_when_running_launcher_is_another_copy(self, environment) -> None:
         other = environment.parent / "other"
         other.mkdir()
-        fake_outdated(launcher_tool(other))
 
-        assert find_update() is None
+        assert find_update(outdated(launcher_tool(other))) is None
 
     @pytest.mark.parametrize(
         "requirement",
@@ -121,12 +110,8 @@ class TestFindUpdate:
         ],
         ids=["version-constraint", "git", "folder"],
     )
-    def test_returns_none_when_upgrade_would_not_install_newer_version(
-        self, environment, fake_outdated, requirement
-    ) -> None:
-        fake_outdated(launcher_tool(environment, requirement))
-
-        assert find_update() is None
+    def test_returns_none_when_upgrade_would_not_install_newer_version(self, environment, requirement) -> None:
+        assert find_update(outdated(launcher_tool(environment, requirement))) is None
 
 
 class TestStartUpdate:

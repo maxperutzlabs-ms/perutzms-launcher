@@ -102,6 +102,24 @@ class InstalledTool:
     executables: Mapping[str, Path]
     latest: str | None = None
 
+    @property
+    def upgrade_version(self) -> str | None:
+        """The newer version that `uv tool upgrade` installs, as far as `latest` tells.
+
+        That is `latest` for a tool from a package index without a version
+        constraint, or with one that `latest` satisfies. None if `latest` is
+        unknown or the constraint excludes it, and for a tool from git or another
+        address, for which `latest` is the index's version of a package with the
+        same name, not a version of the tool's source.
+        """
+        if self.latest is None or isinstance(
+            self.requirement, (GitRequirement, UrlRequirement)
+        ):
+            return None
+        if self.requirement is not None and not self.requirement.contains(self.latest):
+            return None
+        return self.latest
+
 
 @dataclass(frozen=True)
 class InstalledTools:
