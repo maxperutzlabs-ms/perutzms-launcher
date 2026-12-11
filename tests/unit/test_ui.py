@@ -441,13 +441,14 @@ def fake_operation(monkeypatch: pytest.MonkeyPatch):
         calls.append((name, action))
         if "wait" in outcome:
             outcome["wait"].wait(5)
-        if "error" in outcome:
+        if "error" in outcome and name in outcome.get("failing", [name]):
             raise outcome["error"]
 
-    monkeypatch.setattr(
-        "perutzms_launcher.ui.window.run_operation",
-        lambda application, action: run(application.application.name, action),
-    )
+    for module in ("ui.window", "strip"):
+        monkeypatch.setattr(
+            f"perutzms_launcher.{module}.run_operation",
+            lambda application, action: run(application.application.name, action),
+        )
     monkeypatch.setattr("perutzms_launcher.ui.window.uninstall", lambda name: run(name, Action.UNINSTALL))
     return calls, outcome
 
@@ -593,6 +594,27 @@ class TestOperations:
             assert (box.windowTitle(), box.text(), box.informativeText()) == ("XlsxPress", "XlsxPress", str(error))
         else:
             assert [TRY_AGAIN in box.text() for box in boxes] == [True]
+
+    def test_operation_accepted_while_a_check_started_is_refused(
+        self, qt_application, fake_installed, fake_operation, fake_update, refreshed
+    ) -> None:
+        fake_installed()
+        calls, _ = fake_operation
+        checks, outcome = fake_update
+        window = refreshed()
+        window.application_buttons[1].click()
+        confirmation = question(window)
+        release = threading.Event()
+        outcome["wait"] = release
+        window._check_timer.timeout.emit()
+        wait_until(qt_application, lambda: len(checks) == 2)
+
+        answer(confirmation, "Install")
+
+        assert "busy" in question(window).text()
+        release.set()
+        wait_until(qt_application, window.refresh_action.isEnabled)
+        assert calls == []
 
     def test_quit_during_an_operation_asks_first(
         self, qt_application, fake_installed, fake_operation, refreshed, monkeypatch
@@ -818,6 +840,41 @@ class TestToolUpdates:
         details = question(window).informativeText()
         assert "as the definition says" in details
         assert "Reinstall instead" not in details
+
+    def test_update_all_updates_one_application_per_package_and_reports_failures(
+        self, qt_application, fake_installed, fake_operation, fake_update, refreshed, demo_definition
+    ) -> None:
+        fake_installed(tool("rawtrace-qc", ("gui",)), tool("demo-tool"))
+        calls, outcome = fake_operation
+        release = threading.Event()
+        outcome.update(
+            error=UvError("demo-tool could not be updated.", command=["uv"], returncode=1, stdout="", stderr=""),
+            failing=["Demo"],
+            wait=release,
+        )
+        window = refreshed()
+        assert not window.update_all_action.isEnabled()
+
+        fake_update[1]["updates"] = {
+            "rawtrace-qc": PackageUpdate(Source.PYPI, "2.0"),
+            "demo": PackageUpdate(Source.PYPI, "2.0"),
+        }
+        window.refresh_action.trigger()
+        wait_until(qt_application, window.refresh_action.isEnabled)
+        assert window.update_all_action.isEnabled()
+        assert window.update_all_action.text() == "Update all (2)"
+        window.update_all_action.trigger()
+        box = question(window)
+        assert "RawTrace QC to 2.0\nDemo to 2.0" in box.informativeText()
+        answer(box, "Update all")
+        wait_until(qt_application, lambda: len(calls) == 1)
+        assert not window.refresh_action.isEnabled()
+        assert not any(button.isEnabled() for button in window.application_buttons[:4:2])
+        release.set()
+        wait_until(qt_application, window.refresh_action.isEnabled)
+
+        assert calls == [("RawTrace QC", Action.UPDATE), ("Demo", Action.UPDATE)]
+        assert question(window).text().startswith("Demo could not be updated.")
 
 
 LAUNCHER_EXECUTABLE = Path("bin") / "perutzms-launcher.exe"

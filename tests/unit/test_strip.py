@@ -17,6 +17,7 @@ from perutzms_launcher.strip import (
     known_updates,
     refresh,
     run_operation,
+    update_packages,
     with_updates,
 )
 from perutzms_launcher.updates import PackageUpdate, UpdateCheck
@@ -330,3 +331,22 @@ class TestRunOperation:
         run_operation(application, Action.UPDATE)
 
         assert calls == [(application.package, installed_tag)]
+
+
+def test_update_packages_goes_on_after_a_failure(fake_installed, monkeypatch) -> None:
+    error = UvError("demo-tool could not be updated.", command=["uv"], returncode=1, stdout="", stderr="")
+    calls = []
+
+    def run(application, action) -> None:
+        calls.append((application.application.id, action))
+        if application is second:
+            raise error
+
+    monkeypatch.setattr("perutzms_launcher.strip.run_operation", run)
+    fake_installed()
+    first, second, third = refresh().applications[:3]
+
+    failures = update_packages([first, second, third])
+
+    assert calls == [(app.application.id, Action.UPDATE) for app in (first, second, third)]
+    assert failures == ((second, error),)

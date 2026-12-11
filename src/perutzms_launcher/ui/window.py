@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import html
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import partial
@@ -103,15 +103,25 @@ class _Operation:
     """The running install, update, reinstall or uninstall.
 
     Attributes:
-        name: Name shown to the user: of the application, or of an other tool.
+        names: Names shown to the user: of the applications, or of an other tool.
         action: The operation.
-        package: ID of the configured package it changes, or None for an other
+        packages: IDs of the configured packages it changes; none for an other
             tool.
     """
 
-    name: str
+    names: tuple[str, ...]
     action: Action
-    package: str | None
+    packages: frozenset[str] = frozenset()
+
+    @property
+    def name(self) -> str:
+        """The names, joined, such as "A, B and C"."""
+        return _join(self.names)
+
+    @property
+    def subject(self) -> str:
+        """The names with the verb, such as "A is" or "A and B are"."""
+        return f"{self.name} {'are' if len(self.names) > 1 else 'is'}"
 
 
 class StripWindow(QWidget):
@@ -139,7 +149,9 @@ class StripWindow(QWidget):
     `uv` locks its tool folder meanwhile, and waits while the strip is busy. An
     application whose package has an update gets a badge; the launcher's own
     update shows a notice. Where a check fails, the result of the previous one
-    stays. The top of the menu says when updates were last checked.
+    stays. The top of the menu says when updates were last checked, and
+    "Update all" updates every package with an update, one after another, as one
+    operation.
 
     Args:
         settings: The launcher's settings; the placement is taken from them.
@@ -210,6 +222,8 @@ class StripWindow(QWidget):
         self.menu.addSeparator()
         self.refresh_action = self.menu.addAction("Refresh")
         self.refresh_action.triggered.connect(self._refresh_and_check)
+        self.update_all_action = self.menu.addAction("Update all")
+        self.update_all_action.triggered.connect(self._confirm_update_all)
         self.other_tools_menu = self.menu.addMenu("Other installed tools")
         self.other_tools_menu.setToolTipsVisible(True)
         placement_menu = self.menu.addMenu("Show at")
@@ -305,7 +319,7 @@ class StripWindow(QWidget):
             self,
             TITLE,
             "Quit the launcher?",
-            f"{self._operation.name} is still being "
+            f"{self._operation.subject} still being "
             f"{_PARTICIPLE[self._operation.action]}. If you quit now, the launcher "
             "closes, but the work goes on in the background until it has finished. "
             "The launcher cannot tell you then whether it worked. Wait a few minutes "
@@ -531,17 +545,20 @@ class StripWindow(QWidget):
             not busy and not self.other_tools_menu.isEmpty()
         )
         self.update_notice.setEnabled(not busy)
+        updatable = () if self._state is None else strip.updatable(self._state)
+        self.update_all_action.setText(f"Update all ({len(updatable)})")
+        self.update_all_action.setEnabled(not busy and bool(updatable))
         if self._state is None:
             return
-        package, running = (
-            (None, None)
+        packages, running = (
+            (frozenset(), None)
             if self._operation is None
-            else (self._operation.package, self._operation.action)
+            else (self._operation.packages, self._operation.action)
         )
         for application, button in zip(
             self._state.applications, self.application_buttons, strict=True
         ):
-            changing = application.package.id == package
+            changing = application.package.id in packages
             button.setEnabled(not changing and _key(application) not in self._starting)
             button.setToolTip(_tooltip(application, running if changing else None))
             for menu_action in button.actions():
@@ -608,15 +625,7 @@ class StripWindow(QWidget):
 
     def _confirm_operation(self, application: StripApplication, action: Action) -> None:
         name = application.application.name
-        if self._busy():
-            show_message(
-                self,
-                name,
-                "The launcher is busy with another installation, update or "
-                "uninstall, or is checking which tools are installed or whether "
-                "updates are available. Try again when it has finished.",
-                QMessageBox.Icon.Information,
-            )
+        if self._refuse_while_busy(name):
             return
         question, details = _confirmation(application, action)
         ask(
@@ -627,7 +636,7 @@ class StripWindow(QWidget):
             _ACTION_TEXT[action],
             partial(
                 self._start_operation,
-                _Operation(name, action, application.package.id),
+                _Operation((name,), action, frozenset({application.package.id})),
                 partial(run_operation, application, action),
             ),
         )
@@ -651,28 +660,103 @@ class StripWindow(QWidget):
             _ACTION_TEXT[Action.UNINSTALL],
             partial(
                 self._start_operation,
-                _Operation(name, Action.UNINSTALL, None),
+                _Operation((name,), Action.UNINSTALL),
                 partial(uninstall, name),
             ),
         )
 
-    def _start_operation(self, operation: _Operation, work: Callable[[], None]) -> None:
+    def _confirm_update_all(self) -> None:
+        applications = () if self._state is None else strip.updatable(self._state)
+        if not applications or self._refuse_while_busy(TITLE):
+            return
+        if len(applications) == 1:
+            question, details = _confirmation(applications[0], Action.UPDATE)
+        else:
+            updates = "\n".join(
+                f"{application.application.name} to {application.update.version}"
+                for application in applications
+                if application.update is not None
+            )
+            question = f"Update {len(applications)} tools?"
+            details = (
+                "The launcher updates these tools, one after another:"
+                f"\n\n{updates}\n\nThis may take a few minutes."
+            )
+        ask(
+            self,
+            TITLE,
+            question,
+            details,
+            "Update all",
+            partial(
+                self._start_operation,
+                _Operation(
+                    tuple(application.application.name for application in applications),
+                    Action.UPDATE,
+                    frozenset(application.package.id for application in applications),
+                ),
+                partial(strip.update_packages, applications),
+                self._updates_finished,
+            ),
+        )
+
+    def _refuse_while_busy(self, title: str) -> bool:
+        if not self._busy():
+            return False
+        show_message(
+            self,
+            title,
+            "The launcher is busy with another installation, update or "
+            "uninstall, or is checking which tools are installed or whether "
+            "updates are available. Try again when it has finished.",
+            QMessageBox.Icon.Information,
+        )
+        return True
+
+    def _start_operation(
+        self,
+        operation: _Operation,
+        work: Callable[[], Any],
+        finished: Callable[[_Operation, Any], None] | None = None,
+    ) -> None:
+        # A check for updates may have started while the confirmation was open.
+        if self._refuse_while_busy(operation.names[0]):
+            return
         self._operation = operation
         self._update_availability()
         run_in_background(
             self,
             work,
-            lambda _result: self._operation_succeeded(operation),
+            partial(finished, operation)
+            if finished is not None
+            else lambda _result: self._operation_succeeded(operation),
             partial(self._operation_failed, operation),
         )
 
     def _operation_succeeded(self, operation: _Operation) -> None:
         self._operation = None
-        name = operation.name
         self._show_done_notice(
-            f"{name} is up to date."
+            f"{operation.subject} up to date."
             if operation.action is Action.UPDATE
-            else f"{name} is {_PARTICIPLE[operation.action]}."
+            else f"{operation.subject} {_PARTICIPLE[operation.action]}."
+        )
+        self.refresh()
+
+    def _updates_finished(
+        self,
+        operation: _Operation,
+        failures: tuple[tuple[StripApplication, LauncherError], ...],
+    ) -> None:
+        if not failures:
+            self._operation_succeeded(operation)
+            return
+        self._operation = None
+        names = _join([application.application.name for application, _ in failures])
+        text = f"{names} could not be updated."
+        if len(failures) < len(operation.names):
+            text += " The other tools were updated."
+        show_message(self, TITLE, text).setInformativeText(
+            "\n\n".join(str(error) for _, error in failures)
         )
         self.refresh()
 
@@ -755,6 +839,11 @@ class StripWindow(QWidget):
                 "Problems with definition files",
                 f"Some definition files have problems:\n\n{problems}",
             )
+
+
+def _join(names: Sequence[str]) -> str:
+    *first, last = names
+    return f"{', '.join(first)} and {last}" if first else last
 
 
 def _key(application: StripApplication) -> tuple[str, str]:

@@ -19,7 +19,12 @@ from perutzms_launcher.definitions import (
     PackageDefinition,
     Source,
 )
-from perutzms_launcher.errors import DefinitionError, UvError, UvNotFoundError
+from perutzms_launcher.errors import (
+    DefinitionError,
+    LauncherError,
+    UvError,
+    UvNotFoundError,
+)
 from perutzms_launcher.installed import (
     GitRequirement,
     InstalledTool,
@@ -221,6 +226,45 @@ def with_updates(state: StripState, updates: Mapping[str, PackageUpdate]) -> Str
             for application in state.applications
         ),
     )
+
+
+def updatable(state: StripState) -> tuple[StripApplication, ...]:
+    """Return the packages that "Update all" updates.
+
+    Args:
+        state: The strip, with the updates marked by `with_updates()`.
+
+    Returns:
+        One application per package with an update: the first one shown.
+    """
+    first: dict[str, StripApplication] = {}
+    for application in state.applications:
+        if application.update is not None:
+            first.setdefault(application.package.id, application)
+    return tuple(first.values())
+
+
+def update_packages(
+    applications: Iterable[StripApplication],
+) -> tuple[tuple[StripApplication, LauncherError], ...]:
+    """Update the packages of the applications, one after another.
+
+    A failed update does not stop the others. Blocks until the last one has
+    finished, which may take minutes.
+
+    Args:
+        applications: One application per package to update.
+
+    Returns:
+        The applications whose update failed, with the error.
+    """
+    failures = []
+    for application in applications:
+        try:
+            run_operation(application, Action.UPDATE)
+        except LauncherError as error:
+            failures.append((application, error))
+    return tuple(failures)
 
 
 def check_status(check: UpdateCheck, checked_at: datetime, now: datetime) -> str:
