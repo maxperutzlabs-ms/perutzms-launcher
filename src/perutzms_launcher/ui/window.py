@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import html
-import logging
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from datetime import datetime
 from functools import partial
 from pathlib import Path
 from typing import Any, cast
@@ -39,12 +39,12 @@ from PySide6.QtWidgets import (
 from perutzms_launcher import strip
 from perutzms_launcher.definitions import Source
 from perutzms_launcher.errors import AutostartError, LauncherError, LaunchError
-from perutzms_launcher.installed import InstalledTool, read_installed_tools
+from perutzms_launcher.installed import InstalledTool
 from perutzms_launcher.launch import launch
 from perutzms_launcher.logs import log_file
 from perutzms_launcher.operations import uninstall
 from perutzms_launcher.reconcile import PackageState
-from perutzms_launcher.self_update import CHECK_INTERVAL, find_update, start_update
+from perutzms_launcher.self_update import CHECK_INTERVAL, start_update
 from perutzms_launcher.settings import Placement, Settings, save_settings
 from perutzms_launcher.strip import (
     OPERATIONS,
@@ -61,10 +61,9 @@ from perutzms_launcher.system import (
 from perutzms_launcher.ui.icons import ICON_SIZE, application_icon
 from perutzms_launcher.ui.messages import ask, report_unexpected_error, show_message
 from perutzms_launcher.ui.worker import run_in_background
+from perutzms_launcher.updates import UpdateCheck, check_for_updates
 
 TITLE = "PerutzMS Launcher"
-
-_logger = logging.getLogger(__name__)
 
 _STATE_TEXT = {
     PackageState.INSTALLED: "Installed",
@@ -134,11 +133,13 @@ class StripWindow(QWidget):
     refresh runs. Meanwhile the icons of its package are greyed out, and the
     other operations and refresh are unavailable; launching stays available.
 
-    The launcher checks for a newer version of itself after the first refresh,
-    after each refresh from the menu and every `CHECK_INTERVAL` seconds. A check
-    keeps the strip busy like a refresh, since `uv` locks its tool folder
-    meanwhile, and waits while the strip is busy. A failed check keeps the
-    result of the previous one.
+    The launcher checks for newer versions of itself and of the configured
+    packages after the first refresh, after each refresh from the menu and every
+    `CHECK_INTERVAL` seconds. A check keeps the strip busy like a refresh, since
+    `uv` locks its tool folder meanwhile, and waits while the strip is busy. An
+    application whose package has an update gets a badge; the launcher's own
+    update shows a notice. Where a check fails, the result of the previous one
+    stays. The top of the menu says when updates were last checked.
 
     Args:
         settings: The launcher's settings; the placement is taken from them.
@@ -161,7 +162,8 @@ class StripWindow(QWidget):
         self._quit_confirmed = False
         self._checking = False
         self._check_due = True
-        self._update: InstalledTool | None = None
+        self._known: UpdateCheck | None = None
+        self._checked_at: datetime | None = None
         self._handlers: dict[Action, Callable[[StripApplication], None]] = {
             Action.LAUNCH: self._launch,
             Action.INFORMATION: self._show_information,
@@ -201,6 +203,11 @@ class StripWindow(QWidget):
         )
 
         self.menu = QMenu(self)
+        self.menu.aboutToShow.connect(self._show_check_status)
+        self.check_status_action = self.menu.addAction("")
+        self.check_status_action.setEnabled(False)
+        self.check_status_action.setVisible(False)
+        self.menu.addSeparator()
         self.refresh_action = self.menu.addAction("Refresh")
         self.refresh_action.triggered.connect(self._refresh_and_check)
         self.other_tools_menu = self.menu.addMenu("Other installed tools")
@@ -385,39 +392,53 @@ class StripWindow(QWidget):
         self._check_due = False
         self._checking = True
         self._update_availability()
+        packages = () if self._state is None else self._state.packages
         run_in_background(
             self,
-            lambda: find_update(read_installed_tools(outdated=True)),
-            self._show_update,
+            partial(check_for_updates, packages),
+            self._show_updates,
             self._update_check_failed,
         )
 
-    def _show_update(self, update: InstalledTool | None) -> None:
-        self._update = update
+    def _show_updates(self, check: UpdateCheck) -> None:
+        self._known = strip.known_updates(self._known, check)
+        self._checked_at = datetime.now()
+        update = self._launcher_update()
         if update is not None:
             self.update_notice.setToolTip(
                 f"Version {update.latest} of the launcher is available. "
                 "Click to update."
             )
         self.update_notice.setVisible(update is not None)
+        if self._state is not None:
+            self._show_applications(self._state)
         self._checking = False
         self._update_availability()
 
     def _update_check_failed(self, error: Exception) -> None:
         self._checking = False
         self._update_availability()
-        if isinstance(error, LauncherError):
-            _logger.warning("The check for a newer launcher failed: %s", error)
-        else:
-            report_unexpected_error(self, error)
+        report_unexpected_error(self, error)
+
+    def _show_check_status(self) -> None:
+        if self._known is None or self._checked_at is None:
+            return
+        self.check_status_action.setText(
+            strip.check_status(self._known, self._checked_at, datetime.now())
+        )
+        self.check_status_action.setVisible(True)
+
+    def _launcher_update(self) -> InstalledTool | None:
+        return None if self._known is None else self._known.launcher
 
     def _confirm_self_update(self) -> None:
-        if self._update is None or self._busy():
+        update = self._launcher_update()
+        if update is None or self._busy():
             return
         ask(
             self,
             TITLE,
-            f"Update the launcher to version {self._update.latest}?",
+            f"Update the launcher to version {update.latest}?",
             "The launcher closes, updates itself and starts again. This may take a "
             "few minutes, and you see nothing of it meanwhile. Do not start the "
             "launcher yourself in that time. Applications that you started from "
@@ -427,16 +448,28 @@ class StripWindow(QWidget):
         )
 
     def _start_self_update(self) -> None:
-        if self._update is None or self._busy():
+        update = self._launcher_update()
+        if update is None or self._busy():
             return
         try:
-            start_update(self._update)
+            start_update(update)
         except LaunchError as error:
             show_message(self, TITLE, str(error))
             return
         QApplication.quit()
 
     def _show_state(self, state: StripState) -> None:
+        self._show_applications(state)
+        self._show_other_tools(state)
+        self.uv_notice.setVisible(state.uv_problem is not None)
+        self.problems_notice.setVisible(bool(state.problems))
+        self.autostart_action.setEnabled(state.autostart_executable is not None)
+        self.autostart_action.setChecked(autostart_enabled())
+        self._refresh_finished()
+
+    def _show_applications(self, state: StripState) -> None:
+        if self._known is not None:
+            state = strip.with_updates(state, self._known.updates)
         self._state = state
         for button in self.application_buttons:
             button.deleteLater()
@@ -445,12 +478,6 @@ class StripWindow(QWidget):
         ]
         for button in self.application_buttons:
             self._application_layout.addWidget(button)
-        self._show_other_tools(state)
-        self.uv_notice.setVisible(state.uv_problem is not None)
-        self.problems_notice.setVisible(bool(state.problems))
-        self.autostart_action.setEnabled(state.autostart_executable is not None)
-        self.autostart_action.setChecked(autostart_enabled())
-        self._refresh_finished()
 
     def _set_autostart(self, enable: bool) -> None:
         executable = None if self._state is None else self._state.autostart_executable
@@ -524,7 +551,11 @@ class StripWindow(QWidget):
     def _application_button(self, application: StripApplication) -> QToolButton:
         button = QToolButton(self)
         name = application.application.name
-        button.setIcon(application_icon(name, application.state))
+        button.setIcon(
+            application_icon(
+                name, application.state, update=application.update is not None
+            )
+        )
         button.setIconSize(QSize(ICON_SIZE, ICON_SIZE))
         button.setAutoRaise(True)
         if handler := self._handlers.get(application.click):
@@ -532,7 +563,7 @@ class StripWindow(QWidget):
         button.setContextMenuPolicy(Qt.ContextMenuPolicy.ActionsContextMenu)
         for action in application.actions:
             if handler := self._handlers.get(action):
-                menu_action = QAction(_ACTION_TEXT[action], button)
+                menu_action = QAction(_action_text(application, action), button)
                 menu_action.setData(action)
                 menu_action.triggered.connect(partial(handler, application))
                 button.addAction(menu_action)
@@ -582,8 +613,8 @@ class StripWindow(QWidget):
                 self,
                 name,
                 "The launcher is busy with another installation, update or "
-                "uninstall, or is checking which tools are installed. Try again "
-                "when it has finished.",
+                "uninstall, or is checking which tools are installed or whether "
+                "updates are available. Try again when it has finished.",
                 QMessageBox.Icon.Information,
             )
             return
@@ -730,6 +761,12 @@ def _key(application: StripApplication) -> tuple[str, str]:
     return application.package.id, application.application.id
 
 
+def _action_text(application: StripApplication, action: Action) -> str:
+    if action is Action.UPDATE and application.update is not None:
+        return f"Update to {application.update.version}"
+    return _ACTION_TEXT[action]
+
+
 def _tooltip(application: StripApplication, running: Action | None) -> str:
     lines = [
         application.application.name,
@@ -738,6 +775,8 @@ def _tooltip(application: StripApplication, running: Action | None) -> str:
         if running is None
         else f"Being {_PARTICIPLE[running]}, please wait",
     ]
+    if running is None and application.update is not None:
+        lines.append(f"Update available: {application.update.version}")
     return "\n".join(line for line in lines if line)
 
 
@@ -747,6 +786,18 @@ def _confirmation(application: StripApplication, action: Action) -> tuple[str, s
     match action:
         case Action.INSTALL:
             details = f"The launcher downloads {name} and everything it needs. {wait}"
+        case Action.UPDATE if application.package.follows_tags:
+            if application.state is PackageState.INSTALLATION_CHANGE:
+                details = (
+                    f"{name} is installed differently from its definition. The "
+                    "launcher installs it again as the definition says, at the "
+                    f"newest release that the definition allows. {wait}"
+                )
+            else:
+                details = (
+                    f"The launcher downloads the newest release of {name} that its "
+                    f"definition allows, if it is newer than the installed one. {wait}"
+                )
         case Action.UPDATE:
             details = (
                 f"The launcher downloads the newest version of {name} that its "
@@ -774,6 +825,8 @@ def _confirmation(application: StripApplication, action: Action) -> tuple[str, s
                     "This removes these applications from this computer: "
                     f"{', '.join(names)}. You can install them again later."
                 )
+    if action is Action.UPDATE and application.update is not None:
+        return f"Update {name} to {application.update.version}?", details
     return f"{_ACTION_TEXT[action]} {name}?", details
 
 
@@ -783,6 +836,8 @@ def _information_text(application: StripApplication) -> str:
     rows = [("State", _STATE_TEXT[application.state])]
     if application.installed is not None:
         rows.append(("Installed version", application.installed.version))
+    if application.update is not None:
+        rows.append(("Update available", application.update.version))
     rows += [("Package", package.id), ("Python package", package.distribution)]
     if package.source is Source.PYPI:
         rows.append(("Source", "PyPI"))

@@ -7,6 +7,7 @@ To get this version from 0.1.0, update the launcher by hand once (see [Update](h
 ### Added
 
 - The launcher updates itself. When a newer version is available, an arrow at the end of the strip offers to install it; the launcher then closes, updates and starts again. It looks for a newer version when it starts, once a day while it runs, and on "Refresh".
+- The strip shows when a newer version of a tool is available: its icon gets an arrow in the upper left corner, its tooltip and information name the new version, and its menu offers "Update to" that version. The launcher looks for tool updates together with its own, and the top of the strip's menu says when it last looked, or that it could not, for example without network.
 - "Start at sign-in" in the strip's menu starts the launcher every time you sign in to Windows.
 - Only one launcher runs at a time. Starting it again while it runs, or while it finishes an install or update after you quit it, shows a message instead of a second strip.
 - A tool from a git repository can follow the newest release tag of the repository instead of a fixed `tag`: leave out `tag`, and optionally limit the versions with `version`. "Update" then installs the newest release tag. A git tool with a fixed `tag` no longer offers "Update", which did not change it. See [Configuration](https://github.com/maxperutzlabs-ms/perutzms-launcher/blob/main/docs/configuration.md).

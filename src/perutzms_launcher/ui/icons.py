@@ -2,8 +2,8 @@
 
 Until the launcher ships real icons, every application shows the initials of
 its name on a coloured square. A badge in a corner marks every state except
-installed; its shape differs per state, so that the states differ by more than
-colour.
+installed, and another badge an available update; their shapes differ, so
+that the states differ by more than colour.
 """
 
 from __future__ import annotations
@@ -23,20 +23,25 @@ _BADGE_SIZE = 18
 _SCALE = 2
 """Drawn at twice the size, so that icons stay sharp with display scaling."""
 _BADGE_COLOR = QColor("#c0392b")
+_UPDATE_BADGE_COLOR = QColor("#1f6fb2")
 
 
-def application_icon(name: str, state: PackageState | None) -> QIcon:
+def application_icon(
+    name: str, state: PackageState | None, *, update: bool = False
+) -> QIcon:
     """Draw the icon of an application.
 
     Installed applications are in full colour. Not installed ones are grey with
     a triangle in the lower right corner, an installation change has a round
     badge in the upper right corner, and an unknown state (None) is grey with a
-    square badge.
+    square badge. An available update adds an upward arrow in the upper left
+    corner.
 
     Args:
         name: Name of the application, whose initials are drawn.
         state: Installation state of the application's package, or None if it
             is unknown.
+        update: Whether a newer version of the package is available.
 
     Returns:
         The icon, ICON_SIZE pixels square.
@@ -56,6 +61,8 @@ def application_icon(name: str, state: PackageState | None) -> QIcon:
         _draw_round_badge(painter)
     elif state is None:
         _draw_square_badge(painter)
+    if update:
+        _draw_arrow_badge(painter)
     painter.end()
     image.setDevicePixelRatio(_SCALE)
     return QIcon(QPixmap.fromImage(image))
@@ -117,6 +124,25 @@ def _draw_triangle_badge(painter: QPainter) -> None:
                 QPointF(ICON_SIZE, ICON_SIZE - _BADGE_SIZE),
                 QPointF(ICON_SIZE, ICON_SIZE),
                 QPointF(ICON_SIZE - _BADGE_SIZE, ICON_SIZE),
+            ]
+        )
+    )
+
+
+def _draw_arrow_badge(painter: QPainter) -> None:
+    painter.setPen(QColor("white"))
+    painter.setBrush(_UPDATE_BADGE_COLOR)
+    half, shaft = _BADGE_SIZE / 2, _BADGE_SIZE / 5
+    painter.drawPolygon(
+        QPolygonF(
+            [
+                QPointF(half, 0),
+                QPointF(_BADGE_SIZE, half),
+                QPointF(half + shaft, half),
+                QPointF(half + shaft, _BADGE_SIZE),
+                QPointF(half - shaft, _BADGE_SIZE),
+                QPointF(half - shaft, half),
+                QPointF(0, half),
             ]
         )
     )

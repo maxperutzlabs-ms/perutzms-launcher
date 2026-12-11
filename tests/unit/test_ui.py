@@ -13,11 +13,13 @@ from itertools import combinations
 from pathlib import Path
 
 import pytest
+from perutzms_launcher.definitions import Source
 from perutzms_launcher.errors import TRY_AGAIN, AutostartError, LaunchError, UvError, UvNotFoundError
 from perutzms_launcher.installed import InstalledTool, InstalledTools
-from perutzms_launcher.reconcile import PackageState
+from perutzms_launcher.reconcile import PackageState, PackageStatus
 from perutzms_launcher.settings import Placement, Settings, load_settings
 from perutzms_launcher.strip import Action
+from perutzms_launcher.updates import PackageUpdate, UpdateCheck
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -31,10 +33,10 @@ from PySide6 import QtCore, QtGui, QtWidgets
 UV_PROBLEM = UvNotFoundError("uv is missing")
 
 
-def tool(name: str, extras: tuple[str, ...] = ()) -> InstalledTool:
+def tool(name: str, extras: tuple[str, ...] = (), version: str = "1.0") -> InstalledTool:
     return InstalledTool(
         name=name,
-        version="1.0",
+        version=version,
         requirement=None,
         extras=extras,
         directory=Path("tools") / name,
@@ -75,22 +77,26 @@ def fake_installed(monkeypatch: pytest.MonkeyPatch):
 
 @pytest.fixture(autouse=True)
 def fake_update(monkeypatch: pytest.MonkeyPatch):
-    """Replace the check for a newer launcher; by default it finds none."""
-    calls: list[bool] = []
+    """Replace the check for updates; by default it finds none.
+
+    The outcome takes the fields of `UpdateCheck`, and `wait`, an event the
+    check waits for. The calls are the IDs of the packages checked.
+    """
+    calls: list[list[str]] = []
     outcome: dict[str, object] = {}
 
-    def read_installed_tools(*, outdated: bool = False) -> InstalledTools:
-        assert outdated
-        calls.append(True)
-        if "error" in outcome:
-            raise outcome["error"]
-        return InstalledTools(tools={}, broken=())
+    def check_for_updates(statuses: tuple[PackageStatus, ...]) -> UpdateCheck:
+        calls.append([status.package.id for status in statuses])
+        if "wait" in outcome:
+            outcome["wait"].wait(5)
+        return UpdateCheck(
+            updates=outcome.get("updates", {}),
+            failed=outcome.get("failed", ()),
+            launcher=outcome.get("launcher"),
+            launcher_failed=outcome.get("launcher_failed", False),
+        )
 
-    def find_update(outdated: InstalledTools) -> InstalledTool | None:
-        return outcome.get("update")
-
-    monkeypatch.setattr("perutzms_launcher.ui.window.read_installed_tools", read_installed_tools)
-    monkeypatch.setattr("perutzms_launcher.ui.window.find_update", find_update)
+    monkeypatch.setattr("perutzms_launcher.ui.window.check_for_updates", check_for_updates)
     return calls, outcome
 
 
@@ -187,6 +193,7 @@ class TestStripWindow:
         states = [None, *PackageState]
 
         images = [image(application_icon("Demo", state)) for state in states]
+        images.append(image(application_icon("Demo", PackageState.INSTALLED, update=True)))
 
         assert all(a != b for a, b in combinations(images, 2))
 
@@ -675,22 +682,21 @@ class TestSelfUpdate:
     ) -> None:
         fake_installed()
         calls, outcome = fake_update
-        outcome["update"] = launcher_update()
+        outcome["launcher"] = launcher_update()
         window = refreshed()
 
-        assert calls == [True]
+        assert len(calls) == 1
         assert window.update_notice.isVisibleTo(window)
         assert "2.0" in window.update_notice.toolTip()
 
-        outcome["error"] = UvError("no network", command=["uv"], returncode=2, stdout="", stderr="")
+        outcome.update(launcher=None, launcher_failed=True)
         window.refresh_action.trigger()
         wait_until(qt_application, lambda: len(calls) == 2 and window.refresh_action.isEnabled())
 
         assert window.update_notice.isVisibleTo(window)
         assert message_texts(window) == []
 
-        del outcome["error"]
-        outcome["update"] = None
+        outcome["launcher_failed"] = False
         window.refresh_action.trigger()
         wait_until(qt_application, lambda: len(calls) == 3 and window.refresh_action.isEnabled())
 
@@ -702,7 +708,7 @@ class TestSelfUpdate:
     ) -> None:
         fake_installed()
         _, outcome = fake_update
-        outcome["update"] = launcher_update()
+        outcome["launcher"] = launcher_update()
         started: list[InstalledTool] = []
         quits: list[bool] = []
 
@@ -720,35 +726,98 @@ class TestSelfUpdate:
         assert "2.0" in box.text()
         answer(box, "Update")
 
-        assert started == [outcome["update"]]
+        assert started == [outcome["launcher"]]
         assert quits == ([True] if error is None else [])
         assert ("could not start" in message_texts(window)) is (error is not None)
 
     def test_no_check_or_update_while_an_operation_runs(
-        self, qt_application, fake_installed, fake_operation, refreshed, monkeypatch
+        self, qt_application, fake_installed, fake_operation, fake_update, refreshed
     ) -> None:
         fake_installed()
         release = threading.Event()
         fake_operation[1]["wait"] = release
-        finished_at_check: list[bool] = []
-
-        def find_update(outdated: InstalledTools) -> InstalledTool:
-            finished_at_check.append(release.is_set())
-            return launcher_update()
-
-        monkeypatch.setattr("perutzms_launcher.ui.window.find_update", find_update)
+        calls, outcome = fake_update
+        outcome["launcher"] = launcher_update()
         window = refreshed()
         window.application_buttons[1].click()
         answer(question(window), "Install")
 
         window._check_timer.timeout.emit()
         time.sleep(0.2)
+        qt_application.processEvents()
+        assert len(calls) == 1
         assert not window.update_notice.isEnabled()
         release.set()
-        wait_until(qt_application, lambda: len(finished_at_check) == 2 and window.refresh_action.isEnabled())
+        wait_until(qt_application, lambda: len(calls) == 2 and window.refresh_action.isEnabled())
 
-        assert finished_at_check == [False, True]
         assert window.update_notice.isEnabled()
+
+
+class TestToolUpdates:
+    def test_badge_appears_after_a_check_and_goes_after_an_update(
+        self, qt_application, fake_installed, fake_operation, fake_update, refreshed
+    ) -> None:
+        fake_installed(tool("rawtrace-qc", ("gui",)))
+        calls, outcome = fake_update
+        outcome["updates"] = {"rawtrace-qc": PackageUpdate(Source.PYPI, "2.0")}
+        window = refreshed()
+        button = window.application_buttons[0]
+
+        assert calls == [["rawtrace-qc", "xlsxpress"]]
+        window = refreshed()
+        button = window.application_buttons[0]
+        assert len(calls) == 1
+        assert image(button.icon()) == image(application_icon("RawTrace QC", PackageState.INSTALLED, update=True))
+        assert "2.0" in button.toolTip()
+
+        menu_action(button, "Update to 2.0").trigger()
+        box = question(window)
+        assert "2.0" in box.text()
+        fake_installed(tool("rawtrace-qc", ("gui",), version="2.0"))
+        answer(box, "Update")
+        wait_until(qt_application, window.refresh_action.isEnabled)
+
+        assert fake_operation[0] == [("RawTrace QC", Action.UPDATE)]
+        button = window.application_buttons[0]
+        assert image(button.icon()) == image(application_icon("RawTrace QC", PackageState.INSTALLED))
+
+    def test_check_keeps_the_strip_busy_and_the_menu_shows_its_status(
+        self, qt_application, fake_installed, fake_update, window
+    ) -> None:
+        fake_installed()
+        calls, outcome = fake_update
+        release = threading.Event()
+        outcome.update(wait=release, failed=("rawtrace-qc",))
+
+        window.refresh()
+        wait_until(qt_application, lambda: len(calls) == 1)
+        window.menu.aboutToShow.emit()
+        assert not window.refresh_action.isEnabled()
+        assert not window.check_status_action.isVisible()
+        release.set()
+        wait_until(qt_application, window.refresh_action.isEnabled)
+        window.menu.aboutToShow.emit()
+
+        assert window.check_status_action.isVisible()
+        assert not window.check_status_action.isEnabled()
+        assert window.check_status_action.text().startswith("Could not check for updates")
+
+    def test_update_of_a_package_following_tags_applies_its_definition(
+        self, fake_installed, refreshed, user_config_directory
+    ) -> None:
+        definitions = user_config_directory / "definitions"
+        definitions.mkdir(parents=True)
+        (definitions / "git.toml").write_text(
+            "[packages.xlsxpress]\nsource = 'git'\nurl = 'https://example.org/lab/xlsxpress'\n", encoding="utf-8"
+        )
+        fake_installed(tool("xlsxpress"))
+        window = refreshed()
+
+        menu_action(window.application_buttons[1], "Update").trigger()
+
+        details = question(window).informativeText()
+        assert "as the definition says" in details
+        assert "Reinstall instead" not in details
 
 
 LAUNCHER_EXECUTABLE = Path("bin") / "perutzms-launcher.exe"
