@@ -65,13 +65,21 @@ The `icon` field names one of the launcher's own icons; it is not a file. For no
 
 The launcher comes with a built-in configuration for the facility's public tools: RawTrace QC (package ID `rawtrace-qc`, application ID `gui`) and XlsxPress (package ID `xlsxpress`, application ID `cli`).
 
-Your own definition files are every file with the extension `.toml` in the folder `definitions` inside the launcher's configuration folder. On Windows, this is:
+Your own definition files are in the folder `definitions` inside the launcher's configuration folder. On Windows, this is:
 
 ```
 %LOCALAPPDATA%\perutzms\perutzms-launcher\definitions
 ```
 
-Create the folder if it does not exist. The order of the files does not matter: two of your files must not set the same field of a package to different values (see [Conflicts](#conflicts)). If one of your files cannot be read or is invalid, the launcher shows the problem and ignores that file; your other files still apply.
+Create the folder if it does not exist. A definition file can have any name that ends in `.toml`, for example:
+
+```
+%LOCALAPPDATA%\perutzms\perutzms-launcher\definitions\my-tools.toml
+```
+
+The folder may contain several definition files, and the launcher reads every file in it whose name ends in `.toml`. It ignores files with another ending, such as `my-tools.toml.txt` or `notes.md`, and files in subfolders of `definitions`. File Explorer hides the ending of some file names; to see full file names, turn on "View" > "Show" > "File name extensions".
+
+Two of your files must not set the same field of a package to different values (see [Conflicts](#conflicts)). The launcher shows the applications of the built-in packages first, then those of the packages that only your files define: file by file in alphabetical order of the file names, and within a file in the order in which the file defines them. If one of your files cannot be read or is invalid, the launcher shows the problem and ignores that file; your other files still apply.
 
 ## How files are combined
 

@@ -52,9 +52,11 @@ The applications are updated from the launcher: right-click an icon and choose "
 
 ## Add your own tools
 
-The launcher comes with the facility's public tools. To add another tool, or to change how a tool is shown, put a definition file in the folder `%LOCALAPPDATA%\perutzms\perutzms-launcher\definitions` and choose "Refresh" in the strip's menu. Create the folder if it does not exist; to open it, paste its path into the address bar of File Explorer. The file name must end in `.toml`: in Notepad, choose "All files" as the file type when you save it, so that Notepad does not add `.txt`.
+The launcher comes with the facility's public tools. To add another tool, or to change how a tool is shown, put a definition file in the folder `%LOCALAPPDATA%\perutzms\perutzms-launcher\definitions` and choose "Refresh" in the strip's menu. Create the folder if it does not exist; to open it, paste its path into the address bar of File Explorer.
 
-For example, this file adds the small tool `pycowsay`:
+The file can have any name that ends in `.toml`, for example `%LOCALAPPDATA%\perutzms\perutzms-launcher\definitions\my-tools.toml`. In Notepad, choose "All files" as the file type when you save it, so that Notepad does not add `.txt`. File Explorer hides the ending of some file names; to see full file names, turn on "View" > "Show" > "File name extensions". The launcher reads every file in the folder whose name ends in `.toml` and ignores all other files and subfolders, so you can keep your tools in one file or in several.
+
+For example, this file `my-tools.toml` adds the small tool `pycowsay`:
 
 ```toml
 [packages.pycowsay]
