@@ -10,18 +10,10 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 
-from perutzms_launcher import uv
+from perutzms_launcher import git, uv
 from perutzms_launcher.definitions import PackageDefinition, Source
 from perutzms_launcher.errors import TRY_AGAIN, UvError, UvTimeoutError
 
-_GIT_DOWNLOAD_URL = "https://git-scm.com/downloads"
-
-_GIT_MISSING = re.compile(r"Git executable not found")
-_REPOSITORY_NOT_REACHABLE = re.compile(
-    r"could not read Username for|fatal: repository '[^']*' not found"
-    r"|Authentication failed for|Could not read from remote repository"
-)
-_TAG_NOT_FOUND = re.compile(r"couldn't find remote ref refs/tags/")
 _FILES_IN_USE = re.compile(r"\(os error (5|32)\)")
 
 
@@ -129,26 +121,8 @@ def _run(arguments: Sequence[str], name: str, verb: str) -> None:
 
 
 def _failure_message(stderr: str, name: str, verb: str) -> str:
-    if _GIT_MISSING.search(stderr):
-        return (
-            f"{name} could not be {verb}, because it comes from a git repository "
-            f"and the program Git is not installed. Install Git from "
-            f"{_GIT_DOWNLOAD_URL}, then try again."
-        )
-    if _REPOSITORY_NOT_REACHABLE.search(stderr):
-        return (
-            f"{name} could not be {verb}, because its git repository could not be "
-            "reached. Either the repository address in the definition is wrong, or "
-            "the repository is private and Git on this computer has no sign-in for "
-            "it. Check the address. For a private repository, ask the facility how "
-            "to set up access, then try again."
-        )
-    if _TAG_NOT_FOUND.search(stderr):
-        return (
-            f"{name} could not be {verb}, because its git repository has no "
-            "release tag with the name given in the definition. Check the field "
-            "'tag' in the definition."
-        )
+    if message := git.failure_message(stderr, name, verb):
+        return message
     if _FILES_IN_USE.search(stderr):
         return (
             f"{name} could not be {verb}, because some of its files are in use. "

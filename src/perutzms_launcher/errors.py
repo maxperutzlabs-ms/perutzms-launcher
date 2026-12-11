@@ -39,23 +39,26 @@ class UvNotFoundError(LauncherError):
 
 
 class UvError(LauncherError):
-    """Raise when a call of `uv` fails: it cannot start, times out or reports an error.
+    """Raise when a call of `uv` or git cannot start, times out or reports an error.
 
-    Also raised when the output of `uv` cannot be read. The output of `uv` is kept
-    in the attributes and is not part of the message.
+    Also raised when the output of `uv` cannot be read, and when git, which the
+    launcher runs itself for some tasks, is not installed. The output of the
+    program is kept in the attributes and is not part of the message.
 
     Args:
         message: Message for the user.
-        command: The arguments of the call, starting with the `uv` executable.
-        returncode: Exit code of `uv`, or None if it did not exit by itself.
-        stdout: Standard output of `uv`.
-        stderr: Standard error of `uv`.
+        command: The arguments of the call, starting with the executable.
+        returncode: Exit code of the program, or None if it did not exit by
+            itself or did not start.
+        stdout: Standard output of the program.
+        stderr: Standard error of the program.
 
     Attributes:
-        command: The arguments of the call, starting with the `uv` executable.
-        returncode: Exit code of `uv`, or None if it did not exit by itself.
-        stdout: Standard output of `uv`.
-        stderr: Standard error of `uv`.
+        command: The arguments of the call, starting with the executable.
+        returncode: Exit code of the program, or None if it did not exit by
+            itself or did not start.
+        stdout: Standard output of the program.
+        stderr: Standard error of the program.
     """
 
     def __init__(
@@ -75,7 +78,7 @@ class UvError(LauncherError):
 
 
 class UvTimeoutError(UvError):
-    """Raise when a call of `uv` does not finish in time and is stopped."""
+    """Raise when a call of `uv` or git does not finish in time and is stopped."""
 
 
 class AutostartError(LauncherError):

@@ -10,7 +10,7 @@ The rules below describe the target layout. Some of the modules, files and tests
 - Put behaviour in the core. The UI only presents results and starts actions; validation, merging, error classification and every decision about what to install belong in the core.
 - Definitions name packages, entry points and validated metadata (source URL and tag, extras, version constraints, display text, documentation links), never commands, file paths or arguments. Commands are built by the launcher, always as an argument list, never as a shell string.
 - Installed state is always read from the text output of `uv tool list`, never from uv's receipt files or from a record of the launcher's own.
-- In `src/`, every call of `uv` goes through the runner. Do not start `uv` anywhere else.
+- In `src/`, every call of `uv` goes through the runner (`uv.run_uv()`), and every call of git through the `git` module. Both use the shared process handling of `process.run()`. Do not start `uv` or git anywhere else.
 - Every install and reinstall passes `--managed-python`.
 - Configuration and state files are TOML: read with `tomllib`, written with `tomli-w`.
 - Keep the launcher small. Leave installation, environments and package updates to `uv`.

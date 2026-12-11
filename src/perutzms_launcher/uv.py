@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import logging
-import os
 import subprocess
-import time
 from collections.abc import Mapping, Sequence
 
-from perutzms_launcher import system
+from perutzms_launcher import process, system
 from perutzms_launcher.errors import (
     TRY_AGAIN,
     LauncherError,
@@ -24,9 +22,7 @@ INSTALL_TIMEOUT = 1200.0
 """Timeout in seconds for calls that install, which may download large packages."""
 
 _GLOBAL_ARGUMENTS = ("--color", "never")
-_NO_GIT_PROMPTS = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
 _INSTALL_URL = "https://docs.astral.sh/uv/getting-started/installation/"
-_OUTPUT_AFTER_KILL_TIMEOUT = 5.0
 
 _logger = logging.getLogger(__name__)
 
@@ -78,21 +74,9 @@ def run_uv(
             "the launcher again."
         )
     command = [str(executable), *arguments, *_GLOBAL_ARGUMENTS]
-    start = time.monotonic()
     try:
-        process = subprocess.Popen(
-            command,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            encoding="utf-8",
-            errors="replace",
-            env={**os.environ, **(environment or {}), **_NO_GIT_PROMPTS},
-            creationflags=system.hidden_process_flags(),
-            **system.process_tree_options(),
-        )
+        result = process.run(command, timeout=timeout, environment=environment)
     except OSError as error:
-        _logger.warning("uv call %r could not be started: %s", command, error)
         raise UvError(
             f"The program uv at {executable} could not be started. Reinstall uv "
             f"as described at {_INSTALL_URL}.",
@@ -101,37 +85,24 @@ def run_uv(
             stdout="",
             stderr="",
         ) from error
-
-    with process:
-        try:
-            stdout, stderr = process.communicate(timeout=timeout)
-        except subprocess.TimeoutExpired as error:
-            system.kill_process_tree(process)
-            try:
-                stdout, stderr = process.communicate(timeout=_OUTPUT_AFTER_KILL_TIMEOUT)
-            except subprocess.TimeoutExpired:
-                _logger.warning("A process started by uv still holds its output.")
-                stdout, stderr = "", ""
-            _log_call(command, None, time.monotonic() - start, stdout, stderr)
-            raise UvTimeoutError(
-                f"uv did not finish within {_describe_duration(timeout)} and was "
-                f"stopped. {TRY_AGAIN}",
-                command=command,
-                returncode=None,
-                stdout=stdout,
-                stderr=stderr,
-            ) from error
-
-    _log_call(command, process.returncode, time.monotonic() - start, stdout, stderr)
-    if process.returncode != 0:
+    except subprocess.TimeoutExpired as error:
+        raise UvTimeoutError(
+            f"uv did not finish within {_describe_duration(timeout)} and was "
+            f"stopped. {TRY_AGAIN}",
+            command=command,
+            returncode=None,
+            stdout=error.output or "",
+            stderr=error.stderr or "",
+        ) from error
+    if result.returncode != 0:
         raise UvError(
             f"uv could not complete the task. {TRY_AGAIN}",
             command=command,
-            returncode=process.returncode,
-            stdout=stdout,
-            stderr=stderr,
+            returncode=result.returncode,
+            stdout=result.stdout,
+            stderr=result.stderr,
         )
-    return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+    return result
 
 
 def uv_version() -> str | None:
@@ -144,25 +115,6 @@ def uv_version() -> str | None:
     if len(parts) >= 2 and parts[0] == "uv":
         return parts[1]
     return None
-
-
-def _log_call(
-    command: list[str],
-    returncode: int | None,
-    duration: float,
-    stdout: str,
-    stderr: str,
-) -> None:
-    outcome = "timed out" if returncode is None else f"exited with {returncode}"
-    _logger.log(
-        logging.INFO if returncode == 0 else logging.WARNING,
-        "uv call %r %s after %.1f s\nstdout:\n%s\nstderr:\n%s",
-        command,
-        outcome,
-        duration,
-        stdout,
-        stderr,
-    )
 
 
 def _describe_duration(seconds: float) -> str:
