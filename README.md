@@ -34,13 +34,15 @@ The launcher runs on Windows.
 
    If uv says that the folder is already on the PATH, nothing more is needed.
 
+4. Start the launcher (see "Start" below) and choose "Start at sign-in" in the strip's menu. The launcher then starts by itself every time you sign in to Windows.
+
 ## Start
 
 Press `Win+R`, type `perutzms-launcher` and press Enter. The strip appears at the left edge of the screen; "Show at" in the strip's menu moves it to the bottom edge or into a normal window.
 
 If Windows says that it cannot find `perutzms-launcher`, sign out of Windows and sign in again, then try once more.
 
-To start the launcher every time you sign in to Windows, choose "Start at sign-in" in the strip's menu; choose it again to turn it off. The entry is greyed out when the launcher cannot check which tools are installed, or when the running launcher is not the one installed with uv, for example a developer's copy.
+With "Start at sign-in" turned on in the strip's menu, the launcher starts by itself when you sign in to Windows; to turn it off, choose the entry once more. The entry is greyed out when the launcher cannot check which tools are installed, or when the running launcher is not the one installed with uv, for example a developer's copy.
 
 Only one launcher runs at a time. If you start it again while it runs, it says so and does not start a second time. If you quit it while it was still installing or updating something, it does the same until that has finished.
 
@@ -48,10 +50,16 @@ Only one launcher runs at a time. If you start it again while it runs, it says s
 
 When a newer version of the launcher is available, an arrow appears at the end of the strip. Click it and confirm: the launcher closes, updates itself and starts again, and then says whether the update worked. This can take a few minutes, during which you see nothing of the launcher; don't start it yourself in that time. The launcher looks for a newer version when it starts, once a day while it runs, and when you choose "Refresh" in the strip's menu.
 
-To update the launcher by hand instead, quit it (strip menu, "Quit"), then run in PowerShell:
+Version 0.1.0 of the launcher cannot update itself, so update it by hand once. To update the launcher by hand, quit it (strip menu, "Quit"), then run in PowerShell:
 
 ```powershell
 uv tool upgrade perutzms-launcher
+```
+
+If the launcher does not start any more after an update, wait a few minutes first: while it is still updating, starting it only says that it is already running. If it still does not start, close every message of the launcher, quit the launcher if its strip is shown (strip menu, "Quit"), and install it again in PowerShell:
+
+```powershell
+uv tool install --managed-python --reinstall perutzms-launcher
 ```
 
 The applications are updated from the launcher: right-click an icon and choose "Update".
@@ -89,6 +97,18 @@ git clone https://github.com/my-group/my-tool
 ```
 
 Sign in in the window that opens. Git Credential Manager then remembers the sign-in, and you can delete the folder `my-tool` that the command created. Install the tool from the launcher afterwards.
+
+## Uninstall
+
+1. If "Start at sign-in" is turned on, turn it off in the strip's menu first. Otherwise Windows keeps trying to start the removed launcher every time you sign in.
+2. Uninstall the applications that you no longer need: right-click their icons and choose "Uninstall". They stay installed otherwise, also after the launcher is removed.
+3. Quit the launcher (strip menu, "Quit") and run in PowerShell:
+
+   ```powershell
+   uv tool uninstall perutzms-launcher
+   ```
+
+Your definition files, settings and log files stay in the folder `%LOCALAPPDATA%\perutzms\perutzms-launcher`; delete it if you don't need them anymore.
 
 ## Problems
 
