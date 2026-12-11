@@ -40,6 +40,8 @@ Press `Win+R`, type `perutzms-launcher` and press Enter. The strip appears at th
 
 If Windows says that it cannot find `perutzms-launcher`, sign out of Windows and sign in again, then try once more.
 
+Only one launcher runs at a time. If you start it again while it runs, it says so and does not start a second time. If you quit it while it was still installing or updating something, it does the same until that has finished.
+
 ## Update
 
 The launcher does not update itself yet. To update it, quit it (strip menu, "Quit"), then run in PowerShell:

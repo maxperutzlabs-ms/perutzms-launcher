@@ -5,6 +5,7 @@ This is the only module with `sys.platform` checks or Windows process flags.
 
 from __future__ import annotations
 
+import errno
 import logging
 import os
 import shutil
@@ -18,6 +19,8 @@ from platformdirs import user_config_dir, user_log_dir
 
 _APP_NAME = "perutzms-launcher"
 _APP_AUTHOR = "perutzms"
+_INSTANCE_LOCK_FILE_NAME = "instance.lock"
+_LOCK_CONFLICT_ERRNOS = {errno.EACCES, errno.EDEADLK, errno.EAGAIN, errno.EWOULDBLOCK}
 
 _logger = logging.getLogger(__name__)
 
@@ -40,6 +43,48 @@ def user_log_directory() -> Path:
     `%LOCALAPPDATA%\perutzms\perutzms-launcher\Logs`.
     """
     return Path(user_log_dir(appname=_APP_NAME, appauthor=_APP_AUTHOR))
+
+
+class InstanceLock:
+    """A held per-user lock, taken with `lock_instance()`.
+
+    The lock is held until `release()` is called or the process ends, also when
+    it crashes; the operating system then frees it, after a crash shortly after
+    the process has ended. Dropping the object does not release it.
+    """
+
+    def __init__(self, descriptor: int) -> None:
+        self._descriptor: int | None = descriptor
+
+    def release(self) -> None:
+        """Release the lock. Calling it again does nothing."""
+        if self._descriptor is not None:
+            _unlock(self._descriptor)
+            os.close(self._descriptor)
+            self._descriptor = None
+
+
+def lock_instance() -> InstanceLock | None:
+    """Take the per-user lock that only one process at a time can hold.
+
+    The launcher holds it while it runs, and the self-update helper while it
+    updates, so that only one of them runs at a time. The lock is a file in the
+    user configuration directory; the directory is created if needed.
+
+    Returns:
+        The lock, or None if another process holds it.
+    """
+    path = user_config_directory() / _INSTANCE_LOCK_FILE_NAME
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor = os.open(path, os.O_RDWR | os.O_CREAT)
+    try:
+        _lock(descriptor)
+    except OSError as error:
+        os.close(descriptor)
+        if error.errno not in _LOCK_CONFLICT_ERRNOS:
+            _logger.warning("Cannot lock %s, taken as held", path, exc_info=True)
+        return None
+    return InstanceLock(descriptor)
 
 
 def find_uv() -> Path | None:
@@ -110,6 +155,29 @@ def kill_process_tree(process: subprocess.Popen[Any]) -> None:
             os.killpg(process.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
+
+
+def _lock(descriptor: int) -> None:
+    if sys.platform == "win32":
+        import msvcrt
+
+        msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def _unlock(descriptor: int) -> None:
+    if sys.platform == "win32":
+        import msvcrt
+
+        os.lseek(descriptor, 0, os.SEEK_SET)
+        msvcrt.locking(descriptor, msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(descriptor, fcntl.LOCK_UN)
 
 
 def _uv_install_directories() -> list[Path]:

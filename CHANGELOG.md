@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Only one launcher runs at a time. Starting it again while it runs, or while it finishes an install or update after you quit it, shows a message instead of a second strip.
+
 ## [0.1.0] - 2026-12-10
 
 First release.
