@@ -245,6 +245,7 @@ class TestStripWindow:
         window.show()
         window.refresh()
         wait_until(qt_application, window.refresh_action.isEnabled)
+        native_window = window.winId()
 
         window.placement_actions[placement].trigger()
         qt_application.processEvents()
@@ -252,6 +253,7 @@ class TestStripWindow:
         area = QtGui.QGuiApplication.primaryScreen().availableGeometry()
         assert load_settings().placement == placement
         assert window.isVisible()
+        assert window.winId() != native_window
         assert window.layout().direction() == direction
         assert bool(window.windowFlags() & QtCore.Qt.WindowType.FramelessWindowHint) is frameless
         if placement == Placement.LEFT:
@@ -272,6 +274,26 @@ class TestStripWindow:
 
         assert window.x() == area.left()
         assert window.y() == area.top() + (area.height() - window.height()) // 2
+
+    def test_window_is_not_placed_again_after_it_was_moved(self, qt_application, fake_installed) -> None:
+        fake_installed()
+        window = StripWindow(Settings(placement=Placement.LEFT))
+        window.show()
+        window.choose_placement(Placement.WINDOW)
+        screen = QtGui.QGuiApplication.primaryScreen()
+        area = screen.availableGeometry()
+        window.move(area.left() + 100, area.top() + 50)
+        position = window.pos()
+        size = window.size()
+
+        window.refresh()
+        wait_until(qt_application, window.refresh_action.isEnabled)
+        screen.availableGeometryChanged.emit(area)
+        qt_application.processEvents()
+
+        assert window.size() != size
+        assert window.pos() == position
+        shiboken6.delete(window)
 
 
 class TestApplicationActions:

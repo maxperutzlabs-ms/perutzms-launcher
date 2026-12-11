@@ -282,6 +282,11 @@ class StripWindow(QWidget):
     def _apply_placement(self) -> None:
         placement = self._settings.placement
         self.placement_actions[placement].setChecked(True)
+        handle = self.windowHandle()
+        if handle is not None:
+            # On Windows, Qt keeps the frame of an existing native window when the
+            # flags change, so a window that was frameless gets no title bar.
+            handle.destroy()
         if placement == Placement.WINDOW:
             self.setWindowFlags(Qt.WindowType.Window)
         else:
