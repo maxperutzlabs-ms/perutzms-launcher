@@ -3,22 +3,47 @@
 The launcher can update itself only where `uv tool upgrade` would move it to the
 newest version: when the running launcher is the installed `uv` tool, installed
 from a package index without a version constraint.
+
+A running launcher cannot be upgraded, because its files are in use. So the
+launcher starts a helper process with `start_update()` and quits. The helper runs
+this module with `python -m perutzms_launcher.self_update <executable> <version>`:
+it waits until the launcher has exited, upgrades it and starts it again. The
+helper imports no Qt, so that it holds no files that the upgrade replaces.
 """
 
 from __future__ import annotations
 
+import logging
 import os
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 from packaging.utils import canonicalize_name
 
-from perutzms_launcher import DISTRIBUTION
+from perutzms_launcher import DISTRIBUTION, operations, system
+from perutzms_launcher.errors import TRY_AGAIN, LauncherError, LaunchError
 from perutzms_launcher.installed import (
     InstalledTool,
     InstalledTools,
     read_installed_tools,
 )
+from perutzms_launcher.logs import configure_logging
+
+WAIT_TIMEOUT = 60.0
+"""Seconds the helper waits for the launcher to exit before it gives up."""
+
+UPDATED_FROM_OPTION = "--updated-from"
+"""Option with which the helper starts the launcher again, followed by the version
+the launcher had before the update."""
+
+_RETRY_INTERVAL = 0.25
+
+# Not __name__, which is "__main__" when the helper runs.
+_MODULE = "perutzms_launcher.self_update"
+
+_logger = logging.getLogger(_MODULE)
 
 
 def find_update() -> InstalledTool | None:
@@ -65,8 +90,135 @@ def running_launcher(installed: InstalledTools) -> InstalledTool | None:
     return None
 
 
+def start_update(tool: InstalledTool) -> None:
+    """Start the helper that updates the launcher once the launcher has exited.
+
+    The helper runs hidden and, on Windows, keeps running when the launcher
+    exits. Quit the launcher right after this call: the helper gives up if the
+    launcher has not exited within `WAIT_TIMEOUT` seconds.
+
+    Args:
+        tool: The installed tool of the running launcher, as `find_update()`
+            returns it. Its executable has the name of the launcher's package.
+
+    Raises:
+        LaunchError: If the helper cannot be started.
+    """
+    try:
+        subprocess.Popen(
+            [
+                sys.executable,
+                "-m",
+                _MODULE,
+                str(tool.executables[DISTRIBUTION]),
+                tool.version,
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=system.hidden_process_flags(),
+        )
+    except OSError as error:
+        _logger.warning("The update helper could not be started: %s", error)
+        raise LaunchError(
+            f"The launcher update could not be started. {TRY_AGAIN}",
+            output_path=None,
+        ) from error
+
+
+def apply_update(
+    executable: Path, version: str, *, timeout: float = WAIT_TIMEOUT
+) -> None:
+    """Upgrade the launcher after it has exited, then start it again.
+
+    Waits until the launcher's executable is no longer in use, which is the case
+    only when all of the launcher's processes have exited, and until the
+    launcher's lock is free. Holds the lock during the upgrade, so that a
+    launcher started meanwhile does not show its strip; it still holds its
+    executable until it has exited, which can make the upgrade fail. The
+    launcher is started again also when the upgrade fails, with
+    `UPDATED_FROM_OPTION` and `version`, so that it can tell whether it was
+    updated. If the launcher does not exit within
+    `timeout` seconds, nothing is upgraded or started. Failures are logged.
+
+    Args:
+        executable: The launcher's executable in `uv`'s folder of executables.
+        version: The version of the launcher before the update.
+        timeout: Seconds to wait for the launcher to exit and its lock to be free.
+    """
+    deadline = time.monotonic() + timeout
+    while _in_use(executable):
+        if time.monotonic() >= deadline:
+            _logger.warning(
+                "The launcher did not exit within %g s, not updated", timeout
+            )
+            return
+        time.sleep(_RETRY_INTERVAL)
+    while (lock := system.lock_instance()) is None:
+        if time.monotonic() >= deadline:
+            _logger.warning(
+                "Another launcher holds the lock after %g s, not updated", timeout
+            )
+            return
+        time.sleep(_RETRY_INTERVAL)
+    try:
+        _logger.info("Updating the launcher from %s", version)
+        operations.upgrade(DISTRIBUTION)
+    except LauncherError as error:
+        _logger.warning("The launcher could not be updated: %s", error)
+    except Exception:
+        _logger.exception("The launcher update stopped with an unexpected error")
+    finally:
+        lock.release()
+    _logger.info("Starting the launcher again: %s", executable)
+    try:
+        subprocess.Popen(
+            [str(executable), UPDATED_FROM_OPTION, version],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=system.hidden_process_flags(),
+        )
+    except OSError:
+        _logger.exception("The launcher could not be started again")
+
+
+def main(arguments: list[str] | None = None) -> int:
+    """Run the helper: set up the log file and apply the update.
+
+    Args:
+        arguments: The executable and the version, as `start_update()` passes
+            them. Taken from the command line if None.
+
+    Returns:
+        The exit code: 0, or 1 after an unexpected error, which is logged.
+    """
+    configure_logging()
+    try:
+        executable, version = sys.argv[1:] if arguments is None else arguments
+        apply_update(Path(executable), version)
+    except Exception:
+        _logger.exception("The launcher update stopped with an unexpected error")
+        return 1
+    return 0
+
+
+def _in_use(path: Path) -> bool:
+    try:
+        with path.open("r+b"):
+            return False
+    except FileNotFoundError:
+        return False
+    except PermissionError:
+        return True
+
+
 def _runs_in(environment: Path) -> bool:
     try:
         return os.path.samefile(sys.prefix, environment)
     except OSError:
         return False
+
+
+if __name__ == "__main__":
+    sys.exit(main())

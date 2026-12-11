@@ -1,12 +1,14 @@
-"""Unit tests for finding a newer version of the launcher."""
+"""Unit tests for finding and applying an update of the launcher."""
 
 from __future__ import annotations
 
 import sys
 from pathlib import Path
+from subprocess import Popen
 
 import pytest
 from packaging.specifiers import SpecifierSet
+from perutzms_launcher.errors import LaunchError, UvError
 from perutzms_launcher.installed import (
     GitRequirement,
     InstalledTool,
@@ -14,7 +16,8 @@ from perutzms_launcher.installed import (
     Requirement,
     UrlRequirement,
 )
-from perutzms_launcher.self_update import find_update
+from perutzms_launcher.self_update import UPDATED_FROM_OPTION, apply_update, find_update, start_update
+from perutzms_launcher.system import lock_instance
 
 
 def launcher_tool(directory: Path, requirement: Requirement = None, latest: str | None = "0.3.0") -> InstalledTool:
@@ -47,6 +50,36 @@ def fake_outdated(monkeypatch: pytest.MonkeyPatch):
         monkeypatch.setattr("perutzms_launcher.self_update.read_installed_tools", read_installed_tools)
 
     return install
+
+
+@pytest.fixture
+def executable(tmp_path: Path) -> Path:
+    path = tmp_path / "bin" / "perutzms-launcher.exe"
+    path.parent.mkdir()
+    path.write_bytes(b"")
+    return path
+
+
+@pytest.fixture
+def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple]:
+    """Record the upgrade and the started processes, and whether the lock was held at each."""
+    calls = []
+
+    def lock_is_free() -> bool:
+        lock = lock_instance()
+        if lock is not None:
+            lock.release()
+        return lock is not None
+
+    def upgrade(tool_name: str) -> None:
+        calls.append(("upgrade", tool_name, lock_is_free()))
+
+    def popen(command: list[str], **kwargs) -> None:
+        calls.append(("start", command, lock_is_free()))
+
+    monkeypatch.setattr("perutzms_launcher.operations.upgrade", upgrade)
+    monkeypatch.setattr("perutzms_launcher.self_update.subprocess.Popen", popen)
+    return calls
 
 
 class TestFindUpdate:
@@ -88,3 +121,76 @@ class TestFindUpdate:
         fake_outdated(launcher_tool(environment, requirement))
 
         assert find_update() is None
+
+
+class TestStartUpdate:
+    def test_starts_helper_with_launcher_executable_and_version(self, environment, calls) -> None:
+        tool = launcher_tool(environment)
+
+        start_update(tool)
+
+        assert calls == [
+            (
+                "start",
+                [
+                    sys.executable,
+                    "-m",
+                    "perutzms_launcher.self_update",
+                    str(tool.executables["perutzms-launcher"]),
+                    "0.2.0",
+                ],
+                True,
+            )
+        ]
+
+    def test_raises_launch_error_when_helper_cannot_start(self, environment, monkeypatch) -> None:
+        def popen(command: list[str], **kwargs) -> None:
+            raise OSError("cannot start")
+
+        monkeypatch.setattr("perutzms_launcher.self_update.subprocess.Popen", popen)
+
+        with pytest.raises(LaunchError):
+            start_update(launcher_tool(environment))
+
+
+class TestApplyUpdate:
+    def test_upgrades_while_holding_lock_then_starts_launcher(self, executable, calls) -> None:
+        apply_update(executable, "0.2.0")
+
+        assert calls == [
+            ("upgrade", "perutzms-launcher", False),
+            ("start", [str(executable), UPDATED_FROM_OPTION, "0.2.0"], True),
+        ]
+
+    @pytest.mark.parametrize(
+        "error",
+        [UvError("failed", command=["uv"], returncode=1, stdout="", stderr=""), RuntimeError("unexpected")],
+        ids=["uv-error", "unexpected-error"],
+    )
+    def test_starts_launcher_after_failed_upgrade(self, executable, calls, monkeypatch, error) -> None:
+        def upgrade(tool_name: str) -> None:
+            raise error
+
+        monkeypatch.setattr("perutzms_launcher.operations.upgrade", upgrade)
+
+        apply_update(executable, "0.2.0")
+
+        assert calls == [("start", [str(executable), UPDATED_FROM_OPTION, "0.2.0"], True)]
+
+    def test_does_nothing_while_another_launcher_holds_lock(self, executable, calls) -> None:
+        lock = lock_instance()
+        assert lock is not None
+
+        apply_update(executable, "0.2.0", timeout=0.5)
+
+        assert calls == []
+
+    @pytest.mark.skipif(sys.platform != "win32", reason="a running program's file is locked only on Windows")
+    def test_does_nothing_while_launcher_executable_runs(self, calls) -> None:
+        with Popen([sys.executable, "-c", "import time; time.sleep(30)"]) as process:
+            try:
+                apply_update(Path(sys.executable), "0.2.0", timeout=0.5)
+            finally:
+                process.kill()
+
+        assert calls == []
