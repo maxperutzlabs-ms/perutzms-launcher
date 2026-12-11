@@ -72,6 +72,22 @@ class TestReadInstalledTools:
             "0.0.0.2",
         )
 
+    @pytest.mark.parametrize(("outdated", "environment"), [(True, {"UV_HTTP_RETRIES": "0"}), (False, None)])
+    def test_disables_retries_only_for_outdated(
+        self, outdated: bool, environment: dict[str, str] | None, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        environments = []
+
+        def run_uv(arguments: Sequence[str], **options: object) -> subprocess.CompletedProcess[str]:
+            environments.append(options.get("environment"))
+            return subprocess.CompletedProcess(["uv", *arguments], 0, "", "")
+
+        monkeypatch.setattr("perutzms_launcher.uv.run_uv", run_uv)
+
+        read_installed_tools(outdated=outdated)
+
+        assert environments == [environment]
+
     def test_reads_git_install_with_extras(self, fake_uv) -> None:
         fake_uv(*recorded("git"))
 

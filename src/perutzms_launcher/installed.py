@@ -30,6 +30,7 @@ from perutzms_launcher import uv
 from perutzms_launcher.errors import UvError
 
 _ISSUES_URL = "https://github.com/maxperutzlabs-ms/perutzms-launcher/issues"
+_NO_RETRIES = {"UV_HTTP_RETRIES": "0"}
 
 _TOOL_LINE = re.compile(
     r"(?P<name>\S+) v(?P<version>\S+)(?P<annotations>(?: \[[^\]]*\])*) \((?P<path>.*)\)"
@@ -124,7 +125,8 @@ def read_installed_tools(*, outdated: bool = False) -> InstalledTools:
         outdated: If True, return only the tools for which the package index has
             a newer version, with that version in `latest`. This asks the package
             index, or `uv`'s cache of it. Without either, `uv` leaves the tools
-            out or fails.
+            out or fails. `uv` does not retry a failed request here, so that a
+            check without network fails within seconds.
 
     Returns:
         The installed tools and the names of broken ones.
@@ -137,6 +139,7 @@ def read_installed_tools(*, outdated: bool = False) -> InstalledTools:
         ["tool", "list", "--show-version-specifiers", "--show-extras", "--show-paths"]
         + (["--outdated"] if outdated else []),
         timeout=uv.QUERY_TIMEOUT,
+        environment=_NO_RETRIES if outdated else None,
     )
     broken = tuple(
         match["name"]

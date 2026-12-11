@@ -6,7 +6,7 @@ import logging
 import os
 import subprocess
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from perutzms_launcher import system
 from perutzms_launcher.errors import (
@@ -32,7 +32,10 @@ _logger = logging.getLogger(__name__)
 
 
 def run_uv(
-    arguments: Sequence[str], *, timeout: float
+    arguments: Sequence[str],
+    *,
+    timeout: float,
+    environment: Mapping[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run `uv` with the given arguments and return its decoded output.
 
@@ -49,6 +52,10 @@ def run_uv(
         timeout: Seconds after which `uv` is stopped, together with every
             process it started, such as git. Use `QUERY_TIMEOUT` or
             `INSTALL_TIMEOUT`.
+        environment: Environment variables to set for this call only, for
+            example `uv`'s settings. They replace variables of the same name
+            in the launcher's environment, but cannot turn the sign-in prompts
+            of git back on.
 
     Returns:
         The completed process, with the full argument list and the decoded
@@ -80,7 +87,7 @@ def run_uv(
             stderr=subprocess.PIPE,
             encoding="utf-8",
             errors="replace",
-            env={**os.environ, **_NO_GIT_PROMPTS},
+            env={**os.environ, **(environment or {}), **_NO_GIT_PROMPTS},
             creationflags=system.hidden_process_flags(),
             **system.process_tree_options(),
         )

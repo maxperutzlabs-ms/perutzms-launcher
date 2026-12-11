@@ -33,13 +33,17 @@ class TestRunUv:
         assert (result.stdout, result.stderr) == ("Grüße", "µs")
         assert result.args[-2:] == ["--color", "never"]
 
-    def test_disables_git_prompts(self) -> None:
+    def test_sets_the_given_environment_but_keeps_git_prompts_disabled(self) -> None:
         result = run_uv(
-            python_code("import os; print(os.environ['GIT_TERMINAL_PROMPT'], os.environ['GCM_INTERACTIVE'])"),
+            python_code(
+                "import os; print(os.environ['GIT_TERMINAL_PROMPT'], os.environ['GCM_INTERACTIVE'], "
+                "os.environ['UV_HTTP_RETRIES'])"
+            ),
             timeout=30,
+            environment={"UV_HTTP_RETRIES": "0", "GIT_TERMINAL_PROMPT": "1"},
         )
 
-        assert result.stdout.split() == ["0", "never"]
+        assert result.stdout.split() == ["0", "never", "0"]
 
     def test_raises_uv_error_with_output_on_failure(self) -> None:
         with pytest.raises(UvError) as error_info:
