@@ -9,6 +9,10 @@ followed by one line per executable:
 rawtrace-qc v0.3.0 [required: >=0.3, <0.4] [extras: gui] (C:\...\tools\rawtrace-qc)
 - rawtrace-qc-gui (C:\...\bin\rawtrace-qc-gui.exe)
 ```
+
+With `--outdated`, `uv` lists only the tools for which the package index has a
+newer version, and adds that version as `[latest: ...]` after the other
+annotations.
 """
 
 from __future__ import annotations
@@ -36,7 +40,7 @@ _BROKEN_TOOL_WARNINGS = (
     re.compile(r"warning: Ignoring malformed tool `(?P<name>[^`]+)`"),
     re.compile(r"warning: Tool `(?P<name>[^`]+)` environment not found"),
 )
-_KNOWN_ANNOTATIONS = {"required", "extras"}
+_KNOWN_ANNOTATIONS = {"required", "extras", "latest"}
 
 _logger = logging.getLogger(__name__)
 
@@ -83,6 +87,10 @@ class InstalledTool:
         extras: Extras that were installed, as `uv` reports them.
         directory: Folder of the tool's environment.
         executables: Paths of the tool's executables, keyed by entry point name.
+        latest: Newest version of the package on its package index, or None if
+            it was not asked for. Known only for tools read with `outdated`. It
+            ignores the tool's version constraint, so `uv tool upgrade` may not
+            install it.
     """
 
     name: str
@@ -91,6 +99,7 @@ class InstalledTool:
     extras: tuple[str, ...]
     directory: Path
     executables: Mapping[str, Path]
+    latest: str | None = None
 
 
 @dataclass(frozen=True)
@@ -108,8 +117,14 @@ class InstalledTools:
     broken: tuple[str, ...]
 
 
-def read_installed_tools() -> InstalledTools:
+def read_installed_tools(*, outdated: bool = False) -> InstalledTools:
     """Return the tools that `uv` has installed, read from `uv tool list`.
+
+    Args:
+        outdated: If True, return only the tools for which the package index has
+            a newer version, with that version in `latest`. This asks the package
+            index, or `uv`'s cache of it. Without either, `uv` leaves the tools
+            out or fails.
 
     Returns:
         The installed tools and the names of broken ones.
@@ -119,7 +134,8 @@ def read_installed_tools() -> InstalledTools:
         UvError: If `uv tool list` fails, or its output cannot be read.
     """
     result = uv.run_uv(
-        ["tool", "list", "--show-version-specifiers", "--show-extras", "--show-paths"],
+        ["tool", "list", "--show-version-specifiers", "--show-extras", "--show-paths"]
+        + (["--outdated"] if outdated else []),
         timeout=uv.QUERY_TIMEOUT,
     )
     broken = tuple(
@@ -178,6 +194,7 @@ def _parse_tool_list(output: str) -> dict[str, InstalledTool]:
                 extras=tuple(extras.split(", ")) if extras else (),
                 directory=Path(match["path"]),
                 executables=executables,
+                latest=annotations.get("latest"),
             )
         else:
             raise ValueError(f"unknown line: {line!r}")

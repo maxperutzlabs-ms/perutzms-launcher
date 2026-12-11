@@ -9,11 +9,10 @@ from urllib.parse import urlsplit, urlunsplit
 
 from packaging.utils import canonicalize_name
 
+from perutzms_launcher import DISTRIBUTION
 from perutzms_launcher.definitions import PackageDefinition, Source, canonical_extras
 from perutzms_launcher.installed import GitRequirement, InstalledTool, InstalledTools
 from perutzms_launcher.merge import Configuration
-
-_LAUNCHER_DISTRIBUTION = "perutzms-launcher"
 
 
 class PackageState(StrEnum):
@@ -97,8 +96,8 @@ def reconcile(
         statuses[package_id] = PackageStatus(
             package=package, state=state, installed=tool
         )
-    tools.pop(_LAUNCHER_DISTRIBUTION, None)
-    broken.pop(_LAUNCHER_DISTRIBUTION, None)
+    tools.pop(DISTRIBUTION, None)
+    broken.pop(DISTRIBUTION, None)
     return Reconciliation(
         packages=statuses,
         unreferenced=tuple(tools.values()),

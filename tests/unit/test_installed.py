@@ -24,13 +24,17 @@ def recorded(case: str) -> tuple[str, str]:
 
 @pytest.fixture
 def fake_uv(monkeypatch: pytest.MonkeyPatch):
-    def install(stdout: str, stderr: str = "", version: str = "uv 0.13.13 (f213d1e48 2026-12-04)\n") -> None:
+    def install(stdout: str, stderr: str = "", version: str = "uv 0.13.13 (f213d1e48 2026-12-04)\n") -> list[list[str]]:
+        calls: list[list[str]] = []
+
         def run_uv(arguments: Sequence[str], **_: object) -> subprocess.CompletedProcess[str]:
+            calls.append(list(arguments))
             if list(arguments) == ["--version"]:
                 return subprocess.CompletedProcess(["uv", *arguments], 0, version, "")
             return subprocess.CompletedProcess(["uv", *arguments], 0, stdout, stderr)
 
         monkeypatch.setattr("perutzms_launcher.uv.run_uv", run_uv)
+        return calls
 
     return install
 
@@ -54,6 +58,19 @@ class TestReadInstalledTools:
             "file:///C:/Users/user/AppData/Local/Temp/uv%20rec/local%20pkg"
         )
         assert installed.broken == ()
+
+    def test_reads_latest_version_of_outdated_tools(self, fake_uv) -> None:
+        calls = fake_uv(*recorded("outdated"))
+
+        tool = read_installed_tools(outdated=True).tools["pycowsay"]
+
+        assert "--outdated" in calls[0]
+        assert (tool.version, tool.requirement, tool.extras, tool.latest) == (
+            "0.0.0.1",
+            SpecifierSet("<0.0.0.2"),
+            ("gui",),
+            "0.0.0.2",
+        )
 
     def test_reads_git_install_with_extras(self, fake_uv) -> None:
         fake_uv(*recorded("git"))
