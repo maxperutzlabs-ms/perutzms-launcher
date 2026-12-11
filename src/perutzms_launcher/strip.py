@@ -6,8 +6,9 @@ them. The launcher does a refresh at start, on request and after every operation
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, replace
+from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 
@@ -32,9 +33,10 @@ from perutzms_launcher.operations import (
     update_to_newest_tag,
     upgrade,
 )
-from perutzms_launcher.reconcile import PackageState, reconcile
+from perutzms_launcher.reconcile import PackageState, PackageStatus, reconcile
 from perutzms_launcher.self_update import running_launcher
 from perutzms_launcher.system import autostart_available
+from perutzms_launcher.updates import PackageUpdate, UpdateCheck
 
 
 class Action(StrEnum):
@@ -74,6 +76,9 @@ class StripApplication:
             installed or its state is unknown.
         click: The action of a left-click.
         actions: The actions of the context menu, in the order they are shown.
+        update: The newer version or tag of the package that the last check
+            found, or None if none is known. Update may install a newer one.
+            Set by `with_updates()`.
     """
 
     application: ApplicationDefinition
@@ -82,6 +87,7 @@ class StripApplication:
     installed: InstalledTool | None
     click: Action
     actions: tuple[Action, ...]
+    update: PackageUpdate | None = None
 
 
 @dataclass(frozen=True)
@@ -90,6 +96,9 @@ class StripState:
 
     Attributes:
         applications: The visible applications, in the order of the configuration.
+        packages: The configured packages with a visible application, with
+            their state, for `updates.check_for_updates()`. Empty if the
+            installed tools are unknown.
         problems: Problems with the definition files.
         unreferenced: Installed tools that no configured package installs, except
             the launcher itself.
@@ -105,6 +114,7 @@ class StripState:
     """
 
     applications: tuple[StripApplication, ...]
+    packages: tuple[PackageStatus, ...]
     problems: tuple[DefinitionError, ...]
     unreferenced: tuple[InstalledTool, ...]
     broken: tuple[str, ...]
@@ -131,6 +141,7 @@ def refresh() -> StripState:
         ]
         return StripState(
             applications=_applications(statuses),
+            packages=(),
             problems=configuration.problems,
             unreferenced=(),
             broken=(),
@@ -143,12 +154,93 @@ def refresh() -> StripState:
             (status.package, status.state, status.installed)
             for status in reconciliation.packages.values()
         ),
+        packages=tuple(
+            status
+            for status in reconciliation.packages.values()
+            if any(app.visible for app in status.package.applications.values())
+        ),
         problems=configuration.problems,
         unreferenced=reconciliation.unreferenced,
         broken=reconciliation.broken,
         uv_problem=None,
         autostart_executable=_autostart_executable(installed),
     )
+
+
+def known_updates(previous: UpdateCheck | None, check: UpdateCheck) -> UpdateCheck:
+    """Combine the result of a check for updates with the updates known before.
+
+    A package whose check failed keeps the update known before, and so does the
+    launcher, so that a check without network does not remove the badges or the
+    launcher's update notice.
+
+    Args:
+        previous: The updates known before the check, or None before the first
+            check.
+        check: The result of the check.
+
+    Returns:
+        The check, with the updates now known. Its failures are those of `check`.
+    """
+    if previous is None:
+        return check
+    kept = {
+        package_id: previous.updates[package_id]
+        for package_id in check.failed
+        if package_id in previous.updates
+    }
+    return replace(
+        check,
+        updates={**kept, **check.updates},
+        launcher=previous.launcher if check.launcher_failed else check.launcher,
+    )
+
+
+def with_updates(state: StripState, updates: Mapping[str, PackageUpdate]) -> StripState:
+    """Mark the applications whose package has an update.
+
+    An update is shown only while it still applies: the package is installed as
+    configured, offers Update, and its installed version is older than the
+    update. So the known updates can be marked again after every refresh, and
+    an update done by hand or a changed definition removes them.
+
+    Args:
+        state: The strip after a refresh.
+        updates: The known updates, keyed by package ID.
+
+    Returns:
+        The strip with `StripApplication.update` set.
+    """
+    return replace(
+        state,
+        applications=tuple(
+            replace(
+                application,
+                update=_update(application, updates.get(application.package.id)),
+            )
+            for application in state.applications
+        ),
+    )
+
+
+def check_status(check: UpdateCheck, checked_at: datetime, now: datetime) -> str:
+    """Return the text that tells when updates were last checked.
+
+    Args:
+        check: The result of the last check.
+        checked_at: When the check ran.
+        now: The current time. The text names the date of a check that did not
+            run today.
+
+    Returns:
+        A sentence for the strip menu that says whether the check failed for
+        the launcher or for any package.
+    """
+    time_format = "%H:%M" if checked_at.date() == now.date() else "%Y-%m-%d %H:%M"
+    when = checked_at.strftime(time_format)
+    if check.failed or check.launcher_failed:
+        return f"Could not check for updates at {when}. The log has the details."
+    return f"Updates checked at {when}"
 
 
 def run_operation(application: StripApplication, action: Action) -> None:
@@ -179,6 +271,19 @@ def run_operation(application: StripApplication, action: Action) -> None:
             uninstall(_tool_name(application))
         case _:
             raise ValueError(f"{action} is not an operation.")
+
+
+def _update(
+    application: StripApplication, update: PackageUpdate | None
+) -> PackageUpdate | None:
+    if (
+        update is None
+        or application.state is not PackageState.INSTALLED
+        or Action.UPDATE not in application.actions
+        or not update.applies_to(application.installed)
+    ):
+        return None
+    return update
 
 
 def _tool_name(application: StripApplication) -> str:

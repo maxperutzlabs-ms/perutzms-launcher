@@ -2,13 +2,24 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from perutzms_launcher.definitions import Source
 from perutzms_launcher.errors import UvError, UvNotFoundError
 from perutzms_launcher.installed import GitRequirement, InstalledTool, InstalledTools, Requirement
 from perutzms_launcher.reconcile import PackageState
-from perutzms_launcher.strip import Action, StripState, refresh, run_operation
+from perutzms_launcher.strip import (
+    Action,
+    StripState,
+    check_status,
+    known_updates,
+    refresh,
+    run_operation,
+    with_updates,
+)
+from perutzms_launcher.updates import PackageUpdate, UpdateCheck
 
 DEMO_DEFINITION = """
 [packages.demo]
@@ -147,6 +158,7 @@ class TestRefresh:
         state = refresh()
 
         assert [app.application.name for app in state.applications] == ["XlsxPress", "Demo", "Demo CLI"]
+        assert [status.package.id for status in state.packages] == ["xlsxpress", "demo"]
         assert len(state.problems) == 1
         assert [t.name for t in state.unreferenced] == ["pycowsay"]
         assert state.broken == ("cowsay",)
@@ -175,6 +187,7 @@ class TestRefresh:
             "cli": (None, Action.INFORMATION, (Action.INFORMATION,)),
         }
         assert all(app.installed is None for app in state.applications)
+        assert state.packages == ()
         assert state.autostart_executable is None
 
     @pytest.mark.parametrize(("available", "running"), [(True, True), (True, False), (False, True)])
@@ -193,6 +206,91 @@ class TestRefresh:
 
         expected = launcher.executables["perutzms-launcher"] if available and running else None
         assert state.autostart_executable == expected
+
+
+class TestUpdates:
+    @pytest.mark.parametrize(
+        ("definition", "installed", "update", "shown"),
+        [
+            ("pypi", tool("demo-tool"), PackageUpdate(Source.PYPI, "1.1"), True),
+            ("pypi", tool("demo-tool", extras=()), PackageUpdate(Source.PYPI, "1.1"), False),
+            (
+                "git following tags",
+                tool("demo-tool", requirement=GitRequirement(GIT_URL, "v1.0")),
+                PackageUpdate(Source.GIT, "v1.1"),
+                True,
+            ),
+            (
+                "git at v1.0",
+                tool("demo-tool", requirement=GitRequirement(GIT_URL, "v1.0")),
+                PackageUpdate(Source.GIT, "v1.1"),
+                False,
+            ),
+        ],
+        ids=[
+            "pypi",
+            "pypi-installation-change",
+            "git-following-tags",
+            "git-fixed-tag",
+        ],
+    )
+    def test_shows_an_update_only_while_it_applies(
+        self, fake_installed, git_definition, definition, installed, update, shown
+    ) -> None:
+        if definition != "pypi":
+            git_definition("v1.0" if definition == "git at v1.0" else None)
+        fake_installed(installed)
+        state = refresh()
+
+        result = with_updates(state, {"demo": update})
+
+        assert {app.update for app in result.applications if app.package.id == "demo"} == {update if shown else None}
+
+    @pytest.mark.parametrize("launcher_failed", [False, True])
+    def test_failed_packages_and_launcher_keep_their_previous_update(self, launcher_failed) -> None:
+        launcher = tool("perutzms-launcher", extras=())
+        previous = UpdateCheck(
+            updates={
+                "failed": PackageUpdate(Source.PYPI, "1.1"),
+                "checked": PackageUpdate(Source.PYPI, "1.1"),
+                "found": PackageUpdate(Source.PYPI, "1.1"),
+            },
+            failed=(),
+            launcher=launcher,
+            launcher_failed=False,
+        )
+        check = UpdateCheck(
+            updates={"found": PackageUpdate(Source.PYPI, "1.2")},
+            failed=("failed", "new"),
+            launcher=None,
+            launcher_failed=launcher_failed,
+        )
+
+        result = known_updates(previous, check)
+
+        assert result.updates == {"failed": previous.updates["failed"], "found": PackageUpdate(Source.PYPI, "1.2")}
+        assert result.launcher is (launcher if launcher_failed else None)
+        assert (result.failed, result.launcher_failed) == (check.failed, launcher_failed)
+        assert known_updates(None, check) is check
+
+    @pytest.mark.parametrize(
+        ("failed", "launcher_failed", "day", "failure", "when"),
+        [
+            ((), False, 11, False, "at 14:05"),
+            (("demo",), False, 11, True, "at 14:05"),
+            ((), True, 11, True, "at 14:05"),
+            ((), False, 10, False, "at 2026-12-10 14:05"),
+        ],
+    )
+    def test_status_tells_when_and_whether_the_check_failed(self, failed, launcher_failed, day, failure, when) -> None:
+        check = UpdateCheck(updates={}, failed=failed, launcher=None, launcher_failed=launcher_failed)
+
+        status = check_status(
+            check, datetime(2026, 12, day, 14, 5, tzinfo=UTC), now=datetime(2026, 12, 11, 18, 0, tzinfo=UTC)
+        )
+
+        assert when in status
+        assert status.startswith("Could not") == failure
 
 
 class TestRunOperation:
