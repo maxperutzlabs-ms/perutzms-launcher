@@ -9,9 +9,10 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 
 from perutzms_launcher import __version__
 from perutzms_launcher.logs import configure_logging
+from perutzms_launcher.self_update import restart_message
 from perutzms_launcher.settings import load_settings
 from perutzms_launcher.system import lock_instance
-from perutzms_launcher.ui.messages import install_excepthook
+from perutzms_launcher.ui.messages import install_excepthook, show_message
 from perutzms_launcher.ui.window import TITLE, StripWindow
 
 _ALREADY_RUNNING = (
@@ -28,7 +29,8 @@ def main() -> int:
 
     Only one launcher runs at a time: if another one, or the self-update, holds
     the per-user lock, the launcher says so and exits. The lock is held until
-    the process exits, also while an operation finishes after Quit.
+    the process exits, also while an operation finishes after Quit. After a
+    restart by the update helper, the launcher says whether it was updated.
 
     Unexpected errors are logged and shown, and the launcher keeps running.
 
@@ -48,4 +50,7 @@ def main() -> int:
     install_excepthook(window)
     window.show()
     window.refresh()
+    if (message := restart_message(application.arguments())) is not None:
+        _logger.info(message)
+        show_message(window, TITLE, message, QMessageBox.Icon.Information)
     return application.exec()

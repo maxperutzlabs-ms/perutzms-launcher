@@ -18,11 +18,12 @@ import os
 import subprocess
 import sys
 import time
+from collections.abc import Sequence
 from pathlib import Path
 
 from packaging.utils import canonicalize_name
 
-from perutzms_launcher import DISTRIBUTION, operations, system
+from perutzms_launcher import DISTRIBUTION, __version__, operations, system
 from perutzms_launcher.errors import TRY_AGAIN, LauncherError, LaunchError
 from perutzms_launcher.installed import (
     InstalledTool,
@@ -30,6 +31,9 @@ from perutzms_launcher.installed import (
     read_installed_tools,
 )
 from perutzms_launcher.logs import configure_logging
+
+CHECK_INTERVAL = 24 * 60 * 60
+"""Seconds between two checks for a newer version while the launcher runs."""
 
 WAIT_TIMEOUT = 60.0
 """Seconds the helper waits for the launcher to exit before it gives up."""
@@ -68,6 +72,29 @@ def find_update() -> InstalledTool | None:
     if tool is None or tool.requirement is not None or tool.latest is None:
         return None
     return tool
+
+
+def restart_message(arguments: Sequence[str]) -> str | None:
+    """Return the message that says whether the update helper updated the launcher.
+
+    Args:
+        arguments: The launcher's command line arguments. After an update, the
+            helper passes `UPDATED_FROM_OPTION` and the version before it.
+
+    Returns:
+        The message, or None if the launcher was not started by the helper.
+    """
+    try:
+        previous = arguments[arguments.index(UPDATED_FROM_OPTION) + 1]
+    except ValueError, IndexError:
+        return None
+    if previous != __version__:
+        return f"The launcher was updated to version {__version__}."
+    return (
+        f"The launcher could not be updated and is still at version {__version__}. "
+        "Try again later. If it fails again, the log has the details: choose "
+        '"Show log" in the strip\'s menu.'
+    )
 
 
 def running_launcher(installed: InstalledTools) -> InstalledTool | None:

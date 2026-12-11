@@ -8,6 +8,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from itertools import combinations
 from pathlib import Path
 
@@ -70,6 +71,22 @@ def fake_installed(monkeypatch: pytest.MonkeyPatch):
         monkeypatch.setattr("perutzms_launcher.strip.read_installed_tools", read_installed_tools)
 
     return install
+
+
+@pytest.fixture(autouse=True)
+def fake_update(monkeypatch: pytest.MonkeyPatch):
+    """Replace the check for a newer launcher; by default it finds none."""
+    calls: list[bool] = []
+    outcome: dict[str, object] = {}
+
+    def find_update() -> InstalledTool | None:
+        calls.append(True)
+        if "error" in outcome:
+            raise outcome["error"]
+        return outcome.get("update")
+
+    monkeypatch.setattr("perutzms_launcher.ui.window.find_update", find_update)
+    return calls, outcome
 
 
 @pytest.fixture
@@ -621,6 +638,92 @@ class TestOtherTools:
         wait_until(qt_application, window.refresh_action.isEnabled)
         assert calls == ([(name, Action.UNINSTALL)] if accept else [])
         assert window.done_notice.isVisible() is accept
+
+
+def launcher_update() -> InstalledTool:
+    return replace(tool("perutzms-launcher"), latest="2.0")
+
+
+class TestSelfUpdate:
+    def test_notice_appears_and_disappears_with_the_result_of_the_check(
+        self, qt_application, fake_installed, fake_update, refreshed
+    ) -> None:
+        fake_installed()
+        calls, outcome = fake_update
+        outcome["update"] = launcher_update()
+        window = refreshed()
+
+        assert calls == [True]
+        assert window.update_notice.isVisibleTo(window)
+        assert "2.0" in window.update_notice.toolTip()
+
+        outcome["error"] = UvError("no network", command=["uv"], returncode=2, stdout="", stderr="")
+        window.refresh_action.trigger()
+        wait_until(qt_application, lambda: len(calls) == 2 and window.refresh_action.isEnabled())
+
+        assert window.update_notice.isVisibleTo(window)
+        assert message_texts(window) == []
+
+        del outcome["error"]
+        outcome["update"] = None
+        window.refresh_action.trigger()
+        wait_until(qt_application, lambda: len(calls) == 3 and window.refresh_action.isEnabled())
+
+        assert not window.update_notice.isVisibleTo(window)
+
+    @pytest.mark.parametrize("error", [None, LaunchError("could not start", output_path=None)])
+    def test_click_asks_then_starts_the_helper_and_quits(
+        self, fake_installed, fake_update, refreshed, monkeypatch, error
+    ) -> None:
+        fake_installed()
+        _, outcome = fake_update
+        outcome["update"] = launcher_update()
+        started: list[InstalledTool] = []
+        quits: list[bool] = []
+
+        def start_update(update: InstalledTool) -> None:
+            started.append(update)
+            if error is not None:
+                raise error
+
+        monkeypatch.setattr("perutzms_launcher.ui.window.start_update", start_update)
+        monkeypatch.setattr(QtWidgets.QApplication, "quit", lambda: quits.append(True))
+        window = refreshed()
+
+        window.update_notice.click()
+        box = question(window)
+        assert "2.0" in box.text()
+        answer(box, "Update")
+
+        assert started == [outcome["update"]]
+        assert quits == ([True] if error is None else [])
+        assert ("could not start" in message_texts(window)) is (error is not None)
+
+    def test_no_check_or_update_while_an_operation_runs(
+        self, qt_application, fake_installed, fake_operation, refreshed, monkeypatch
+    ) -> None:
+        fake_installed()
+        release = threading.Event()
+        fake_operation[1]["wait"] = release
+        finished_at_check: list[bool] = []
+
+        def find_update() -> InstalledTool:
+            finished_at_check.append(release.is_set())
+            return launcher_update()
+
+        monkeypatch.setattr("perutzms_launcher.ui.window.find_update", find_update)
+        window = refreshed()
+        window.application_buttons[1].click()
+        answer(question(window), "Install")
+
+        window._check_timer.timeout.emit()
+        time.sleep(0.2)
+        assert not window.update_notice.isEnabled()
+        release.set()
+        wait_until(qt_application, lambda: len(finished_at_check) == 2 and window.refresh_action.isEnabled())
+
+        assert finished_at_check == [False, True]
+        assert window.update_notice.isEnabled()
 
 
 class TestRunInBackground:

@@ -16,7 +16,13 @@ from perutzms_launcher.installed import (
     Requirement,
     UrlRequirement,
 )
-from perutzms_launcher.self_update import UPDATED_FROM_OPTION, apply_update, find_update, start_update
+from perutzms_launcher.self_update import (
+    UPDATED_FROM_OPTION,
+    apply_update,
+    find_update,
+    restart_message,
+    start_update,
+)
 from perutzms_launcher.system import lock_instance
 
 
@@ -194,3 +200,20 @@ class TestApplyUpdate:
                 process.kill()
 
         assert calls == []
+
+
+class TestRestartMessage:
+    @pytest.mark.parametrize(
+        ("arguments", "expected"),
+        [
+            (["perutzms-launcher", UPDATED_FROM_OPTION, "0.2.0"], "updated to version 0.3.0"),
+            (["perutzms-launcher", UPDATED_FROM_OPTION, "0.3.0"], "still at version 0.3.0"),
+            (["perutzms-launcher"], None),
+        ],
+    )
+    def test_says_whether_the_launcher_was_updated(self, monkeypatch, arguments, expected) -> None:
+        monkeypatch.setattr("perutzms_launcher.self_update.__version__", "0.3.0")
+
+        message = restart_message(arguments)
+
+        assert message is None if expected is None else expected in message

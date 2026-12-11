@@ -4,6 +4,7 @@
 
 ### Added
 
+- The launcher updates itself. When a newer version is available, an arrow at the end of the strip offers to install it; the launcher then closes, updates and starts again. It looks for a newer version when it starts, once a day while it runs, and on "Refresh".
 - Only one launcher runs at a time. Starting it again while it runs, or while it finishes an install or update after you quit it, shows a message instead of a second strip.
 
 ## [0.1.0] - 2026-12-10

@@ -44,7 +44,9 @@ Only one launcher runs at a time. If you start it again while it runs, it says s
 
 ## Update
 
-The launcher does not update itself yet. To update it, quit it (strip menu, "Quit"), then run in PowerShell:
+When a newer version of the launcher is available, an arrow appears at the end of the strip. Click it and confirm: the launcher closes, updates itself and starts again, and then says whether the update worked. This can take a few minutes, during which you see nothing of the launcher; don't start it yourself in that time. The launcher looks for a newer version when it starts, once a day while it runs, and when you choose "Refresh" in the strip's menu.
+
+To update the launcher by hand instead, quit it (strip menu, "Quit"), then run in PowerShell:
 
 ```powershell
 uv tool upgrade perutzms-launcher

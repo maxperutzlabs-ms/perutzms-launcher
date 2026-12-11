@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import logging
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -38,10 +39,12 @@ from PySide6.QtWidgets import (
 from perutzms_launcher import strip
 from perutzms_launcher.definitions import Source
 from perutzms_launcher.errors import LauncherError, LaunchError
+from perutzms_launcher.installed import InstalledTool
 from perutzms_launcher.launch import launch
 from perutzms_launcher.logs import log_file
 from perutzms_launcher.operations import uninstall
 from perutzms_launcher.reconcile import PackageState
+from perutzms_launcher.self_update import CHECK_INTERVAL, find_update, start_update
 from perutzms_launcher.settings import Placement, Settings, save_settings
 from perutzms_launcher.strip import (
     OPERATIONS,
@@ -55,6 +58,8 @@ from perutzms_launcher.ui.messages import ask, report_unexpected_error, show_mes
 from perutzms_launcher.ui.worker import run_in_background
 
 TITLE = "PerutzMS Launcher"
+
+_logger = logging.getLogger(__name__)
 
 _STATE_TEXT = {
     PackageState.INSTALLED: "Installed",
@@ -112,15 +117,22 @@ class StripWindow(QWidget):
     bottom edge horizontal and centred horizontally, both on the primary screen
     and without a title bar. It moves back into place when the screen changes. As
     a normal window it is horizontal and has a title bar. The strip is as long as
-    its icons need. After the icons are notices for a `uv` problem and for
-    problems with the definition files, and a menu button. Right-clicking the
-    strip opens the same menu; right-clicking an icon opens the actions of its
-    application. The menu also lists the installed tools that no definition
-    uses, and the broken ones, to uninstall them.
+    its icons need. After the icons are notices for a `uv` problem, for
+    problems with the definition files and for a newer version of the launcher,
+    and a menu button. Right-clicking the strip opens the same menu;
+    right-clicking an icon opens the actions of its application. The menu also
+    lists the installed tools that no definition uses, and the broken ones, to
+    uninstall them.
 
     One install, update, reinstall or uninstall runs at a time, and not while a
     refresh runs. Meanwhile the icons of its package are greyed out, and the
     other operations and refresh are unavailable; launching stays available.
+
+    The launcher checks for a newer version of itself after the first refresh,
+    after each refresh from the menu and every `CHECK_INTERVAL` seconds. A check
+    keeps the strip busy like a refresh, since `uv` locks its tool folder
+    meanwhile, and waits while the strip is busy. A failed check keeps the
+    result of the previous one.
 
     Args:
         settings: The launcher's settings; the placement is taken from them.
@@ -141,6 +153,9 @@ class StripWindow(QWidget):
         self._starting: set[tuple[str, str]] = set()
         self._operation: _Operation | None = None
         self._quit_confirmed = False
+        self._checking = False
+        self._check_due = True
+        self._update: InstalledTool | None = None
         self._handlers: dict[Action, Callable[[StripApplication], None]] = {
             Action.LAUNCH: self._launch,
             Action.INFORMATION: self._show_information,
@@ -173,10 +188,15 @@ class StripWindow(QWidget):
         self._layout.addWidget(
             self.problems_notice, alignment=Qt.AlignmentFlag.AlignCenter
         )
+        self.update_notice = self._notice_button(QStyle.StandardPixmap.SP_ArrowUp, "")
+        self.update_notice.clicked.connect(self._confirm_self_update)
+        self._layout.addWidget(
+            self.update_notice, alignment=Qt.AlignmentFlag.AlignCenter
+        )
 
         self.menu = QMenu(self)
         self.refresh_action = self.menu.addAction("Refresh")
-        self.refresh_action.triggered.connect(self.refresh)
+        self.refresh_action.triggered.connect(self._refresh_and_check)
         self.other_tools_menu = self.menu.addMenu("Other installed tools")
         self.other_tools_menu.setToolTipsVisible(True)
         placement_menu = self.menu.addMenu("Show at")
@@ -222,6 +242,10 @@ class StripWindow(QWidget):
         self._done_timer.setSingleShot(True)
         self._done_timer.setInterval(_DONE_DISPLAY_TIME)
         self._done_timer.timeout.connect(self.done_notice.hide)
+        self._check_timer = QTimer(self)
+        self._check_timer.setInterval(CHECK_INTERVAL * 1000)
+        self._check_timer.timeout.connect(self._check_for_update)
+        self._check_timer.start()
 
         self._apply_placement()
         application = cast(QGuiApplication, QGuiApplication.instance())
@@ -334,7 +358,69 @@ class StripWindow(QWidget):
         QApplication.quit()
 
     def _busy(self) -> bool:
-        return self._refreshing or self._operation is not None
+        return self._refreshing or self._checking or self._operation is not None
+
+    def _refresh_and_check(self) -> None:
+        self._check_due = True
+        self.refresh()
+
+    def _check_for_update(self) -> None:
+        self._check_due = True
+        self._start_due_check()
+
+    def _start_due_check(self) -> None:
+        if not self._check_due or self._busy():
+            return
+        self._check_due = False
+        self._checking = True
+        self._update_availability()
+        run_in_background(
+            self, find_update, self._show_update, self._update_check_failed
+        )
+
+    def _show_update(self, update: InstalledTool | None) -> None:
+        self._update = update
+        if update is not None:
+            self.update_notice.setToolTip(
+                f"Version {update.latest} of the launcher is available. "
+                "Click to update."
+            )
+        self.update_notice.setVisible(update is not None)
+        self._checking = False
+        self._update_availability()
+
+    def _update_check_failed(self, error: Exception) -> None:
+        self._checking = False
+        self._update_availability()
+        if isinstance(error, LauncherError):
+            _logger.warning("The check for a newer launcher failed: %s", error)
+        else:
+            report_unexpected_error(self, error)
+
+    def _confirm_self_update(self) -> None:
+        if self._update is None or self._busy():
+            return
+        ask(
+            self,
+            TITLE,
+            f"Update the launcher to version {self._update.latest}?",
+            "The launcher closes, updates itself and starts again. This may take a "
+            "few minutes, and you see nothing of it meanwhile. Do not start the "
+            "launcher yourself in that time. Applications that you started from "
+            "the launcher keep running.",
+            "Update",
+            self._start_self_update,
+        )
+
+    def _start_self_update(self) -> None:
+        if self._update is None or self._busy():
+            return
+        try:
+            start_update(self._update)
+        except LaunchError as error:
+            show_message(self, TITLE, str(error))
+            return
+        QApplication.quit()
 
     def _show_state(self, state: StripState) -> None:
         self._state = state
@@ -381,6 +467,7 @@ class StripWindow(QWidget):
     def _refresh_finished(self) -> None:
         self._refreshing = False
         self._update_availability()
+        self._start_due_check()
 
     def _update_availability(self) -> None:
         busy = self._busy()
@@ -388,6 +475,7 @@ class StripWindow(QWidget):
         self.other_tools_menu.menuAction().setEnabled(
             not busy and not self.other_tools_menu.isEmpty()
         )
+        self.update_notice.setEnabled(not busy)
         if self._state is None:
             return
         package, running = (
