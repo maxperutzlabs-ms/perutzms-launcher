@@ -2,7 +2,7 @@
 
 A small desktop launcher for the Python tools of the [mass spectrometry facility of the Max Perutz Labs](https://github.com/maxperutzlabs-ms). You use it to find, install, launch and update the facility's applications from one place.
 
-The launcher shows a strip of application icons at the edge of the screen. Click an icon to start its application, or to install it if it is not installed yet. For a tool without a window of its own, such as XlsxPress, a click shows its information instead. Right-click an icon to update, reinstall or uninstall it, or to see its information and documentation. The strip's menu (the ☰ button, or a right-click on the strip) lets you refresh the strip, choose where the launcher is shown, start it when you sign in, open its log file, uninstall other tools that uv has installed, and quit.
+The launcher shows a strip of application icons at the edge of the screen. Click an icon to start its application, or to install it if it is not installed yet. For a tool without a window of its own, such as XlsxPress, a click shows its information instead. Right-click an icon to update, reinstall or uninstall it, or to see its information and documentation. The strip's menu (the ☰ button, or a right-click on the strip) lets you refresh the strip, update every tool with a newer version in one go, choose where the launcher is shown, start it when you sign in, open its log file, uninstall other tools that uv has installed, and quit.
 
 The launcher uses [uv](https://docs.astral.sh/uv/) to install the applications. Each application gets its own Python environment, so the applications do not interfere with each other or with other Python installations on your computer.
 
@@ -62,7 +62,13 @@ If the launcher does not start any more after an update, wait a few minutes firs
 uv tool install --managed-python --reinstall perutzms-launcher
 ```
 
-The applications are updated from the launcher: right-click an icon and choose "Update". A tool from a git repository with a fixed `tag` in its definition has no "Update"; change its `tag` instead (see [Configuration](https://github.com/maxperutzlabs-ms/perutzms-launcher/blob/main/docs/configuration.md)).
+## Update the tools
+
+The launcher looks for newer versions of the tools together with its own (see "Update"). When a newer version of a tool is available, its icon gets a small arrow in the upper left corner, and its tooltip and information name the new version. To install it, right-click the icon and choose "Update to" that version. "Update" is also offered when no newer version is known; it then installs one if there is one. "Update all" in the strip's menu updates every tool with a newer version, one after another, after one confirmation. If one of them cannot be updated, the others are still updated, and one message at the end names the ones that failed.
+
+The top of the strip's menu says when the launcher last looked for updates, or that it could not, for example without network. The arrows it found before stay while it runs, and it looks again the next day, or when you choose "Refresh". If it says every time that it could not look, the log names the tool and the reason, for example a private repository without a sign-in.
+
+A tool from a git repository follows the newest release tag of the repository that its definition allows, if its definition has no `tag`. A tool with a fixed `tag` in its definition has no "Update"; change its `tag` instead (see [Configuration](https://github.com/maxperutzlabs-ms/perutzms-launcher/blob/main/docs/configuration.md)).
 
 ## Add your own tools
 
