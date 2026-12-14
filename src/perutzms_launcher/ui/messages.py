@@ -1,4 +1,8 @@
-"""Messages to the user, and the handling of unexpected errors."""
+"""Messages to the user, and the handling of unexpected errors.
+
+Every dialog opened by this module is centred on the available area of its
+parent widget's screen.
+"""
 
 from __future__ import annotations
 
@@ -9,6 +13,7 @@ from types import TracebackType
 
 import shiboken6
 from PySide6.QtCore import QSize, Qt, QThread
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -34,15 +39,46 @@ def show_message(
     title: str,
     text: str,
     icon: QMessageBox.Icon = QMessageBox.Icon.Warning,
+    *,
+    details: str = "",
+    rich_text: bool = False,
+    action: tuple[str, Callable[[], None]] | None = None,
 ) -> QMessageBox:
     """Show a message in a dialog without waiting for the user to close it.
+
+    The dialog opens centred on the available area of `parent`'s screen.
+
+    Args:
+        parent: The widget that the dialog belongs to.
+        title: Title of the dialog.
+        text: Main text of the message.
+        icon: Icon shown next to the text. Defaults to
+            `QMessageBox.Icon.Warning`.
+        details: Secondary text shown below `text`. Defaults to `''`.
+        rich_text: If True, renders `text` as rich text with clickable links.
+            Otherwise, renders it as plain text. Defaults to False.
+        action: Optional `(label, callback)` pair for an extra action button.
+            Defaults to None.
 
     Returns:
         The dialog, which is deleted when the user closes it.
     """
     box = QMessageBox(icon, title, text, QMessageBox.StandardButton.Ok, parent)
+    if rich_text:
+        box.setTextFormat(Qt.TextFormat.RichText)
+        box.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+    else:
+        box.setTextFormat(Qt.TextFormat.PlainText)
+    if details:
+        box.setInformativeText(details)
+    if action is not None:
+        label, callback = action
+        box.addButton(label, QMessageBox.ButtonRole.ActionRole).clicked.connect(
+            callback
+        )
     box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-    box.open()
+    box.adjustSize()
+    _open_centred(box, parent)
     return box
 
 
@@ -84,7 +120,8 @@ def ask(
     if on_cancel is not None:
         box.rejected.connect(on_cancel)
     box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-    box.open()
+    box.adjustSize()
+    _open_centred(box, parent)
 
 
 def ask_about_list(
@@ -117,7 +154,7 @@ def ask_about_list(
     )
     dialog.accepted.connect(on_accept)
     dialog.resize(_DIALOG_SIZE)
-    dialog.open()
+    _open_centred(dialog, parent)
 
 
 def ask_for_text(
@@ -157,6 +194,16 @@ def ask_for_text(
     ).clicked.connect(lambda: field.setText(default))
     dialog.accepted.connect(lambda: on_accept(field.text().strip()))
     dialog.resize(_DIALOG_SIZE.width(), dialog.sizeHint().height())
+    _open_centred(dialog, parent)
+
+
+def _open_centred(dialog: QDialog, parent: QWidget) -> None:
+    screen = parent.screen() or QGuiApplication.primaryScreen()
+    if screen is not None:
+        area = screen.availableGeometry()
+        left = max(area.left(), area.left() + (area.width() - dialog.width()) // 2)
+        top = max(area.top(), area.top() + (area.height() - dialog.height()) // 2)
+        dialog.move(left, top)
     dialog.open()
 
 

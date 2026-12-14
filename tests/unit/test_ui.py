@@ -43,7 +43,13 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import shiboken6
 from perutzms_launcher.ui import window as window_module
 from perutzms_launcher.ui.icons import ICON_SIZE, application_icon
-from perutzms_launcher.ui.messages import install_excepthook
+from perutzms_launcher.ui.messages import (
+    ask,
+    ask_about_list,
+    ask_for_text,
+    install_excepthook,
+    show_message,
+)
 from perutzms_launcher.ui.window import StripWindow
 from perutzms_launcher.ui.worker import run_in_background
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -1476,3 +1482,48 @@ class TestShippedAddress:
         assert outcome["address"] == expected
         assert load_settings() == Settings(Placement.LEFT, expected, DEFAULT_CONFIGURATION_ADDRESS)
         shiboken6.delete(window)
+
+
+class TestMessages:
+    @pytest.mark.parametrize("kind", ["message", "ask", "list", "text"])
+    def test_dialogs_open_centred_on_the_strips_screen(
+        self, qt_application, monkeypatch: pytest.MonkeyPatch, kind: str
+    ) -> None:
+        second = FakeScreen(QtCore.QRect(1920, 100, 1280, 720), name="Second")
+        window = StripWindow(Settings(placement=Placement.BOTTOM))
+        monkeypatch.setattr(window, "screen", lambda: second)
+        window._place_on(second, force=True)
+
+        if kind == "message":
+            dialog: QtWidgets.QDialog = show_message(window, "Title", "Short", details="A long informative text. " * 20)
+        elif kind == "ask":
+            ask(window, "Title", "Question?", "Long details. " * 20, "Accept", lambda: None)
+            dialog = question(window)
+        elif kind == "list":
+            ask_about_list(window, "Title", "Question?", "Details", ("Item 1", "Item 2"), "Accept", lambda: None)
+            dialog = changes_dialog(window)
+        else:
+            ask_for_text(window, "Title", "Question?", "Details", "value", "default", "Accept", lambda _text: None)
+            dialog = address_dialog(window)
+        qt_application.processEvents()
+
+        area = second.availableGeometry()
+        assert abs(dialog.geometry().center().x() - area.center().x()) <= 30
+        assert abs(dialog.geometry().center().y() - area.center().y()) <= 30
+        dialog.close()
+        shiboken6.delete(window)
+
+    def test_show_message_uses_plain_text_by_default_and_information_stays_rich_text(
+        self, fake_installed, refreshed
+    ) -> None:
+        fake_installed(tool("xlsxpress"))
+        window = refreshed()
+
+        plain = show_message(window, "Title", "<b>Markup</b>")
+        assert plain.textFormat() == QtCore.Qt.TextFormat.PlainText
+        plain.close()
+
+        window.application_buttons[1].click()
+        info = next(box for box in window.findChildren(QtWidgets.QMessageBox) if box is not plain and box.isVisible())
+        assert info.textFormat() == QtCore.Qt.TextFormat.RichText
+        assert bool(info.textInteractionFlags() & QtCore.Qt.TextInteractionFlag.TextBrowserInteraction)

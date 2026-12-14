@@ -1015,11 +1015,12 @@ class StripWindow(QWidget):
         if not isinstance(error, LaunchError):
             report_unexpected_error(self, error)
             return
-        box = show_message(self, application.application.name, str(error))
-        if (output_path := error.output_path) is not None:
-            box.addButton(
-                "Show output", QMessageBox.ButtonRole.ActionRole
-            ).clicked.connect(lambda: self._open_file(output_path))
+        action = (
+            ("Show output", lambda: self._open_file(output_path))
+            if (output_path := error.output_path) is not None
+            else None
+        )
+        show_message(self, application.application.name, str(error), action=action)
 
     def _launch_finished(self, key: tuple[str, str]) -> None:
         self._starting.discard(key)
@@ -1157,8 +1158,11 @@ class StripWindow(QWidget):
         text = f"{names} could not be updated."
         if len(failures) < len(operation.names):
             text += " The other tools were updated."
-        show_message(self, TITLE, text).setInformativeText(
-            "\n\n".join(str(error) for _, error in failures)
+        show_message(
+            self,
+            TITLE,
+            text,
+            details="\n\n".join(str(error) for _, error in failures),
         )
         self.refresh()
 
@@ -1181,22 +1185,19 @@ class StripWindow(QWidget):
     def _operation_failed(self, operation: _Operation, error: Exception) -> None:
         self._operation = None
         if isinstance(error, LauncherError):
-            show_message(self, operation.name, operation.name).setInformativeText(
-                str(error)
-            )
+            show_message(self, operation.name, operation.name, details=str(error))
         else:
             report_unexpected_error(self, error)
         self.refresh()
 
     def _show_information(self, application: StripApplication) -> None:
-        box = show_message(
+        show_message(
             self,
             application.application.name,
             _information_text(application),
             QMessageBox.Icon.Information,
+            rich_text=True,
         )
-        box.setTextFormat(Qt.TextFormat.RichText)
-        box.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
 
     def _open_documentation(self, application: StripApplication) -> None:
         if application.application.documentation is not None:

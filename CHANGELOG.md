@@ -17,6 +17,7 @@
 
 - Moving the strip to another screen now keeps it on that screen and fits it to that screen's size and scaling, instead of snapping back to the primary screen. Moving the normal window to a screen with different scaling now adjusts its height.
 - Application icons no longer show a small menu arrow in the lower right corner.
+- Messages and confirmation dialogs now open centred on the screen the strip is on.
 
 ## [0.2.0] - 2026-12-14
 
