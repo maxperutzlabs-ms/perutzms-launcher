@@ -123,6 +123,8 @@ _PLACEMENT_TEXT = {
     Placement.WINDOW: "Window",
 }
 
+_NO_MENU_INDICATOR = "QToolButton::menu-indicator { image: none; }"
+
 
 @dataclass(frozen=True)
 class _Operation:
@@ -313,7 +315,7 @@ class StripWindow(QWidget):
         self._menu_button.setFixedSize(ICON_SIZE, ICON_SIZE)
         self._menu_button.setMenu(self.menu)
         self._menu_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        self._menu_button.setStyleSheet("QToolButton::menu-indicator { image: none; }")
+        self._menu_button.setStyleSheet(_NO_MENU_INDICATOR)
         self._layout.addWidget(
             self._menu_button, alignment=Qt.AlignmentFlag.AlignCenter
         )
@@ -896,6 +898,7 @@ class StripWindow(QWidget):
         )
         button.setIconSize(QSize(ICON_SIZE, ICON_SIZE))
         button.setAutoRaise(True)
+        button.setStyleSheet(_NO_MENU_INDICATOR)
         if handler := self._handlers.get(application.click):
             button.clicked.connect(partial(handler, application))
         button.setContextMenuPolicy(Qt.ContextMenuPolicy.ActionsContextMenu)
