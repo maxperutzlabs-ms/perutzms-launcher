@@ -58,6 +58,7 @@ from perutzms_launcher.reconcile import PackageState
 from perutzms_launcher.self_update import CHECK_INTERVAL, start_update
 from perutzms_launcher.settings import (
     DEFAULT_CONFIGURATION_ADDRESS,
+    Behaviour,
     Placement,
     Settings,
     follow_shipped_address,
@@ -121,6 +122,11 @@ _PLACEMENT_TEXT = {
     Placement.LEFT: "Left screen edge",
     Placement.BOTTOM: "Bottom screen edge",
     Placement.WINDOW: "Window",
+}
+
+_BEHAVIOUR_TEXT = {
+    Behaviour.NORMAL: "Normal",
+    Behaviour.ON_TOP: "Always on top",
 }
 
 _NO_MENU_INDICATOR = "QToolButton::menu-indicator { image: none; }"
@@ -198,8 +204,8 @@ class StripWindow(QWidget):
     the user's own.
 
     Args:
-        settings: The launcher's settings; the placement and screen are taken
-            from them.
+        settings: The launcher's settings; the placement, screen and behaviour
+            are taken from them.
 
     Attributes:
         processes: The launched applications that may still run. Finished ones
@@ -303,6 +309,19 @@ class StripWindow(QWidget):
         self.screen_menu = placement_menu.addMenu("Screen")
         self._screen_group = QActionGroup(self)
         self.screen_actions: list[QAction] = []
+        self.behaviour_menu = self.menu.addMenu("Window behaviour")
+        behaviour_group = QActionGroup(self)
+        self.behaviour_actions: dict[Behaviour, QAction] = {}
+        for behaviour, text in _BEHAVIOUR_TEXT.items():
+            action = self.behaviour_menu.addAction(text)
+            action.setCheckable(True)
+            action.setActionGroup(behaviour_group)
+            action.triggered.connect(
+                lambda _checked=False, behaviour=behaviour: self.choose_behaviour(
+                    behaviour
+                )
+            )
+            self.behaviour_actions[behaviour] = action
         self.autostart_action = self.menu.addAction("Start at sign-in")
         self.autostart_action.setCheckable(True)
         self.autostart_action.setEnabled(False)
@@ -367,6 +386,19 @@ class StripWindow(QWidget):
         if placement == self._settings.placement:
             return
         self._settings = replace(self._settings, placement=placement)
+        visible = self.isVisible()
+        self._apply_placement(show=visible)
+        save_settings(self._settings)
+
+    def choose_behaviour(self, behaviour: Behaviour) -> None:
+        """Change how the strip behaves relative to other windows, and save it.
+
+        Args:
+            behaviour: Window behaviour for edge placements.
+        """
+        if behaviour == self._settings.behaviour:
+            return
+        self._settings = replace(self._settings, behaviour=behaviour)
         visible = self.isVisible()
         self._apply_placement(show=visible)
         save_settings(self._settings)
@@ -460,7 +492,12 @@ class StripWindow(QWidget):
         self, *, show: bool = False, screen: QScreen | None = None
     ) -> None:
         placement = self._settings.placement
+        behaviour = self._settings.behaviour
         self.placement_actions[placement].setChecked(True)
+        self.behaviour_actions[behaviour].setChecked(True)
+        edge = placement != Placement.WINDOW
+        for action in self.behaviour_actions.values():
+            action.setEnabled(edge)
         self._place_timer.stop()
         self._refit_timer.stop()
         if screen is None:
@@ -473,11 +510,12 @@ class StripWindow(QWidget):
                 # flags change, so a window that was frameless gets no title bar.
                 handle.destroy()
             if placement == Placement.WINDOW:
-                self.setWindowFlags(Qt.WindowType.Window)
+                flags = Qt.WindowType.Window
             else:
-                self.setWindowFlags(
-                    Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint
-                )
+                flags = Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint
+                if behaviour == Behaviour.ON_TOP:
+                    flags |= Qt.WindowType.WindowStaysOnTopHint
+            self.setWindowFlags(flags)
             direction = (
                 QBoxLayout.Direction.TopToBottom
                 if placement == Placement.LEFT

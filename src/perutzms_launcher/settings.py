@@ -44,6 +44,15 @@ class Placement(StrEnum):
     """A normal window with a title bar."""
 
 
+class Behaviour(StrEnum):
+    """How the strip behaves relative to other windows at a screen edge."""
+
+    NORMAL = "normal"
+    """Normal window order: other windows can cover the strip."""
+    ON_TOP = "on_top"
+    """Stay above other windows."""
+
+
 @dataclass(frozen=True)
 class Settings:
     """The launcher's settings.
@@ -59,12 +68,15 @@ class Settings:
             address of the user's own from its old default.
         screen: Identifier of the screen to show the launcher on, or None for
             the primary screen.
+        behaviour: How the strip behaves relative to other windows at a screen
+            edge. Ignored in the `'window'` placement.
     """
 
     placement: Placement = Placement.LEFT
     default_configuration_address: str | None = None
     shipped_configuration_address: str | None = None
     screen: str | None = None
+    behaviour: Behaviour = Behaviour.NORMAL
 
     @property
     def default_configuration_address_in_use(self) -> str:
@@ -138,11 +150,22 @@ def load_settings() -> Settings:
             path,
         )
         screen = None
+    try:
+        behaviour = Behaviour(data.get("behaviour", Behaviour.NORMAL))
+    except ValueError:
+        _logger.warning(
+            "Invalid behaviour %r in settings file %s, using %r",
+            data["behaviour"],
+            path,
+            Behaviour.NORMAL.value,
+        )
+        behaviour = Behaviour.NORMAL
     return Settings(
         placement=placement,
         default_configuration_address=address,
         shipped_configuration_address=shipped,
         screen=screen,
+        behaviour=behaviour,
     )
 
 
@@ -157,7 +180,10 @@ def save_settings(settings: Settings) -> None:
         settings: The settings to write.
     """
     path = _settings_path()
-    data = {"placement": settings.placement.value}
+    data = {
+        "placement": settings.placement.value,
+        "behaviour": settings.behaviour.value,
+    }
     if settings.default_configuration_address is not None:
         data["default_configuration_address"] = settings.default_configuration_address
     if settings.shipped_configuration_address is not None:

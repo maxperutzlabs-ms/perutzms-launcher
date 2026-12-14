@@ -29,6 +29,7 @@ from perutzms_launcher.merge import ConfigurationChanges
 from perutzms_launcher.reconcile import PackageState, PackageStatus
 from perutzms_launcher.settings import (
     DEFAULT_CONFIGURATION_ADDRESS,
+    Behaviour,
     Placement,
     Settings,
     find_address_problem,
@@ -343,6 +344,49 @@ class TestStripWindow:
         elif placement == Placement.BOTTOM:
             assert window.x() == area.left() + (area.width() - window.width()) // 2
             assert window.y() + window.height() == area.top() + area.height()
+        shiboken6.delete(window)
+
+    def test_behaviour_chosen_in_the_menu_sets_on_top_for_edge_placements_only(
+        self, qt_application, fake_installed
+    ) -> None:
+        fake_installed()
+        window = StripWindow(Settings(placement=Placement.LEFT, behaviour=Behaviour.NORMAL))
+        window.show()
+        window.refresh()
+        wait_until(qt_application, window.refresh_action.isEnabled)
+        on_top_flag = QtCore.Qt.WindowType.WindowStaysOnTopHint
+        assert not (window.windowFlags() & on_top_flag)
+        assert window.behaviour_actions[Behaviour.NORMAL].isChecked()
+        assert all(action.isEnabled() for action in window.behaviour_actions.values())
+
+        window.behaviour_actions[Behaviour.ON_TOP].trigger()
+        qt_application.processEvents()
+
+        assert bool(window.windowFlags() & on_top_flag)
+        assert window.behaviour_actions[Behaviour.ON_TOP].isChecked()
+        assert window.isVisible()
+        assert load_settings() == Settings(placement=Placement.LEFT, behaviour=Behaviour.ON_TOP)
+
+        window.placement_actions[Placement.WINDOW].trigger()
+        qt_application.processEvents()
+
+        assert not (window.windowFlags() & on_top_flag)
+        assert window.behaviour_actions[Behaviour.ON_TOP].isChecked()
+        assert not any(action.isEnabled() for action in window.behaviour_actions.values())
+
+        window.placement_actions[Placement.BOTTOM].trigger()
+        qt_application.processEvents()
+
+        assert bool(window.windowFlags() & on_top_flag)
+        assert window.behaviour_actions[Behaviour.ON_TOP].isChecked()
+        assert all(action.isEnabled() for action in window.behaviour_actions.values())
+
+        window.behaviour_actions[Behaviour.NORMAL].trigger()
+        qt_application.processEvents()
+
+        assert not (window.windowFlags() & on_top_flag)
+        assert window.behaviour_actions[Behaviour.NORMAL].isChecked()
+        assert load_settings() == Settings(placement=Placement.BOTTOM, behaviour=Behaviour.NORMAL)
         shiboken6.delete(window)
 
     def test_strip_moves_back_into_place_when_the_screen_changes(self, qt_application, window) -> None:

@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from perutzms_launcher.settings import (
     DEFAULT_CONFIGURATION_ADDRESS,
+    Behaviour,
     Placement,
     Settings,
     follow_shipped_address,
@@ -37,6 +38,8 @@ class TestLoadSettings:
             b"shipped_configuration_address = 3\n",
             b"screen = 3\n",
             b'screen = ""\n',
+            b'behaviour = "floating"\n',
+            b"behaviour = 3\n",
         ],
         ids=[
             "invalid-toml",
@@ -47,6 +50,8 @@ class TestLoadSettings:
             "wrong-shipped-address",
             "wrong-screen-type",
             "empty-screen",
+            "unknown-behaviour",
+            "wrong-behaviour-type",
         ],
     )
     def test_unreadable_file_or_invalid_value_gives_defaults_and_is_logged(
@@ -69,6 +74,7 @@ class TestSaveSettings:
             "https://example.org/tools.toml",
             DEFAULT_CONFIGURATION_ADDRESS,
             "LF27T450F:SN000001",
+            Behaviour.ON_TOP,
         )
 
         save_settings(settings)
@@ -82,7 +88,7 @@ class TestSaveSettings:
 
         save_settings(load_settings())
 
-        assert settings_file.read_text(encoding="utf-8") == 'placement = "window"\n'
+        assert settings_file.read_text(encoding="utf-8") == 'placement = "window"\nbehaviour = "normal"\n'
 
     def test_file_that_cannot_be_written_is_logged(self, settings_file: Path, caplog: pytest.LogCaptureFixture) -> None:
         settings_file.mkdir(parents=True)
