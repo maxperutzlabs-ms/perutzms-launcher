@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import ctypes
 import subprocess
 import sys
 import time
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 from perutzms_launcher.errors import AutostartError
 from perutzms_launcher.system import (
+    activate_window,
     autostart_available,
     autostart_enabled,
     disable_autostart,
@@ -167,3 +170,41 @@ class TestAutostart:
         assert autostart_enabled() is False
         with pytest.raises(NotImplementedError):
             enable_autostart(Path("perutzms-launcher"))
+
+
+class TestActivateWindow:
+    @pytest.mark.skipif(sys.platform != "win32", reason="window activation uses Win32")
+    @pytest.mark.parametrize("minimised", [False, True])
+    def test_activates_root_owner_and_restores_when_minimised(
+        self, monkeypatch: pytest.MonkeyPatch, minimised: bool
+    ) -> None:
+        user32 = MagicMock()
+        user32.FindWindowW.return_value = 100
+        user32.GetAncestor.return_value = 200
+        user32.IsIconic.return_value = int(minimised)
+        monkeypatch.setattr(ctypes, "WinDLL", lambda name: user32)
+
+        assert activate_window("PerutzMS Launcher") is True
+
+        user32.FindWindowW.assert_called_once_with(None, "PerutzMS Launcher")
+        user32.GetAncestor.assert_called_once_with(100, 3)
+        if minimised:
+            user32.ShowWindow.assert_called_once_with(200, 9)
+        else:
+            user32.ShowWindow.assert_not_called()
+        user32.SetForegroundWindow.assert_called_once_with(200)
+
+    @pytest.mark.skipif(sys.platform != "win32", reason="window activation uses Win32")
+    def test_returns_false_when_window_is_not_found(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        user32 = MagicMock()
+        user32.FindWindowW.return_value = None
+        monkeypatch.setattr(ctypes, "WinDLL", lambda name: user32)
+
+        assert activate_window("PerutzMS Launcher") is False
+
+        user32.SetForegroundWindow.assert_not_called()
+
+    def test_returns_false_outside_windows(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(sys, "platform", "linux")
+
+        assert activate_window("PerutzMS Launcher") is False

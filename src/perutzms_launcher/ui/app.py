@@ -11,7 +11,7 @@ from perutzms_launcher import __version__
 from perutzms_launcher.logs import configure_logging
 from perutzms_launcher.self_update import restart_outcome
 from perutzms_launcher.settings import load_settings
-from perutzms_launcher.system import lock_instance
+from perutzms_launcher.system import activate_window, lock_instance
 from perutzms_launcher.ui.messages import install_excepthook, show_message
 from perutzms_launcher.ui.window import TITLE, StripWindow
 
@@ -28,9 +28,11 @@ def main() -> int:
     """Start the launcher: set up the log file, show the strip and fill it.
 
     Only one launcher runs at a time: if another one, or the self-update, holds
-    the per-user lock, the launcher says so and exits. The lock is held until
-    the process exits, also while an operation finishes after Quit. After a
-    restart by the update helper, the launcher says whether it was updated.
+    the per-user lock, the launcher brings the running strip to the front and
+    exits, or says that it is already running if no strip window is open. The
+    lock is held until the process exits, also while an operation finishes after
+    Quit. After a restart by the update helper, the launcher says whether it was
+    updated.
 
     Unexpected errors are logged and shown, and the launcher keeps running.
 
@@ -38,12 +40,19 @@ def main() -> int:
         The exit code of the application.
     """
     log_file = configure_logging()
-    application = QApplication(sys.argv)
-    application.setApplicationName(TITLE)
     if lock_instance() is None:
+        if activate_window(TITLE):
+            _logger.info(
+                "Launcher %s not started, activated the running strip", __version__
+            )
+            return 0
+        application = QApplication(sys.argv)
+        application.setApplicationName(TITLE)
         _logger.info("Launcher %s not started, another one holds the lock", __version__)
         QMessageBox.information(None, TITLE, _ALREADY_RUNNING)
         return 0
+    application = QApplication(sys.argv)
+    application.setApplicationName(TITLE)
     _logger.info("Launcher %s started, log file %s", __version__, log_file)
     window = StripWindow(load_settings())
 

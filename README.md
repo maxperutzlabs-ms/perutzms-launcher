@@ -44,7 +44,7 @@ If Windows says that it cannot find `perutzms-launcher`, sign out of Windows and
 
 With "Start at sign-in" turned on in the strip's menu, the launcher starts by itself when you sign in to Windows; to turn it off, choose the entry once more. The entry is greyed out when the launcher cannot check which tools are installed, or when the running launcher is not the one installed with uv, for example a developer's copy.
 
-Only one launcher runs at a time. If you start it again while it runs, it says so and does not start a second time. If you quit it while it was still installing or updating something, it does the same until that has finished.
+Only one launcher runs at a time. If you start it again while its strip is open, it brings the running strip to the front instead of starting a second one. While it is finishing an installation or update after you quit it, or while it is updating itself, starting it again says that it is already running until that has finished.
 
 ## Update
 

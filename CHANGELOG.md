@@ -13,6 +13,7 @@
 
 - One of your own definition files can set `tag` for a tool that the default configuration defines with `version`, or `version` for one with `tag`: your setting replaces the other field instead of making the tool invalid. See [How files are combined](https://github.com/maxperutzlabs-ms/perutzms-launcher/blob/main/docs/configuration.md#how-files-are-combined).
 - A tool no longer disappears from the strip when your own definition files change it in a way that does not work, for example two of your files that set its `version` to different values, or a `tag` for a tool from PyPI. The launcher ignores your settings for that tool, uses it as the default configuration defines it, and shows a message that names the files and settings it did not apply. See [Conflicts](https://github.com/maxperutzlabs-ms/perutzms-launcher/blob/main/docs/configuration.md#conflicts).
+- Starting the launcher a second time while its strip is open now brings the running strip to the front instead of showing a message. While it is finishing an installation or update after you quit it, or while it is updating itself, it still shows the message.
 
 ### Fixed
 

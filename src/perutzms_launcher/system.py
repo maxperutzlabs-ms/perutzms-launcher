@@ -23,6 +23,8 @@ _APP_NAME = "perutzms-launcher"
 _APP_AUTHOR = "perutzms"
 _INSTANCE_LOCK_FILE_NAME = "instance.lock"
 _LOCK_CONFLICT_ERRNOS = {errno.EACCES, errno.EDEADLK, errno.EAGAIN, errno.EWOULDBLOCK}
+_GA_ROOTOWNER = 3
+_SW_RESTORE = 9
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 """Registry key under `HKEY_CURRENT_USER` whose values Windows starts at sign-in.
@@ -93,6 +95,47 @@ def lock_instance() -> InstanceLock | None:
             _logger.warning("Cannot lock %s, taken as held", path, exc_info=True)
         return None
     return InstanceLock(descriptor)
+
+
+def activate_window(title: str) -> bool:
+    """Bring an open window with the given title to the front.
+
+    On Windows, finds a top-level window matching `title`, follows its root
+    owner so that an owned dialog resolves to the main window, restores it if
+    minimised, and activates it. Always returns False outside Windows.
+
+    Args:
+        title: Exact title of the window to find.
+
+    Returns:
+        True if a matching window was found, False otherwise.
+    """
+    if sys.platform != "win32":
+        return False
+    else:  # Lets type checkers on other platforms skip the Windows-only code.
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32")
+        user32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
+        user32.FindWindowW.restype = wintypes.HWND
+        user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+        user32.GetAncestor.restype = wintypes.HWND
+        user32.IsIconic.argtypes = [wintypes.HWND]
+        user32.IsIconic.restype = wintypes.BOOL
+        user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+        user32.ShowWindow.restype = wintypes.BOOL
+        user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+        user32.SetForegroundWindow.restype = wintypes.BOOL
+
+        handle = user32.FindWindowW(None, title)
+        if not handle:
+            return False
+        target = user32.GetAncestor(handle, _GA_ROOTOWNER) or handle
+        if user32.IsIconic(target):
+            user32.ShowWindow(target, _SW_RESTORE)
+        user32.SetForegroundWindow(target)
+        return True
 
 
 def autostart_available() -> bool:

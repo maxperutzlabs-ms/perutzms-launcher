@@ -42,6 +42,7 @@ from perutzms_launcher.updates import PackageUpdate, UpdateCheck
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import shiboken6
+from perutzms_launcher.ui import app as app_module
 from perutzms_launcher.ui import window as window_module
 from perutzms_launcher.ui.icons import ICON_SIZE, application_icon
 from perutzms_launcher.ui.messages import (
@@ -1828,3 +1829,29 @@ class TestMessages:
         info = next(box for box in window.findChildren(QtWidgets.QMessageBox) if box is not plain and box.isVisible())
         assert info.textFormat() == QtCore.Qt.TextFormat.RichText
         assert bool(info.textInteractionFlags() & QtCore.Qt.TextInteractionFlag.TextBrowserInteraction)
+
+
+class TestSecondStart:
+    @pytest.mark.parametrize("found", [True, False])
+    def test_second_start_activates_strip_or_shows_message(
+        self, qt_application, monkeypatch: pytest.MonkeyPatch, found: bool
+    ) -> None:
+        activated: list[str] = []
+        messages: list[tuple[object, str, str]] = []
+        monkeypatch.setattr(app_module, "lock_instance", lambda: None)
+        monkeypatch.setattr(app_module, "activate_window", lambda title: activated.append(title) or found)
+        monkeypatch.setattr(app_module, "QApplication", lambda _argv: qt_application)
+        monkeypatch.setattr(
+            app_module.QMessageBox,
+            "information",
+            lambda parent, title, text: messages.append((parent, title, text)),
+        )
+
+        assert app_module.main() == 0
+        assert activated == [window_module.TITLE]
+        if found:
+            assert messages == []
+        else:
+            assert len(messages) == 1
+            assert messages[0][:2] == (None, window_module.TITLE)
+            assert "already running" in messages[0][2]
