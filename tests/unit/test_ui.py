@@ -389,6 +389,151 @@ class TestStripWindow:
         assert load_settings() == Settings(placement=Placement.BOTTOM, behaviour=Behaviour.NORMAL)
         shiboken6.delete(window)
 
+    @pytest.mark.parametrize("placement", [Placement.LEFT, Placement.BOTTOM])
+    def test_auto_hide_collapses_after_startup_follows_resize_and_clears_when_switched(
+        self, qt_application, fake_installed, fake_update, monkeypatch: pytest.MonkeyPatch, placement: Placement
+    ) -> None:
+        monkeypatch.setattr(window_module, "_AUTO_HIDE_START_DELAY", 20)
+        monkeypatch.setattr(window_module, "_AUTO_HIDE_DELAY", 20)
+        fake_installed()
+        _, outcome = fake_update
+        window = StripWindow(Settings(placement=placement, behaviour=Behaviour.AUTO_HIDE))
+        window.show()
+        window.refresh()
+        wait_until(qt_application, window.refresh_action.isEnabled)
+        on_top_flag = QtCore.Qt.WindowType.WindowStaysOnTopHint
+        assert bool(window.windowFlags() & on_top_flag)
+
+        wait_until(qt_application, lambda: not window.mask().isEmpty())
+        edge = window_module._AUTO_HIDE_EDGE_WIDTH
+        expected = (
+            QtCore.QRect(0, 0, edge, window.height())
+            if placement == Placement.LEFT
+            else QtCore.QRect(0, window.height() - edge, window.width(), edge)
+        )
+        assert window.mask().boundingRect() == expected
+
+        old_size = window.size()
+        outcome["configuration"] = NEW_CONFIGURATION
+        window._check_timer.timeout.emit()
+        wait_until(qt_application, lambda: window.configuration_notice.isVisibleTo(window))
+        wait_until(qt_application, lambda: window.size() != old_size)
+        resized = (
+            QtCore.QRect(0, 0, edge, window.height())
+            if placement == Placement.LEFT
+            else QtCore.QRect(0, window.height() - edge, window.width(), edge)
+        )
+        assert window.mask().boundingRect() == resized
+
+        window.placement_actions[Placement.WINDOW].trigger()
+        qt_application.processEvents()
+        assert window.mask().isEmpty()
+        assert not (window.windowFlags() & on_top_flag)
+
+        window.placement_actions[placement].trigger()
+        wait_until(qt_application, lambda: not window.mask().isEmpty())
+        window.behaviour_actions[Behaviour.NORMAL].trigger()
+        qt_application.processEvents()
+        assert window.mask().isEmpty()
+        assert not (window.windowFlags() & on_top_flag)
+
+        window.behaviour_actions[Behaviour.AUTO_HIDE].trigger()
+        qt_application.processEvents()
+        assert bool(window.windowFlags() & on_top_flag)
+        assert load_settings() == Settings(placement=placement, behaviour=Behaviour.AUTO_HIDE)
+        wait_until(qt_application, lambda: not window.mask().isEmpty())
+        shiboken6.delete(window)
+
+    def test_auto_hide_shows_on_enter_and_hides_after_leave(
+        self, qt_application, fake_installed, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(window_module, "_AUTO_HIDE_START_DELAY", 10)
+        monkeypatch.setattr(window_module, "_AUTO_HIDE_DELAY", 20)
+        fake_installed()
+        window = StripWindow(Settings(placement=Placement.LEFT, behaviour=Behaviour.AUTO_HIDE))
+        window.show()
+        window.refresh()
+        wait_until(qt_application, lambda: not window.mask().isEmpty())
+
+        point = QtCore.QPointF(1, 1)
+        QtWidgets.QApplication.sendEvent(window, QtGui.QEnterEvent(point, point, point))
+        assert window.mask().isEmpty()
+
+        monkeypatch.setattr(window, "isActiveWindow", lambda: False)
+        QtWidgets.QApplication.sendEvent(window, QtCore.QEvent(QtCore.QEvent.Type.ActivationChange))
+        deadline = time.monotonic() + 0.06
+        while time.monotonic() < deadline:
+            qt_application.processEvents()
+            time.sleep(0.005)
+        assert window.mask().isEmpty()
+
+        QtWidgets.QApplication.sendEvent(window, QtCore.QEvent(QtCore.QEvent.Type.Leave))
+        wait_until(qt_application, lambda: not window.mask().isEmpty())
+        shiboken6.delete(window)
+
+    def test_auto_hide_shows_on_activation_and_hides_on_deactivation_without_hover(
+        self, qt_application, fake_installed, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(window_module, "_AUTO_HIDE_START_DELAY", 10)
+        monkeypatch.setattr(window_module, "_AUTO_HIDE_DELAY", 20)
+        fake_installed()
+        window = StripWindow(Settings(placement=Placement.LEFT, behaviour=Behaviour.AUTO_HIDE))
+        window.show()
+        window.refresh()
+        wait_until(qt_application, lambda: not window.mask().isEmpty())
+
+        active = True
+        monkeypatch.setattr(window, "isActiveWindow", lambda: active)
+        QtWidgets.QApplication.sendEvent(window, QtCore.QEvent(QtCore.QEvent.Type.ActivationChange))
+        assert window.mask().isEmpty()
+
+        active = False
+        QtWidgets.QApplication.sendEvent(window, QtCore.QEvent(QtCore.QEvent.Type.ActivationChange))
+        wait_until(qt_application, lambda: not window.mask().isEmpty())
+        shiboken6.delete(window)
+
+    @pytest.mark.parametrize("blocker", ["strip-menu", "icon-menu", "startup-message", "list-dialog"])
+    def test_auto_hide_stays_open_while_a_menu_or_dialog_is_open(
+        self, qt_application, fake_installed, monkeypatch: pytest.MonkeyPatch, blocker: str
+    ) -> None:
+        monkeypatch.setattr(window_module, "_AUTO_HIDE_START_DELAY", 20)
+        monkeypatch.setattr(window_module, "_AUTO_HIDE_DELAY", 20)
+        fake_installed()
+        window = StripWindow(Settings(placement=Placement.LEFT, behaviour=Behaviour.AUTO_HIDE))
+        window.show()
+        if blocker == "startup-message":
+            widget: QtWidgets.QWidget = show_message(window, "Title", "Hello")
+            window.refresh()
+            wait_until(qt_application, window.refresh_action.isEnabled)
+        else:
+            window.refresh()
+            wait_until(qt_application, window.refresh_action.isEnabled)
+            point = QtCore.QPointF(1, 1)
+            QtWidgets.QApplication.sendEvent(window, QtGui.QEnterEvent(point, point, point))
+            assert window.mask().isEmpty()
+            if blocker == "strip-menu":
+                window.menu.popup(window.pos())
+                widget = window.menu
+            elif blocker == "icon-menu":
+                icon_menu = QtWidgets.QMenu(window.application_buttons[0])
+                icon_menu.addAction("Information")
+                icon_menu.popup(window.pos())
+                widget = icon_menu
+            else:
+                ask_about_list(window, "Title", "Question?", "Details", ("Item",), "Accept", lambda: None)
+                widget = changes_dialog(window)
+            QtWidgets.QApplication.sendEvent(window, QtCore.QEvent(QtCore.QEvent.Type.Leave))
+
+        deadline = time.monotonic() + 0.08
+        while time.monotonic() < deadline:
+            qt_application.processEvents()
+            time.sleep(0.005)
+        assert window.mask().isEmpty()
+
+        widget.close()
+        wait_until(qt_application, lambda: not window.mask().isEmpty())
+        shiboken6.delete(window)
+
     def test_strip_moves_back_into_place_when_the_screen_changes(self, qt_application, window) -> None:
         window.show()
         screen = QtGui.QGuiApplication.primaryScreen()

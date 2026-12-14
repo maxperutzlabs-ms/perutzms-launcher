@@ -11,14 +11,19 @@ from functools import partial
 from pathlib import Path
 from typing import Any, cast
 
-from PySide6.QtCore import QSize, Qt, QTimer, QUrl, Slot
+from PySide6.QtCore import QEvent, QRect, QSize, Qt, QTimer, QUrl, Slot
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
     QCloseEvent,
+    QColor,
     QContextMenuEvent,
     QDesktopServices,
+    QEnterEvent,
     QGuiApplication,
+    QPainter,
+    QPaintEvent,
+    QRegion,
     QResizeEvent,
     QScreen,
     QShowEvent,
@@ -26,6 +31,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QApplication,
     QBoxLayout,
+    QDialog,
     QFrame,
     QLabel,
     QLayout,
@@ -118,6 +124,18 @@ _DONE_DISPLAY_TIME = 5000
 _REFIT_DELAY = 50
 """Delay in milliseconds before refitting the normal window after a screen change."""
 
+_AUTO_HIDE_EDGE_WIDTH = 4
+"""Thickness of the visible edge line when auto-hide is collapsed, in pixels."""
+
+_AUTO_HIDE_DELAY = 400
+"""Delay in milliseconds before collapsing the strip after the mouse leaves it."""
+
+_AUTO_HIDE_START_DELAY = 3000
+"""How long the strip stays visible at startup before collapsing, in milliseconds."""
+
+_AUTO_HIDE_DARK = QColor(43, 43, 43)
+_AUTO_HIDE_LIGHT = QColor(240, 240, 240)
+
 _PLACEMENT_TEXT = {
     Placement.LEFT: "Left screen edge",
     Placement.BOTTOM: "Bottom screen edge",
@@ -127,6 +145,7 @@ _PLACEMENT_TEXT = {
 _BEHAVIOUR_TEXT = {
     Behaviour.NORMAL: "Normal",
     Behaviour.ON_TOP: "Always on top",
+    Behaviour.AUTO_HIDE: "Auto-hide",
 }
 
 _NO_MENU_INDICATOR = "QToolButton::menu-indicator { image: none; }"
@@ -232,6 +251,9 @@ class StripWindow(QWidget):
         self._checked_at: datetime | None = None
         self._watched_screen: QScreen | None = None
         self._placing = False
+        self._collapsed = False
+        self._pointer_inside = False
+        self._auto_hide_pending_start = False
         self._handlers: dict[Action, Callable[[StripApplication], None]] = {
             Action.LAUNCH: self._launch,
             Action.INFORMATION: self._show_information,
@@ -370,6 +392,9 @@ class StripWindow(QWidget):
         self._refit_timer.setSingleShot(True)
         self._refit_timer.setInterval(_REFIT_DELAY)
         self._refit_timer.timeout.connect(self._refit_window)
+        self._hide_timer = QTimer(self)
+        self._hide_timer.setSingleShot(True)
+        self._hide_timer.timeout.connect(self._try_collapse)
 
         self._apply_placement(screen=self._configured_screen())
         self._update_screen_menu()
@@ -483,10 +508,67 @@ class StripWindow(QWidget):
             handle.screenChanged.connect(
                 self._screen_changed, Qt.ConnectionType.UniqueConnection
             )
+        if self._auto_hide_pending_start and self._auto_hides():
+            self._auto_hide_pending_start = False
+            self._hide_timer.start(_AUTO_HIDE_START_DELAY)
 
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
         super().resizeEvent(event)
         self._keep_in_place()
+        if self._collapsed:
+            self._update_auto_hide_mask()
+
+    def enterEvent(self, event: QEnterEvent) -> None:  # noqa: N802
+        super().enterEvent(event)
+        self._pointer_inside = True
+        if self._auto_hides():
+            self._expand_strip()
+
+    def leaveEvent(self, event: QEvent) -> None:  # noqa: N802
+        super().leaveEvent(event)
+        self._pointer_inside = False
+        if self._auto_hides():
+            self._schedule_hide()
+
+    def changeEvent(self, event: QEvent) -> None:  # noqa: N802
+        super().changeEvent(event)
+        if event.type() != QEvent.Type.ActivationChange or not self._auto_hides():
+            return
+        if self.isActiveWindow():
+            # Only expand when collapsed, so activation at startup or when a
+            # dialog closes does not cancel a running hide timer.
+            if self._collapsed:
+                self._expand_strip()
+        elif not self._pointer_inside:
+            self._schedule_hide()
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
+        super().paintEvent(event)
+        if not self._collapsed or not self._auto_hides():
+            return
+        rect = self._auto_hide_edge_rect()
+        painter = QPainter(self)
+        if self._settings.placement == Placement.BOTTOM:
+            half = rect.height() // 2
+            painter.fillRect(rect.x(), rect.y(), rect.width(), half, _AUTO_HIDE_LIGHT)
+            painter.fillRect(
+                rect.x(),
+                rect.y() + half,
+                rect.width(),
+                rect.height() - half,
+                _AUTO_HIDE_DARK,
+            )
+        else:
+            half = rect.width() // 2
+            painter.fillRect(rect.x(), rect.y(), half, rect.height(), _AUTO_HIDE_DARK)
+            painter.fillRect(
+                rect.x() + half,
+                rect.y(),
+                rect.width() - half,
+                rect.height(),
+                _AUTO_HIDE_LIGHT,
+            )
+        painter.end()
 
     def _apply_placement(
         self, *, show: bool = False, screen: QScreen | None = None
@@ -500,6 +582,10 @@ class StripWindow(QWidget):
             action.setEnabled(edge)
         self._place_timer.stop()
         self._refit_timer.stop()
+        self._hide_timer.stop()
+        self._pointer_inside = False
+        self._auto_hide_pending_start = self._auto_hides()
+        self._set_collapsed(False)
         if screen is None:
             screen = self._current_screen()
         self._placing = True
@@ -513,7 +599,7 @@ class StripWindow(QWidget):
                 flags = Qt.WindowType.Window
             else:
                 flags = Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint
-                if behaviour == Behaviour.ON_TOP:
+                if behaviour in (Behaviour.ON_TOP, Behaviour.AUTO_HIDE):
                     flags |= Qt.WindowType.WindowStaysOnTopHint
             self.setWindowFlags(flags)
             direction = (
@@ -531,6 +617,59 @@ class StripWindow(QWidget):
         finally:
             self._placing = False
         self._watch_screen(screen)
+
+    def _auto_hides(self) -> bool:
+        return (
+            self._settings.placement != Placement.WINDOW
+            and self._settings.behaviour == Behaviour.AUTO_HIDE
+        )
+
+    def _auto_hide_edge_rect(self) -> QRect:
+        edge = _AUTO_HIDE_EDGE_WIDTH
+        if self._settings.placement == Placement.BOTTOM:
+            height = min(edge, self.height())
+            return QRect(0, self.height() - height, self.width(), height)
+        width = min(edge, self.width())
+        return QRect(0, 0, width, self.height())
+
+    def _update_auto_hide_mask(self) -> None:
+        if self.width() <= 0 or self.height() <= 0:
+            return
+        self.setMask(QRegion(self._auto_hide_edge_rect()))
+        self.update()
+
+    def _set_collapsed(self, collapsed: bool) -> None:
+        self._collapsed = collapsed
+        if collapsed:
+            self._update_auto_hide_mask()
+        else:
+            self.clearMask()
+            self.update()
+
+    def _expand_strip(self) -> None:
+        self._hide_timer.stop()
+        if self._collapsed:
+            self._set_collapsed(False)
+
+    def _schedule_hide(self) -> None:
+        if self._auto_hides() and not self._collapsed:
+            self._hide_timer.start(_AUTO_HIDE_DELAY)
+
+    def _has_open_popup_or_dialog(self) -> bool:
+        if QApplication.activePopupWidget() is not None:
+            return True
+        if any(menu.isVisible() for menu in self.findChildren(QMenu)):
+            return True
+        return any(dialog.isVisible() for dialog in self.findChildren(QDialog))
+
+    @Slot()
+    def _try_collapse(self) -> None:
+        if not self._auto_hides() or self._pointer_inside:
+            return
+        if self._has_open_popup_or_dialog():
+            self._hide_timer.start(_AUTO_HIDE_DELAY)
+            return
+        self._set_collapsed(True)
 
     def _current_screen(self) -> QScreen | None:
         return self.screen() or QGuiApplication.primaryScreen()
@@ -1256,13 +1395,27 @@ class StripWindow(QWidget):
         self.done_notice.adjustSize()
         frame = self.frameGeometry()
         if self._settings.placement == Placement.LEFT:
+            left = (
+                frame.left() + _AUTO_HIDE_EDGE_WIDTH + 4
+                if self._collapsed
+                else frame.right() + 4
+            )
             self.done_notice.move(
-                frame.right() + 4, frame.center().y() - self.done_notice.height() // 2
+                left, frame.center().y() - self.done_notice.height() // 2
             )
         else:
+            top = (
+                frame.top()
+                + frame.height()
+                - _AUTO_HIDE_EDGE_WIDTH
+                - self.done_notice.height()
+                - 4
+                if self._collapsed
+                else frame.top() - self.done_notice.height() - 4
+            )
             self.done_notice.move(
                 frame.center().x() - self.done_notice.width() // 2,
-                frame.top() - self.done_notice.height() - 4,
+                top,
             )
         self.done_notice.show()
         self._done_timer.start()

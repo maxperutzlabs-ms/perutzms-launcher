@@ -51,6 +51,8 @@ class Behaviour(StrEnum):
     """Normal window order: other windows can cover the strip."""
     ON_TOP = "on_top"
     """Stay above other windows."""
+    AUTO_HIDE = "auto_hide"
+    """Stay above other windows, collapsed to an edge line until hovered."""
 
 
 @dataclass(frozen=True)

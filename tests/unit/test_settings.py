@@ -68,13 +68,14 @@ class TestLoadSettings:
 
 
 class TestSaveSettings:
-    def test_creates_the_folder_and_round_trips(self, settings_file: Path) -> None:
+    @pytest.mark.parametrize("behaviour", [Behaviour.ON_TOP, Behaviour.AUTO_HIDE])
+    def test_creates_the_folder_and_round_trips(self, settings_file: Path, behaviour: Behaviour) -> None:
         settings = Settings(
             Placement.BOTTOM,
             "https://example.org/tools.toml",
             DEFAULT_CONFIGURATION_ADDRESS,
             "LF27T450F:SN000001",
-            Behaviour.ON_TOP,
+            behaviour,
         )
 
         save_settings(settings)
