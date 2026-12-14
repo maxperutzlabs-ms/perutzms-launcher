@@ -24,7 +24,7 @@ from perutzms_launcher.errors import (
     UvError,
     UvNotFoundError,
 )
-from perutzms_launcher.installed import InstalledTool, InstalledTools
+from perutzms_launcher.installed import GitRequirement, InstalledTool, InstalledTools
 from perutzms_launcher.merge import ConfigurationChanges
 from perutzms_launcher.reconcile import PackageState, PackageStatus
 from perutzms_launcher.settings import (
@@ -882,10 +882,14 @@ class TestOtherTools:
             ((), (), "Other installed tools (0)", []),
             (UV_PROBLEM, (), "Other installed tools", []),
             (
-                (tool("rawtrace-qc", ("gui",)), tool("ruff")),
+                (
+                    tool("rawtrace-qc", ("gui",)),
+                    tool("ruff"),
+                    replace(tool("git-tool"), requirement=GitRequirement("https://example.org/lab/tool", "v1.0")),
+                ),
                 ("cowsay",),
-                "Other installed tools (2)",
-                ["ruff 1.0", "cowsay (broken)"],
+                "Other installed tools (3)",
+                ["ruff 1.0", "git-tool v1.0", "cowsay (broken)"],
             ),
         ],
     )
@@ -1135,10 +1139,21 @@ class TestToolUpdates:
         assert question(window).text().startswith("Demo could not be updated.")
 
     def test_update_all_with_one_update_asks_like_a_single_update(
-        self, qt_application, fake_installed, fake_operation, fake_update, refreshed
+        self, qt_application, fake_installed, fake_operation, fake_update, refreshed, monkeypatch
     ) -> None:
-        fake_installed(tool("rawtrace-qc", ("gui",)))
+        current = [tool("rawtrace-qc", ("gui",))]
+        monkeypatch.setattr(
+            "perutzms_launcher.strip.read_installed_tools",
+            lambda: InstalledTools(tools={t.name: t for t in current}, broken=()),
+        )
         calls, _outcome = fake_operation
+        original_run = strip.run_operation
+
+        def run_and_update(application: strip.StripApplication, action: Action) -> None:
+            original_run(application, action)
+            current[:] = [replace(tool("rawtrace-qc", ("gui",)), version="2.0")]
+
+        monkeypatch.setattr("perutzms_launcher.strip.run_operation", run_and_update)
         fake_update[1]["updates"] = {"rawtrace-qc": PackageUpdate(Source.PYPI, "2.0")}
         window = refreshed()
         assert window.update_all_action.text() == "Update all (1)"
@@ -1146,10 +1161,107 @@ class TestToolUpdates:
         window.update_all_action.trigger()
         box = question(window)
         assert "2.0" in box.text()
+        assert "2.0" in box.informativeText()
         answer(box, "Update")
         wait_until(qt_application, window.refresh_action.isEnabled)
 
         assert calls == [("RawTrace QC", Action.UPDATE)]
+        assert window.done_notice.isVisible()
+        assert window.done_notice.text() == "RawTrace QC was updated to 2.0."
+
+    def test_information_shows_git_release_tag_as_installed_version(
+        self, fake_installed, refreshed, user_config_directory
+    ) -> None:
+        definitions = user_config_directory / "definitions"
+        definitions.mkdir(parents=True)
+        (definitions / "git.toml").write_text(
+            "[packages.xlsxpress]\nsource = 'git'\nurl = 'https://example.org/lab/xlsxpress'\n", encoding="utf-8"
+        )
+        fake_installed(
+            replace(
+                tool("xlsxpress"),
+                version="6.0",
+                requirement=GitRequirement("https://example.org/lab/xlsxpress", "v6.0"),
+            )
+        )
+        window = refreshed()
+
+        menu_action(window.application_buttons[1], "Information").trigger()
+
+        assert "<td>Installed version:</td><td>v6.0</td>" in question(window).text()
+
+    @pytest.mark.parametrize(
+        ("new_version", "refresh_error", "expected"),
+        [
+            ("2.1", None, "RawTrace QC was updated to 2.1."),
+            ("1.0", None, "RawTrace QC is up to date."),
+            (None, RuntimeError("boom"), "RawTrace QC is up to date."),
+        ],
+        ids=["updated-to-newer-version", "unchanged", "refresh-failed"],
+    )
+    def test_update_done_notice_names_installed_version_from_refresh(
+        self,
+        qt_application,
+        fake_installed,
+        fake_operation,
+        fake_update,
+        refreshed,
+        monkeypatch,
+        new_version,
+        refresh_error,
+        expected,
+    ) -> None:
+        current = [tool("rawtrace-qc", ("gui",))]
+        fail_refresh = [False]
+        original_refresh = strip.refresh
+
+        def read_current() -> InstalledTools:
+            return InstalledTools(tools={t.name: t for t in current}, broken=())
+
+        def maybe_failing_refresh() -> strip.StripState:
+            if fail_refresh[0] and refresh_error is not None:
+                raise refresh_error
+            return original_refresh()
+
+        monkeypatch.setattr("perutzms_launcher.strip.read_installed_tools", read_current)
+        monkeypatch.setattr(strip, "refresh", maybe_failing_refresh)
+        fake_update[1]["updates"] = {"rawtrace-qc": PackageUpdate(Source.PYPI, "2.0")}
+        window = refreshed()
+        original_run = strip.run_operation
+
+        def run_and_change(application: strip.StripApplication, action: Action) -> None:
+            original_run(application, action)
+            if refresh_error is not None:
+                fail_refresh[0] = True
+            elif new_version is not None:
+                current[:] = [replace(tool("rawtrace-qc", ("gui",)), version=new_version)]
+
+        monkeypatch.setattr("perutzms_launcher.ui.window.run_operation", run_and_change)
+        menu_action(window.application_buttons[0], "Update to 2.0").trigger()
+        box = question(window)
+        assert "2.0" in box.informativeText()
+        answer(box, "Update")
+        wait_until(qt_application, window.refresh_action.isEnabled)
+
+        assert window.done_notice.isVisible()
+        assert window.done_notice.text() == expected
+
+    def test_update_all_done_notice_names_multiple_tools_without_versions(
+        self, qt_application, fake_installed, fake_operation, fake_update, refreshed, demo_definition
+    ) -> None:
+        fake_installed(tool("rawtrace-qc", ("gui",)), tool("demo-tool"))
+        fake_update[1]["updates"] = {
+            "rawtrace-qc": PackageUpdate(Source.PYPI, "2.0"),
+            "demo": PackageUpdate(Source.PYPI, "2.0"),
+        }
+        window = refreshed()
+
+        window.update_all_action.trigger()
+        answer(question(window), "Update all")
+        wait_until(qt_application, window.refresh_action.isEnabled)
+
+        assert window.done_notice.isVisible()
+        assert window.done_notice.text() == "RawTrace QC and Demo were updated."
 
 
 LAUNCHER_EXECUTABLE = Path("bin") / "perutzms-launcher.exe"

@@ -9,7 +9,13 @@ from pathlib import Path
 import pytest
 from packaging.specifiers import SpecifierSet
 from perutzms_launcher.errors import UvError
-from perutzms_launcher.installed import GitRequirement, UrlRequirement, read_installed_tools
+from perutzms_launcher.installed import (
+    GitRequirement,
+    InstalledTool,
+    Requirement,
+    UrlRequirement,
+    read_installed_tools,
+)
 
 RECORDINGS = Path(__file__).parents[1] / "data" / "uv-0.13.13"
 
@@ -154,3 +160,22 @@ class TestReadInstalledTools:
 
         assert "github.com/maxperutzlabs-ms/perutzms-launcher/issues" in str(error_info.value)
         assert error_info.value.stdout == line + "\n"
+
+
+class TestInstalledTool:
+    @pytest.mark.parametrize(
+        ("requirement", "expected"),
+        [
+            (None, "6.0"),
+            (SpecifierSet(">=6.0"), "6.0"),
+            (GitRequirement("https://example.org/lab/tool", "v6.0"), "v6.0"),
+            (GitRequirement("https://example.org/lab/tool", "main"), "6.0"),
+            (GitRequirement("https://example.org/lab/tool", "b24b4d0fcf57f5d928c6c6811df8aebce0ba119a"), "6.0"),
+            (GitRequirement("https://example.org/lab/tool", None), "6.0"),
+        ],
+        ids=["pypi", "pypi-constrained", "git-release-tag", "git-branch", "git-commit", "git-no-revision"],
+    )
+    def test_display_version_uses_release_tag_for_git_tools(self, requirement: Requirement, expected: str) -> None:
+        installed = InstalledTool("tool", "6.0", requirement, (), Path("tools/tool"), {})
+
+        assert installed.display_version == expected

@@ -62,13 +62,13 @@ def launch(
         _logger.warning(
             "Tool %s %s has no executable %r; it has: %s",
             tool.name,
-            tool.version,
+            tool.display_version,
             application.entry_point,
             available,
         )
         raise LaunchError(
             f"{application.name} could not be started, because the installed "
-            f"{tool.name} {tool.version} has no program named "
+            f"{tool.name} {tool.display_version} has no program named "
             f"{application.entry_point!r}. Check the field 'entry_point' in the "
             f"definition, or update {tool.name}.",
             output_path=None,

@@ -135,11 +135,14 @@ class _Operation:
         action: The operation.
         packages: IDs of the configured packages it changes; none for an other
             tool.
+        previous_version: Installed display version before a single-package
+            update, or None.
     """
 
     names: tuple[str, ...]
     action: Action
     packages: frozenset[str] = frozenset()
+    previous_version: str | None = None
 
     @property
     def name(self) -> str:
@@ -213,6 +216,7 @@ class StripWindow(QWidget):
         self._refreshing = False
         self._starting: set[tuple[str, str]] = set()
         self._operation: _Operation | None = None
+        self._pending_update_notice: _Operation | None = None
         self._quit_confirmed = False
         self._checking = False
         self._downloading = False
@@ -878,6 +882,9 @@ class StripWindow(QWidget):
         self.problems_notice.setVisible(bool(state.problems))
         self.autostart_action.setEnabled(state.autostart_executable is not None)
         self.autostart_action.setChecked(autostart_enabled())
+        if self._pending_update_notice is not None:
+            operation, self._pending_update_notice = self._pending_update_notice, None
+            self._show_update_done_notice(operation, state)
         self._refresh_finished()
 
     def _show_applications(self, state: StripState) -> None:
@@ -907,7 +914,9 @@ class StripWindow(QWidget):
     def _show_other_tools(self, state: StripState) -> None:
         self.other_tools_menu.clear()
         for tool in state.unreferenced:
-            self._add_other_tool(tool.name, f"{tool.name} {tool.version}", broken=False)
+            self._add_other_tool(
+                tool.name, f"{tool.name} {tool.display_version}", broken=False
+            )
         for name in state.broken:
             self._add_other_tool(name, f"{name} (broken)", broken=True)
         count = len(state.unreferenced) + len(state.broken)
@@ -929,6 +938,9 @@ class StripWindow(QWidget):
         )
 
     def _refresh_failed(self, error: Exception) -> None:
+        if self._pending_update_notice is not None:
+            operation, self._pending_update_notice = self._pending_update_notice, None
+            self._show_done_notice(f"{operation.subject} up to date.")
         self._refresh_finished()
         report_unexpected_error(self, error)
 
@@ -1039,7 +1051,14 @@ class StripWindow(QWidget):
             _ACTION_TEXT[action],
             partial(
                 self._start_operation,
-                _Operation((name,), action, frozenset({application.package.id})),
+                _Operation(
+                    (name,),
+                    action,
+                    frozenset({application.package.id}),
+                    application.installed.display_version
+                    if action is Action.UPDATE and application.installed is not None
+                    else None,
+                ),
                 partial(run_operation, application, action),
             ),
         )
@@ -1097,6 +1116,9 @@ class StripWindow(QWidget):
                     tuple(application.application.name for application in applications),
                     Action.UPDATE,
                     frozenset(application.package.id for application in applications),
+                    None
+                    if len(applications) != 1 or applications[0].installed is None
+                    else applications[0].installed.display_version,
                 ),
                 partial(strip.update_packages, applications),
                 self._updates_finished,
@@ -1138,12 +1160,37 @@ class StripWindow(QWidget):
 
     def _operation_succeeded(self, operation: _Operation) -> None:
         self._operation = None
-        self._show_done_notice(
-            f"{operation.subject} up to date."
-            if operation.action is Action.UPDATE
-            else f"{operation.subject} {_PARTICIPLE[operation.action]}."
-        )
+        if operation.action is Action.UPDATE and len(operation.packages) == 1:
+            self._pending_update_notice = operation
+        elif operation.action is Action.UPDATE:
+            self._show_done_notice(f"{operation.name} were updated.")
+        else:
+            self._show_done_notice(
+                f"{operation.subject} {_PARTICIPLE[operation.action]}."
+            )
         self.refresh()
+
+    def _show_update_done_notice(
+        self, operation: _Operation, state: StripState
+    ) -> None:
+        (package_id,) = operation.packages
+        installed = next(
+            (
+                application.installed
+                for application in state.applications
+                if application.package.id == package_id
+            ),
+            None,
+        )
+        if (
+            installed is not None
+            and installed.display_version != operation.previous_version
+        ):
+            self._show_done_notice(
+                f"{operation.name} was updated to {installed.display_version}."
+            )
+        else:
+            self._show_done_notice(f"{operation.subject} up to date.")
 
     def _updates_finished(
         self,
@@ -1278,6 +1325,10 @@ def _confirmation(application: StripApplication, action: Action) -> tuple[str, s
     match action:
         case Action.INSTALL:
             details = f"The launcher downloads {name} and everything it needs. {wait}"
+        case Action.UPDATE if application.update is not None:
+            details = (
+                f"The launcher updates {name} to {application.update.version}. {wait}"
+            )
         case Action.UPDATE if application.package.follows_tags:
             if application.state is PackageState.INSTALLATION_CHANGE:
                 details = (
@@ -1327,7 +1378,7 @@ def _information_text(application: StripApplication) -> str:
     package = application.package
     rows = [("State", _STATE_TEXT[application.state])]
     if application.installed is not None:
-        rows.append(("Installed version", application.installed.version))
+        rows.append(("Installed version", application.installed.display_version))
     if application.update is not None:
         rows.append(("Update available", application.update.version))
     rows += [("Package", package.id), ("Python package", package.distribution)]

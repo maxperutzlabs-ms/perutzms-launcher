@@ -26,7 +26,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
-from perutzms_launcher import uv
+from perutzms_launcher import git, uv
 from perutzms_launcher.errors import UvError
 
 _ISSUES_URL = "https://github.com/maxperutzlabs-ms/perutzms-launcher/issues"
@@ -101,6 +101,21 @@ class InstalledTool:
     directory: Path
     executables: Mapping[str, Path]
     latest: str | None = None
+
+    @property
+    def display_version(self) -> str:
+        """The installed version as shown to the user.
+
+        For a tool installed from a git release tag, that is the tag name as
+        listed (such as `'v6.0'`). Otherwise it is `version`.
+        """
+        if (
+            isinstance(self.requirement, GitRequirement)
+            and self.requirement.revision is not None
+            and git.is_release_tag(self.requirement.revision, None)
+        ):
+            return self.requirement.revision
+        return self.version
 
     @property
     def upgrade_version(self) -> str | None:
