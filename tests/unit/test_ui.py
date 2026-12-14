@@ -97,13 +97,15 @@ def fake_update(monkeypatch: pytest.MonkeyPatch):
     """Replace the check for updates; by default it finds none.
 
     The outcome takes the fields of `UpdateCheck`, and `wait`, an event the
-    check waits for. The calls are the IDs of the packages checked.
+    check waits for. The calls are the IDs of the packages checked; each check
+    sets "address" in the outcome to the address of the default configuration.
     """
     calls: list[list[str]] = []
     outcome: dict[str, object] = {}
 
     def check_for_updates(statuses: tuple[PackageStatus, ...], configuration_address: str) -> UpdateCheck:
         calls.append([status.package.id for status in statuses])
+        outcome["address"] = configuration_address
         if "wait" in outcome:
             outcome["wait"].wait(5)
         return UpdateCheck(
@@ -869,7 +871,9 @@ class TestToolUpdates:
 
         assert (len(refreshes), len(calls)) == (2, 1)
         window.choose_placement(Placement.BOTTOM)
-        assert load_settings() == Settings(Placement.BOTTOM, DEFAULT_CONFIGURATION_ADDRESS)
+        assert load_settings() == Settings(
+            Placement.BOTTOM, DEFAULT_CONFIGURATION_ADDRESS, DEFAULT_CONFIGURATION_ADDRESS
+        )
 
     def test_update_of_a_package_following_tags_applies_its_definition(
         self, fake_installed, refreshed, user_config_directory
@@ -1115,6 +1119,7 @@ class TestDefaultConfiguration:
 
 
 OTHER_ADDRESS = "https://example.org/other.toml"
+OLD_DEFAULT = "https://example.org/old/default_configuration.toml"
 
 
 @pytest.fixture
@@ -1234,3 +1239,39 @@ class TestDefaultConfigurationAddress:
         assert downloads == [address]
         assert load_settings() == Settings()
         assert not accepted_default_configuration_path().exists()
+
+
+class TestShippedAddress:
+    @pytest.mark.parametrize(
+        ("address", "button", "expected"),
+        [
+            (OLD_DEFAULT, None, DEFAULT_CONFIGURATION_ADDRESS),
+            (OTHER_ADDRESS, "Switch", DEFAULT_CONFIGURATION_ADDRESS),
+            (OTHER_ADDRESS, "Cancel", OTHER_ADDRESS),
+            (OTHER_ADDRESS, "close", OTHER_ADDRESS),
+        ],
+    )
+    def test_follows_the_old_default_and_asks_before_the_first_check_for_an_own_address(
+        self, qt_application, fake_installed, fake_update, address, button, expected
+    ) -> None:
+        fake_installed()
+        checks, outcome = fake_update
+        window = StripWindow(Settings(Placement.LEFT, address, OLD_DEFAULT))
+
+        window.check_shipped_address()
+        window.refresh()
+        wait_until(qt_application, window.refresh_action.isEnabled)
+        if button is not None:
+            assert checks == []
+            box = question(window)
+            assert OTHER_ADDRESS in box.informativeText()
+            assert DEFAULT_CONFIGURATION_ADDRESS in box.informativeText()
+            if button == "close":
+                box.close()
+            else:
+                answer(box, button)
+        wait_until(qt_application, lambda: len(checks) == 1 and window.refresh_action.isEnabled())
+
+        assert outcome["address"] == expected
+        assert load_settings() == Settings(Placement.LEFT, expected, DEFAULT_CONFIGURATION_ADDRESS)
+        shiboken6.delete(window)

@@ -17,7 +17,7 @@ from perutzms_launcher.configuration import (
     load_shipped_default_configuration,
 )
 from perutzms_launcher.errors import DefaultConfigurationError
-from perutzms_launcher.settings import Placement, Settings, load_settings
+from perutzms_launcher.settings import DEFAULT_CONFIGURATION_ADDRESS, Placement, Settings, load_settings
 
 MY_TOOL = """
 [packages.my-tool]
@@ -240,7 +240,7 @@ class TestAcceptDefaultConfiguration:
 
         settings = accept_default_configuration(download, Settings(placement=Placement.BOTTOM))
 
-        assert settings == Settings(placement=Placement.BOTTOM, default_configuration_address=ADDRESS)
+        assert settings == Settings(Placement.BOTTOM, ADDRESS, DEFAULT_CONFIGURATION_ADDRESS)
         assert load_settings() == settings
         assert accepted_default_configuration_path().read_bytes() == content
         assert list(load_configuration().packages) == ["my-tool"]

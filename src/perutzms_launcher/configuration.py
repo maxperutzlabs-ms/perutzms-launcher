@@ -11,7 +11,7 @@ import http.client
 import logging
 import urllib.error
 import urllib.request
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from importlib.resources import as_file, files
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -199,7 +199,7 @@ def accept_default_configuration(
             f"that you have access to the folder. {TRY_AGAIN}"
         ) from error
     _logger.info("Default configuration from %s accepted", download.address)
-    settings = replace(settings, default_configuration_address=download.address)
+    settings = settings.with_default_configuration_address(download.address)
     save_settings(settings)
     return settings
 

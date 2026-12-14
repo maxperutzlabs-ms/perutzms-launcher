@@ -86,6 +86,8 @@ To use a default configuration of your own instead of the facility's, for exampl
 
 To go back to the facility's list, choose "Default configuration…" again, click "Restore default", and accept.
 
+If a new version of the launcher downloads the facility's list from a new address, it switches to that address by itself. If you use an address of your own, it asks once whether to switch; cancelling keeps your address. Switching changes only the address: the launcher keeps the list in use until a download from the new address brings changes.
+
 ## Add your own tools
 
 The launcher comes with the facility's public tools. To add another tool, or to change how a tool is shown, put a definition file in the folder `%LOCALAPPDATA%\perutzms\perutzms-launcher\definitions` and choose "Refresh" in the strip's menu. Create the folder if it does not exist; to open it, paste its path into the address bar of File Explorer.

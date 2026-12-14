@@ -59,6 +59,7 @@ from perutzms_launcher.settings import (
     DEFAULT_CONFIGURATION_ADDRESS,
     Placement,
     Settings,
+    follow_shipped_address,
     save_settings,
 )
 from perutzms_launcher.strip import (
@@ -180,7 +181,9 @@ class StripWindow(QWidget):
     "Default configuration…" in the menu downloads the default configuration
     from an address that the user enters and shows its changes against the one
     in use. Only accepting them changes the address and the file. The download
-    keeps the strip busy like a check.
+    keeps the strip busy like a check. When the launcher ships a new address,
+    `check_shipped_address()` asks whether to switch to it from an address of
+    the user's own.
 
     Args:
         settings: The launcher's settings; the placement is taken from them.
@@ -204,6 +207,7 @@ class StripWindow(QWidget):
         self._checking = False
         self._downloading = False
         self._check_due = True
+        self._asking_for_address = False
         self._known: UpdateCheck | None = None
         self._checked_at: datetime | None = None
         self._handlers: dict[Action, Callable[[StripApplication], None]] = {
@@ -341,6 +345,35 @@ class StripWindow(QWidget):
             self.show()
         save_settings(self._settings)
 
+    def check_shipped_address(self) -> None:
+        """Follow a new shipped address of the default configuration.
+
+        The address in the settings changes without a question unless the user
+        chose it. Otherwise the launcher asks whether to switch, and holds the
+        checks for updates until the user has answered; cancelling keeps the
+        address. Only the address changes, not the default configuration in
+        use. Call it before the first refresh.
+        """
+        self._settings, ask_user = follow_shipped_address(self._settings)
+        if not ask_user:
+            return
+        self._asking_for_address = True
+        ask(
+            self,
+            TITLE,
+            "Switch to the launcher's new address of the default configuration?",
+            "This version of the launcher downloads the default configuration, "
+            "the list of tools, from a new address:\n"
+            f"{DEFAULT_CONFIGURATION_ADDRESS}\n\n"
+            "The launcher uses an address that you chose:\n"
+            f"{self._settings.default_configuration_address}\n\n"
+            "Switch to use the new address, or cancel to keep yours. You can "
+            'change the address later with "Default configuration…" in the menu.',
+            "Switch",
+            partial(self._answer_address_question, switch=True),
+            on_cancel=partial(self._answer_address_question, switch=False),
+        )
+
     def refresh(self) -> None:
         """Read the configuration and the installed tools again, off the UI thread.
 
@@ -448,7 +481,7 @@ class StripWindow(QWidget):
         self._start_due_check()
 
     def _start_due_check(self) -> None:
-        if not self._check_due or self._busy():
+        if not self._check_due or self._asking_for_address or self._busy():
             return
         self._check_due = False
         self._checking = True
@@ -467,11 +500,8 @@ class StripWindow(QWidget):
 
     def _show_updates(self, check: UpdateCheck) -> None:
         if check.configuration_applied:
-            self._settings = replace(
-                self._settings,
-                default_configuration_address=(
-                    self._settings.default_configuration_address_in_use
-                ),
+            self._settings = self._settings.with_default_configuration_address(
+                self._settings.default_configuration_address_in_use
             )
         self._known = strip.known_updates(self._known, check)
         self._checked_at = datetime.now()
@@ -590,6 +620,15 @@ class StripWindow(QWidget):
             self._download_configuration,
             problem,
         )
+
+    def _answer_address_question(self, *, switch: bool) -> None:
+        if switch:
+            self._settings = self._settings.with_default_configuration_address(
+                DEFAULT_CONFIGURATION_ADDRESS
+            )
+            save_settings(self._settings)
+        self._asking_for_address = False
+        self._start_due_check()
 
     def _download_configuration(self, address: str) -> None:
         # A check for updates may have started while the question was open.

@@ -5,7 +5,7 @@
 ### Added
 
 - The list of tools can change without a new version of the launcher. The launcher downloads its default configuration together with its check for updates. A change of names, descriptions, icons, documentation links, visibility or order applies by itself. A change of what is installed or started shows a notice at the end of the strip; click it to see the changes and accept them. Until you accept, the launcher keeps the list of tools in use, also its names and descriptions. If the download fails, the top of the strip's menu says that the launcher could not check for updates.
-- "Default configuration…" in the strip's menu downloads the default configuration from another address, for example one that your group maintains, and shows its changes. The launcher uses it only when you accept them. "Restore default" fills in the launcher's own address.
+- "Default configuration…" in the strip's menu downloads the default configuration from another address, for example one that your group maintains, and shows its changes. The launcher uses it only when you accept them. "Restore default" fills in the launcher's own address. When a later version of the launcher comes with a new address for the facility's list, it switches to it by itself; if you use an address of your own, it asks once whether to switch.
 
 ### Changed
 

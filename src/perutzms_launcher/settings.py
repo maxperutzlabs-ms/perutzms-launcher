@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -53,15 +53,31 @@ class Settings:
         default_configuration_address: Address of the default configuration,
             written when the user accepts a download from it or chooses it. None
             for the address that ships with the launcher.
+        shipped_configuration_address: The address that shipped with the
+            launcher when `default_configuration_address` was written, or None.
+            A later launcher with another shipped address uses it to tell an
+            address of the user's own from its old default.
     """
 
     placement: Placement = Placement.LEFT
     default_configuration_address: str | None = None
+    shipped_configuration_address: str | None = None
 
     @property
     def default_configuration_address_in_use(self) -> str:
         """The address to download the default configuration from."""
         return self.default_configuration_address or DEFAULT_CONFIGURATION_ADDRESS
+
+    def with_default_configuration_address(self, address: str) -> Settings:
+        """Return the settings with another address of the default configuration.
+
+        The address that ships with this launcher is kept with it.
+        """
+        return replace(
+            self,
+            default_configuration_address=address,
+            shipped_configuration_address=DEFAULT_CONFIGURATION_ADDRESS,
+        )
 
 
 def load_settings() -> Settings:
@@ -104,7 +120,18 @@ def load_settings() -> Settings:
             path,
         )
         address = None
-    return Settings(placement=placement, default_configuration_address=address)
+    shipped = data.get("shipped_configuration_address")
+    if shipped is not None and not isinstance(shipped, str):
+        _logger.warning(
+            "Invalid shipped configuration address in settings file %s, ignored",
+            path,
+        )
+        shipped = None
+    return Settings(
+        placement=placement,
+        default_configuration_address=address,
+        shipped_configuration_address=shipped,
+    )
 
 
 def save_settings(settings: Settings) -> None:
@@ -121,11 +148,53 @@ def save_settings(settings: Settings) -> None:
     data = {"placement": settings.placement.value}
     if settings.default_configuration_address is not None:
         data["default_configuration_address"] = settings.default_configuration_address
+    if settings.shipped_configuration_address is not None:
+        data["shipped_configuration_address"] = settings.shipped_configuration_address
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(tomli_w.dumps(data), encoding="utf-8")
     except OSError:
         _logger.warning("Settings file %s cannot be written", path, exc_info=True)
+
+
+def follow_shipped_address(settings: Settings) -> tuple[Settings, bool]:
+    """Follow a new address of the default configuration that ships with the launcher.
+
+    An address in the settings that equals the address shipped when it was
+    written, or the new one, is not a choice of the user's own: it becomes the
+    new address. Another address stays, and the caller asks the user whether to
+    switch. Either way, the new shipped address is kept, so that the user is
+    asked once per new address. The settings are saved if they change.
+
+    Args:
+        settings: The settings as read from the file.
+
+    Returns:
+        The settings to use, and whether to ask the user whether to switch from
+        their address to `DEFAULT_CONFIGURATION_ADDRESS`.
+    """
+    address = settings.default_configuration_address
+    shipped = settings.shipped_configuration_address
+    if address is None or shipped in (None, DEFAULT_CONFIGURATION_ADDRESS):
+        return settings, False
+    own = address not in (shipped, DEFAULT_CONFIGURATION_ADDRESS)
+    if own:
+        _logger.info(
+            "The launcher ships the new default configuration address %s, asking "
+            "whether to switch from %s",
+            DEFAULT_CONFIGURATION_ADDRESS,
+            address,
+        )
+    elif address != DEFAULT_CONFIGURATION_ADDRESS:
+        _logger.info(
+            "Default configuration address changed to the launcher's new one, %s",
+            DEFAULT_CONFIGURATION_ADDRESS,
+        )
+    settings = settings.with_default_configuration_address(
+        address if own else DEFAULT_CONFIGURATION_ADDRESS
+    )
+    save_settings(settings)
+    return settings, own
 
 
 def find_address_problem(address: str) -> str | None:

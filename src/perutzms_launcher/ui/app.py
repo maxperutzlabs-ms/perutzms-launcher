@@ -49,6 +49,7 @@ def main() -> int:
 
     install_excepthook(window)
     window.show()
+    window.check_shipped_address()
     window.refresh()
     if (outcome := restart_outcome(application.arguments())) is not None:
         if outcome.updated:

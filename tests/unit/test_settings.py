@@ -6,7 +6,14 @@ import logging
 from pathlib import Path
 
 import pytest
-from perutzms_launcher.settings import Placement, Settings, load_settings, save_settings
+from perutzms_launcher.settings import (
+    DEFAULT_CONFIGURATION_ADDRESS,
+    Placement,
+    Settings,
+    follow_shipped_address,
+    load_settings,
+    save_settings,
+)
 
 
 @pytest.fixture
@@ -27,8 +34,16 @@ class TestLoadSettings:
             b"placement = 3\n",
             b'placement = "\xff"\n',
             b'default_configuration_address = "http://example.org/default_configuration.toml"\n',
+            b"shipped_configuration_address = 3\n",
         ],
-        ids=["invalid-toml", "unknown-placement", "wrong-type", "not-utf-8", "refused-address"],
+        ids=[
+            "invalid-toml",
+            "unknown-placement",
+            "wrong-type",
+            "not-utf-8",
+            "refused-address",
+            "wrong-shipped-address",
+        ],
     )
     def test_unreadable_file_or_invalid_value_gives_defaults_and_is_logged(
         self, settings_file: Path, content: bytes, caplog: pytest.LogCaptureFixture
@@ -45,7 +60,7 @@ class TestLoadSettings:
 
 class TestSaveSettings:
     def test_creates_the_folder_and_round_trips(self, settings_file: Path) -> None:
-        settings = Settings(placement=Placement.BOTTOM, default_configuration_address="https://example.org/tools.toml")
+        settings = Settings(Placement.BOTTOM, "https://example.org/tools.toml", DEFAULT_CONFIGURATION_ADDRESS)
 
         save_settings(settings)
 
@@ -67,3 +82,40 @@ class TestSaveSettings:
             save_settings(Settings(placement=Placement.BOTTOM))
 
         assert [record.levelno for record in caplog.records] == [logging.WARNING]
+
+
+OLD_DEFAULT = "https://example.org/old/default_configuration.toml"
+OWN = "https://example.org/own.toml"
+
+
+class TestFollowShippedAddress:
+    @pytest.mark.parametrize(
+        ("address", "shipped", "expected", "ask"),
+        [
+            (None, None, Settings(), False),
+            (OWN, None, Settings(default_configuration_address=OWN), False),
+            (
+                OLD_DEFAULT,
+                OLD_DEFAULT,
+                Settings(Placement.LEFT, DEFAULT_CONFIGURATION_ADDRESS, DEFAULT_CONFIGURATION_ADDRESS),
+                False,
+            ),
+            (
+                DEFAULT_CONFIGURATION_ADDRESS,
+                OLD_DEFAULT,
+                Settings(Placement.LEFT, DEFAULT_CONFIGURATION_ADDRESS, DEFAULT_CONFIGURATION_ADDRESS),
+                False,
+            ),
+            (OWN, OLD_DEFAULT, Settings(Placement.LEFT, OWN, DEFAULT_CONFIGURATION_ADDRESS), True),
+        ],
+        ids=["no-address", "no-shipped-address", "old-default", "new-default", "own-address"],
+    )
+    def test_switches_from_the_old_default_and_asks_once_for_an_own_address(
+        self, settings_file: Path, address: str | None, shipped: str | None, expected: Settings, ask: bool
+    ) -> None:
+        settings = Settings(default_configuration_address=address, shipped_configuration_address=shipped)
+        save_settings(settings)
+
+        assert follow_shipped_address(load_settings()) == (expected, ask)
+        assert load_settings() == expected
+        assert follow_shipped_address(expected) == (expected, False)
