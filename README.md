@@ -36,6 +36,14 @@ The launcher runs on Windows.
 
 4. Start the launcher (see "Start" below) and choose "Start at sign-in" in the strip's menu. The launcher then starts by itself every time you sign in to Windows.
 
+> **Tip: release cooldown.** If your uv settings have a cooldown, that is, uv's `exclude-newer` setting, for example in `%APPDATA%\uv\uv.toml`, uv ignores releases that are newer than the cooldown. The launcher then cannot offer its own new releases right away. To get updates immediately, install the launcher with this command. It exempts only the launcher from the cooldown:
+>
+> ```powershell
+> uv tool install --managed-python --exclude-newer-package perutzms-launcher=false perutzms-launcher
+> ```
+>
+> If the launcher is already installed, add `--reinstall` to the same command; it replaces the installed launcher.
+
 ## Start
 
 Press `Win+R`, type `perutzms-launcher` and press Enter. The strip appears at the left edge of the screen; "Show at" in the strip's menu moves it to the right or bottom edge or into a normal window. With more than one screen, "Show at" > "Screen" chooses which screen the launcher appears on. At a screen edge, "Window behaviour" offers "Always on top", to keep the strip above other windows, and "Auto-hide", to keep it on top but collapse it to a thin line at the edge until the mouse touches it or you activate it from the taskbar.
@@ -50,7 +58,7 @@ Only one launcher runs at a time. If you start it again while its strip is open,
 
 When a newer version of the launcher is available, an arrow appears at the end of the strip. Click it and confirm: the launcher closes, updates itself and starts again, and then says whether the update worked. This can take a few minutes, during which you see nothing of the launcher; don't start it yourself in that time. The launcher looks for a newer version when it starts, once a day while it runs, and when you choose "Refresh" in the strip's menu.
 
-Version 0.1.0 of the launcher cannot update itself, so update it by hand once. To update the launcher by hand, quit it (strip menu, "Quit"), then run in PowerShell:
+To update the launcher by hand, quit it (strip menu, "Quit"), then run in PowerShell:
 
 ```powershell
 uv tool upgrade perutzms-launcher
