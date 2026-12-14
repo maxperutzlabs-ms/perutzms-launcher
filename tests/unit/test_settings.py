@@ -21,8 +21,14 @@ class TestLoadSettings:
 
     @pytest.mark.parametrize(
         "content",
-        [b"placement = \n", b'placement = "top"\n', b"placement = 3\n", b'placement = "\xff"\n'],
-        ids=["invalid-toml", "unknown-placement", "wrong-type", "not-utf-8"],
+        [
+            b"placement = \n",
+            b'placement = "top"\n',
+            b"placement = 3\n",
+            b'placement = "\xff"\n',
+            b'default_configuration_address = "http://example.org/default_configuration.toml"\n',
+        ],
+        ids=["invalid-toml", "unknown-placement", "wrong-type", "not-utf-8", "refused-address"],
     )
     def test_unreadable_file_or_invalid_value_gives_defaults_and_is_logged(
         self, settings_file: Path, content: bytes, caplog: pytest.LogCaptureFixture
@@ -39,10 +45,12 @@ class TestLoadSettings:
 
 class TestSaveSettings:
     def test_creates_the_folder_and_round_trips(self, settings_file: Path) -> None:
-        save_settings(Settings(placement=Placement.BOTTOM))
+        settings = Settings(placement=Placement.BOTTOM, default_configuration_address="https://example.org/tools.toml")
+
+        save_settings(settings)
 
         assert settings_file.is_file()
-        assert load_settings() == Settings(placement=Placement.BOTTOM)
+        assert load_settings() == settings
 
     def test_drops_unknown_keys(self, settings_file: Path) -> None:
         settings_file.parent.mkdir(parents=True)

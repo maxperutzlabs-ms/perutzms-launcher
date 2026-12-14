@@ -13,12 +13,22 @@ import tomllib
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import tomli_w
 
 from perutzms_launcher import system
+from perutzms_launcher.definitions import is_url
 
 _FILE_NAME = "settings.toml"
+
+# Released launchers keep downloading from this address for years. If the file
+# moves, keep a copy at this address, too.
+DEFAULT_CONFIGURATION_ADDRESS = (
+    "https://raw.githubusercontent.com/maxperutzlabs-ms/perutzms-launcher/main/"
+    "src/perutzms_launcher/default_configuration.toml"
+)
+"""The address of the default configuration that ships with the launcher."""
 
 _logger = logging.getLogger(__name__)
 
@@ -40,9 +50,18 @@ class Settings:
 
     Attributes:
         placement: Where the launcher is shown.
+        default_configuration_address: Address of the default configuration,
+            written when the user accepts a download from it or chooses it. None
+            for the address that ships with the launcher.
     """
 
     placement: Placement = Placement.LEFT
+    default_configuration_address: str | None = None
+
+    @property
+    def default_configuration_address_in_use(self) -> str:
+        """The address to download the default configuration from."""
+        return self.default_configuration_address or DEFAULT_CONFIGURATION_ADDRESS
 
 
 def load_settings() -> Settings:
@@ -75,7 +94,17 @@ def load_settings() -> Settings:
             Placement.LEFT.value,
         )
         placement = Placement.LEFT
-    return Settings(placement=placement)
+    address = data.get("default_configuration_address")
+    if address is not None and (
+        not isinstance(address, str) or find_address_problem(address) is not None
+    ):
+        _logger.warning(
+            "Invalid default configuration address in settings file %s, "
+            "using the launcher's own",
+            path,
+        )
+        address = None
+    return Settings(placement=placement, default_configuration_address=address)
 
 
 def save_settings(settings: Settings) -> None:
@@ -89,13 +118,56 @@ def save_settings(settings: Settings) -> None:
         settings: The settings to write.
     """
     path = _settings_path()
+    data = {"placement": settings.placement.value}
+    if settings.default_configuration_address is not None:
+        data["default_configuration_address"] = settings.default_configuration_address
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(
-            tomli_w.dumps({"placement": settings.placement.value}), encoding="utf-8"
-        )
+        path.write_text(tomli_w.dumps(data), encoding="utf-8")
     except OSError:
         _logger.warning("Settings file %s cannot be written", path, exc_info=True)
+
+
+def find_address_problem(address: str) -> str | None:
+    """Return what makes an address unusable for the default configuration, if anything.
+
+    The address must be a public `https` address of ASCII characters, without a
+    user name, password, query or fragment. Addresses are logged, so these rules
+    keep access tokens, such as the `?token=` of a private GitHub file, out of
+    the log.
+
+    Args:
+        address: The address to check.
+
+    Returns:
+        What is wrong, as a message for the user, or None if the address can be
+        used.
+    """
+    if not address.isascii():
+        return (
+            f"The address {address!r} contains characters that an address cannot "
+            "have, such as letters with accents. Copy the address from the address "
+            "bar of the browser, which writes such characters with '%'."
+        )
+    if not is_url(address, {"https"}) or not _has_valid_port(address):
+        return (
+            f"The address {address!r} is not a web address that starts with "
+            "'https://'. Enter the full address of the file."
+        )
+    if "@" in urlsplit(address).netloc or "?" in address or "#" in address:
+        return (
+            "The address must not contain a user name, password, '?' or '#'. The "
+            "launcher can only download public files, without a sign-in."
+        )
+    return None
+
+
+def _has_valid_port(address: str) -> bool:
+    try:
+        _ = urlsplit(address).port
+    except ValueError:
+        return False
+    return True
 
 
 def _settings_path() -> Path:

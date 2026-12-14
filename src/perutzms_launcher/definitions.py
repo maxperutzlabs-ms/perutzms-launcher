@@ -12,6 +12,7 @@ files have been merged, and returns its definition.
 
 from __future__ import annotations
 
+import io
 import re
 import tomllib
 from collections.abc import Callable, Iterable, Mapping
@@ -147,13 +148,39 @@ def load_definition_file(path: Path, level: Level) -> DefinitionFile:
             value of the wrong type or form.
     """
     try:
-        data = tomllib.loads(path.read_text(encoding="utf-8-sig"))
+        content = path.read_bytes()
     except OSError as error:
         raise DefinitionError(
             f"The definition file '{path}' cannot be read. "
             "Check that it exists and that you have access to it.",
             paths=[path],
         ) from error
+    return parse_definition_file(content, path, level)
+
+
+def parse_definition_file(content: bytes, path: Path, level: Level) -> DefinitionFile:
+    """Check the content of a definition file, as `load_definition_file()` does.
+
+    For content that is not read from a file, such as a download. Line breaks
+    are read as from a file.
+
+    Args:
+        content: The content of the definition file.
+        path: Path of the definition file, named in the messages.
+        level: Priority level of the definition file.
+
+    Returns:
+        The package fields that the content sets.
+
+    Raises:
+        DefinitionError: If the content is not UTF-8 text.
+        DefinitionError: If the content is not valid TOML.
+        DefinitionError: If the content contains an unknown field, or a field with
+            a value of the wrong type or form.
+    """
+    try:
+        text = io.TextIOWrapper(io.BytesIO(content), encoding="utf-8-sig").read()
+        data = tomllib.loads(text)
     except UnicodeDecodeError as error:
         raise DefinitionError(
             f"The definition file '{path}' is not saved as UTF-8 text. "
@@ -233,6 +260,17 @@ def canonical_extras(extras: Iterable[str]) -> frozenset[str]:
     `["cli-tools", "gui"]` give the same set.
     """
     return frozenset(canonicalize_name(extra) for extra in extras)
+
+
+def is_url(value: Any, schemes: set[str]) -> bool:
+    """Return whether a value is a web address with one of the schemes and a host."""
+    if not isinstance(value, str) or _has_space(value):
+        return False
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        return False
+    return parts.scheme in schemes and bool(parts.netloc)
 
 
 def find_package_problem(fields: Mapping[str, Any]) -> str | None:
@@ -358,7 +396,7 @@ def _check_source(value: Any) -> str | None:
 
 
 def _check_git_url(value: Any) -> str | None:
-    if not _is_url(value, {"https", "ssh"}):
+    if not is_url(value, {"https", "ssh"}):
         return (
             "must be the address of a git repository that starts with 'https://' "
             f"or 'ssh://', not {value!r}."
@@ -450,7 +488,7 @@ def _check_visible(value: Any) -> str | None:
 
 
 def _check_documentation(value: Any) -> str | None:
-    if not _is_url(value, {"http", "https"}):
+    if not is_url(value, {"http", "https"}):
         return (
             "must be a web address that starts with 'https://' or 'http://', "
             f"not {value!r}."
@@ -466,16 +504,6 @@ def _is_valid_name(value: Any) -> bool:
     except InvalidName:
         return False
     return True
-
-
-def _is_url(value: Any, schemes: set[str]) -> bool:
-    if not isinstance(value, str) or _has_space(value):
-        return False
-    try:
-        parts = urlsplit(value)
-    except ValueError:
-        return False
-    return parts.scheme in schemes and bool(parts.netloc)
 
 
 def _has_space(value: str) -> bool:

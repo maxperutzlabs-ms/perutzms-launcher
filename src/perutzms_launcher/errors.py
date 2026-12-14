@@ -34,6 +34,13 @@ class DefinitionError(LauncherError):
         super().__init__(message)
 
 
+class DefaultConfigurationError(LauncherError):
+    """Raise when a default configuration cannot be downloaded, used or saved.
+
+    The configuration in use stays as it is.
+    """
+
+
 class UvNotFoundError(LauncherError):
     """Raise when the `uv` program is not installed or cannot be found."""
 
