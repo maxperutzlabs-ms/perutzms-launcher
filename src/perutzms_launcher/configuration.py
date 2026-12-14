@@ -116,10 +116,10 @@ def load_default_configuration() -> tuple[DefinitionFile, DefinitionError | None
     except DefinitionError as error:
         _logger.warning("Accepted default configuration not used: %s", error)
         return load_shipped_default_configuration(), DefinitionError(
-            f"The default configuration downloaded earlier ('{path}') cannot be "
-            "read, or is not valid for this version of the launcher. The launcher "
-            "uses the default configuration that it comes with, until a valid one "
-            "is downloaded and accepted. If the launcher offers an update, install "
+            f"The list of tools downloaded earlier ('{path}') cannot be read, or "
+            "is not valid for this version of the launcher. The launcher uses the "
+            "list of tools that it comes with, until a valid one is downloaded "
+            "and accepted. If the launcher offers an update, install "
             "it.",
             paths=[path],
         )
@@ -195,7 +195,7 @@ def accept_default_configuration(
     except OSError as error:
         _logger.warning("Default configuration not stored in %s", path, exc_info=True)
         raise DefaultConfigurationError(
-            f"The new default configuration cannot be saved in '{path}'. Check "
+            f"The new list of tools cannot be saved in '{path}'. Check "
             f"that you have access to the folder. {TRY_AGAIN}"
         ) from error
     _logger.info("Default configuration from %s accepted", download.address)
@@ -246,8 +246,8 @@ def _download(address: str) -> bytes:
         if error.code in {404, 410}:
             raise DefaultConfigurationError(
                 f"There is no file at the address {address!r}. Check the address "
-                "of the default configuration. The launcher can only download "
-                "public files."
+                "of the list of tools. The launcher can only download public "
+                "files."
             ) from error
         raise _connection_error(address) from error
     except (OSError, http.client.HTTPException) as error:
@@ -264,7 +264,7 @@ def _download(address: str) -> bytes:
         raise DefaultConfigurationError(
             f"The address {address!r} forwards to an address that does not start "
             "with 'https://', so the launcher does not use the file. Check the "
-            "address of the default configuration."
+            "address of the list of tools."
         )
     if len(content) > _MAX_DOWNLOAD_SIZE:
         _logger.warning(
@@ -285,16 +285,16 @@ def _order(file: DefinitionFile) -> list[tuple[str, list[str]]]:
 
 def _connection_error(address: str) -> DefaultConfigurationError:
     return DefaultConfigurationError(
-        f"The default configuration cannot be downloaded from {address!r}. Check "
-        "that this computer is connected to the internet. Until then, the launcher "
-        f"keeps the default configuration that it has. {TRY_AGAIN}"
+        f"The list of tools cannot be downloaded from {address!r}. Check that "
+        "this computer is connected to the internet. Until then, the launcher "
+        f"keeps the list of tools that it has. {TRY_AGAIN}"
     )
 
 
 def _not_a_configuration_error(address: str) -> DefaultConfigurationError:
     return DefaultConfigurationError(
-        f"The file at the address {address!r} is not a default configuration that "
-        "this version of the launcher can use. If the address is the page of a "
+        f"The file at the address {address!r} is not a list of tools that this "
+        "version of the launcher can use. If the address is the page of a "
         "file on GitHub, use the address of the file itself: open the page and "
         "click 'Raw'. If the launcher offers an update, install it."
     )

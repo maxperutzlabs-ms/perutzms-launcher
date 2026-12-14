@@ -211,7 +211,7 @@ def describe_changes(
             changes.append(
                 (
                     True,
-                    "The default configuration no longer contains "
+                    "The new list of tools no longer contains "
                     f"{_package_label(package_id, old_package)}. If it is installed, "
                     "it stays installed.",
                 )

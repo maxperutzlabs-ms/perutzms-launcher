@@ -1650,7 +1650,7 @@ OLD_DEFAULT = "https://example.org/old/default_configuration.toml"
 
 @pytest.fixture
 def fake_download(monkeypatch: pytest.MonkeyPatch):
-    """Replace the download of "Default configuration…".
+    """Replace the download of "Tool list source…".
 
     The outcome takes "result", the download or the error to return, and "wait",
     an event the download waits for. Without a result, the real download runs.
@@ -1759,7 +1759,7 @@ class TestDefaultConfigurationAddress:
         dialog = address_dialog(window)
         assert dialog.findChild(QtWidgets.QLineEdit).text() == address
         assert str(error or find_address_problem(address)) in dialog_text(dialog)
-        answer(dialog.findChild(QtWidgets.QDialogButtonBox), "Restore default")
+        answer(dialog.findChild(QtWidgets.QDialogButtonBox), "Facility address")
         assert dialog.findChild(QtWidgets.QLineEdit).text() == DEFAULT_CONFIGURATION_ADDRESS
         answer(dialog.findChild(QtWidgets.QDialogButtonBox), "Cancel")
         assert downloads == [address]
@@ -1822,7 +1822,9 @@ class TestMessages:
             ask_about_list(window, "Title", "Question?", "Details", ("Item 1", "Item 2"), "Accept", lambda: None)
             dialog = changes_dialog(window)
         else:
-            ask_for_text(window, "Title", "Question?", "Details", "value", "default", "Accept", lambda _text: None)
+            ask_for_text(
+                window, "Title", "Question?", "Details", "value", "default", "Default", "Accept", lambda _text: None
+            )
             dialog = address_dialog(window)
         qt_application.processEvents()
 

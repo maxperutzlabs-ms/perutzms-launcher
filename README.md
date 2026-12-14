@@ -66,7 +66,7 @@ uv tool install --managed-python --reinstall perutzms-launcher
 
 The launcher looks for newer versions of the tools together with its own (see "Update"). When a newer version of a tool is available, its icon gets a small arrow in the upper left corner, and its tooltip and information name the new version. To install it, right-click the icon and choose "Update to" that version. "Update" is also offered when no newer version is known; it then installs one if there is one. "Update all" in the strip's menu updates every tool with a newer version, one after another, after one confirmation. If one of them cannot be updated, the others are still updated, and one message at the end names the ones that failed.
 
-The top of the strip's menu shows the launcher's version and says when it last looked for updates, or that it could not, for example without network. The arrows it found before stay while it runs, and it looks again the next day, or when you choose "Refresh". If it says every time that it could not look, the log names the tool, or the default configuration, and the reason, for example a private repository without a sign-in.
+The top of the strip's menu shows the launcher's version and says when it last looked for updates, or that it could not, for example without network. The arrows it found before stay while it runs, and it looks again the next day, or when you choose "Refresh". If it says every time that it could not look, the log names the tool, or the list of tools, and the reason, for example a private repository without a sign-in.
 
 A tool from a git repository follows the newest release tag of the repository that its definition allows, if its definition has no `tag`. A tool with a fixed `tag` in its definition has no "Update"; change its `tag` instead (see [Configuration](https://github.com/maxperutzlabs-ms/perutzms-launcher/blob/main/docs/configuration.md)).
 
@@ -78,13 +78,13 @@ A change of names, descriptions, icons, documentation links, visibility or order
 
 To change a single tool, for example to hide it or to install a certain version, use a definition file of your own (see "Add your own tools"). Don't change the downloaded list, which the launcher keeps as `default_configuration.toml` in the folder `%LOCALAPPDATA%\perutzms\perutzms-launcher`: the next download replaces it, and your own files apply on top of whichever list is in use.
 
-To use a default configuration of your own instead of the facility's, for example one that your group maintains, choose "Default configuration…" in the strip's menu and enter the address of the file. The launcher downloads the file and shows how it differs from the list in use. Only when you accept does it use the file, and from then on it checks that address for changes. Your file replaces the facility's list completely: a tool that is not in it disappears from the strip, unless one of your definition files defines it completely. Remove your settings for tools that are not in the new list: a file that only changes such a tool, for example to hide it, makes the launcher show a message.
+To use a list of tools of your own instead of the facility's, for example one that your group maintains, choose "Tool list source…" in the strip's menu and enter the address of the file. The launcher downloads the file and shows how it differs from the list in use. Only when you accept does it use the file, and from then on it checks that address for changes. Your file replaces the facility's list completely: a tool that is not in it disappears from the strip, unless one of your definition files defines it completely. Remove your settings for tools that are not in the new list: a file that only changes such a tool, for example to hide it, makes the launcher show a message.
 
 - The file has the format of a definition file (see [Configuration](https://github.com/maxperutzlabs-ms/perutzms-launcher/blob/main/docs/configuration.md)), and it must define each of its tools completely, without help from other files.
 - The address must start with `https://`, and anyone must be able to download the file without signing in. The launcher cannot download a file from a private repository.
 - For a file on GitHub, use the address of the file itself, not of its page: open the page of the file and click "Raw", then copy the address from the address bar.
 
-To go back to the facility's list, choose "Default configuration…" again, click "Restore default", and accept.
+To go back to the facility's list, choose "Tool list source…" again, click "Facility address", then "Download", and accept.
 
 If a new version of the launcher downloads the facility's list from a new address, it switches to that address by itself. If you use an address of your own, it asks once whether to switch; cancelling keeps your address. Switching changes only the address: the launcher keeps the list in use until a download from the new address brings changes.
 

@@ -118,6 +118,13 @@ _PARTICIPLE = {
     Action.UNINSTALL: "uninstalled",
 }
 
+_NOTHING_INSTALLED = (
+    "Accepting does not install, update or remove any tool: a new tool is shown "
+    "as not installed, and an installed tool that is no longer in the list or "
+    'in your own definition files appears under "Other installed tools" in the '
+    "menu."
+)
+
 _DONE_DISPLAY_TIME = 5000
 """How long the notice of a finished operation is shown, in milliseconds."""
 
@@ -215,12 +222,12 @@ class StripWindow(QWidget):
     refreshes after a check that applied one directly, and after the user
     accepted one.
 
-    "Default configuration…" in the menu downloads the default configuration
-    from an address that the user enters and shows its changes against the one
-    in use. Only accepting them changes the address and the file. The download
-    keeps the strip busy like a check. When the launcher ships a new address,
-    `check_shipped_address()` asks whether to switch to it from an address of
-    the user's own.
+    "Tool list source…" in the menu downloads the default configuration, the
+    list of tools, from an address that the user enters and shows its changes
+    against the one in use. Only accepting them changes the address and the
+    file. The download keeps the strip busy like a check. When the launcher
+    ships a new address, `check_shipped_address()` asks whether to switch to it
+    from an address of the user's own.
 
     Args:
         settings: The launcher's settings; the placement, screen and behaviour
@@ -349,7 +356,7 @@ class StripWindow(QWidget):
         self.autostart_action.setEnabled(False)
         self.autostart_action.setChecked(autostart_enabled())
         self.autostart_action.triggered.connect(self._set_autostart)
-        self.configuration_action = self.menu.addAction("Default configuration…")
+        self.configuration_action = self.menu.addAction("Tool list source…")
         self.configuration_action.triggered.connect(lambda: self._ask_for_address())
         self.menu.addSeparator()
         self.menu.addAction("Show log").triggered.connect(
@@ -457,14 +464,14 @@ class StripWindow(QWidget):
         ask(
             self,
             TITLE,
-            "Switch to the launcher's new address of the default configuration?",
-            "This version of the launcher downloads the default configuration, "
-            "the list of tools, from a new address:\n"
+            "Switch to the launcher's new address of the facility's list of tools?",
+            "This version of the launcher downloads the facility's list of tools "
+            "from a new address:\n"
             f"{DEFAULT_CONFIGURATION_ADDRESS}\n\n"
             "The launcher uses an address that you chose:\n"
             f"{self._settings.default_configuration_address}\n\n"
             "Switch to use the new address, or cancel to keep yours. You can "
-            'change the address later with "Default configuration…" in the menu.',
+            'change the address later with "Tool list source…" in the menu.',
             "Switch",
             partial(self._answer_address_question, switch=True),
             on_cancel=partial(self._answer_address_question, switch=False),
@@ -941,10 +948,10 @@ class StripWindow(QWidget):
             self,
             TITLE,
             "Accept the changed list of tools?",
-            f"The default configuration at {download.address} has changed. The "
-            "changes listed below need your confirmation. They apply, together "
-            "with any other changes of the file, only when you accept them; "
-            "until then, the launcher keeps the list of tools in use.",
+            f"The list of tools at {download.address} has changed. The changes "
+            "listed below need your confirmation. They apply, together with any "
+            "other changes of the list, only when you accept them; until then, "
+            f"the launcher keeps the list of tools in use. {_NOTHING_INSTALLED}",
             download.changes.descriptions,
             "Accept",
             partial(self._accept_configuration, download),
@@ -977,15 +984,23 @@ class StripWindow(QWidget):
         ask_for_text(
             self,
             TITLE,
-            "Download the default configuration from which address?",
-            "The default configuration is the list of tools that the launcher "
-            "shows. The launcher downloads the file from this address and shows "
-            "how it differs from the default configuration in use. Nothing "
-            "changes until you accept.",
+            "Which list of tools should the launcher use?",
+            "The launcher shows the tools of a list that it downloads from this "
+            "address and keeps up to date. By default, this is the facility's "
+            "list. To use another list, for example one that "
+            "your group maintains, enter the address of its file. The address "
+            "must start with https://, and anyone must be able to download the "
+            "file without signing in. For a file on GitHub, use the address of "
+            'its "Raw" view. "Facility address" fills in the address of the '
+            "facility's list.\n\n"
+            "The launcher shows how the list differs from the one in use, and "
+            "changes nothing until you accept. Your own definition files apply "
+            "on top of either list.",
             self._settings.default_configuration_address_in_use
             if address is None
             else address,
             DEFAULT_CONFIGURATION_ADDRESS,
+            "Facility address",
             "Download",
             self._download_configuration,
             problem,
@@ -1019,21 +1034,22 @@ class StripWindow(QWidget):
         self._download_finished()
         if download.changes.descriptions:
             details = (
-                "The launcher downloaded the default configuration from "
-                f"{download.address}. The changes listed below, together with any "
-                "other changes of the file, apply only when you accept them; until "
-                "then, the launcher keeps the list of tools in use."
+                f"If you accept, the strip shows the tools of the list at "
+                f"{download.address}, with the changes listed below, instead of "
+                "the list in use. From then on, the launcher keeps the list up to "
+                "date from this address, until you choose another one. "
+                f"{_NOTHING_INSTALLED}"
             )
         else:
             details = (
-                f"The default configuration at {download.address} has the same "
-                "tools as the default configuration in use. Accept to use the "
-                "file at this address from now on."
+                f"The list at {download.address} has the same tools as the list "
+                "in use. If you accept, the launcher keeps the list up to date "
+                "from this address, until you choose another one."
             )
         ask_about_list(
             self,
             TITLE,
-            "Use this default configuration?",
+            "Use this list of tools?",
             details,
             download.changes.descriptions or ("No changes to the tools.",),
             "Accept",

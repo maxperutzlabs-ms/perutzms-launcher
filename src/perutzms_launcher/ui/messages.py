@@ -164,14 +164,15 @@ def ask_for_text(
     details: str,
     text: str,
     default: str,
+    default_text: str,
     accept_text: str,
     on_accept: Callable[[str], None],
     problem: str | None = None,
 ) -> None:
     """Ask the user for a line of text, without waiting for the answer.
 
-    A button "Restore default" fills in the default. All texts are shown as
-    plain text.
+    A button labelled `default_text` fills in the default. All texts are shown
+    as plain text.
 
     Args:
         parent: The widget that the dialog belongs to.
@@ -179,7 +180,9 @@ def ask_for_text(
         question: The question, in a short sentence.
         details: What happens when the user accepts.
         text: The text filled in.
-        default: The text that "Restore default" fills in.
+        default: The text that the button `default_text` fills in.
+        default_text: Text of the button that fills in the default, such as
+            "Facility address".
         accept_text: Text of the button that accepts, such as "Download".
         on_accept: Called with the text, without spaces around it, when the user
             accepts. Nothing is called on cancel.
@@ -190,7 +193,7 @@ def ask_for_text(
     texts = (question, details) if problem is None else (problem, question, details)
     dialog, buttons = _question_dialog(parent, title, texts, field, accept_text)
     buttons.addButton(
-        "Restore default", QDialogButtonBox.ButtonRole.ResetRole
+        default_text, QDialogButtonBox.ButtonRole.ResetRole
     ).clicked.connect(lambda: field.setText(default))
     dialog.accepted.connect(lambda: on_accept(field.text().strip()))
     dialog.resize(_DIALOG_SIZE.width(), dialog.sizeHint().height())
