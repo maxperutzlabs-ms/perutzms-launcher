@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.2.0] - 2026-12-14
 
 To get this version from 0.1.0, update the launcher by hand once (see [Update](https://github.com/maxperutzlabs-ms/perutzms-launcher#update)); later versions are offered by the launcher itself.
 

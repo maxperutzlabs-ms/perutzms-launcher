@@ -1,6 +1,6 @@
 [project]
 name = "perutzms-launcher"
-version = "0.1.0"
+version = "0.2.0"
 description = "Desktop launcher to install, launch and update the Python tools of the Max Perutz Labs mass spectrometry facility"
 readme = "README.md"
 license = "Apache-2.0"
