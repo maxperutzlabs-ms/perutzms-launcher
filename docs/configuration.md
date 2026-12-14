@@ -111,11 +111,14 @@ A field cannot be removed by a file of a higher level, only replaced. The one ex
 
 ### Conflicts
 
-The launcher does not use a package, and shows the problem, if:
+The settings of a level do not apply to a package, and the launcher shows the problem, if:
 
-- two files of the same level set the same field of the package to different values. Set the field in only one of these files, or set it to the same value in all of them. Version constraints and extras count as equal if they mean the same, for example `">=0.3, <0.4"` and `"<0.4,>=0.3"`.
-- two packages with different IDs install the same Python package (`distribution`). To change a package, use its package ID; do not define it again under another ID.
-- the package is incomplete or contradictory after all files are combined, for example because no file sets its `distribution`, or because two of your files set `tag` and `version` of the same package.
+- two files of the level set the same field of the package to different values. Set the field in only one of these files, or set it to the same value in all of them. Version constraints and extras count as equal if they mean the same, for example `">=0.3, <0.4"` and `"<0.4,>=0.3"`.
+- the package is incomplete or contradictory after the files of the level are combined with those below, for example because your file sets `tag` for a package from PyPI, or because two of your files set `tag` and `version` of the same package. A file that defines only part of a package is fine as long as all files together complete it.
+
+The message names the files and the settings that are not applied. The launcher then uses the package as the levels below define it, for example as the built-in configuration defines it, so the tool stays in the strip. If no level below defines a complete package, the package is not used.
+
+The launcher also does not use two packages with different IDs that install the same Python package (`distribution`). To change a package, use its package ID; do not define it again under another ID.
 
 The other packages can still be used.
 

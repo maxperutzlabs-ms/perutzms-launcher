@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- A tool no longer disappears from the strip when your own definition files change it in a way that does not work, for example two of your files that set its `version` to different values, or a `tag` for a tool from PyPI. The launcher ignores your settings for that tool, uses it as the built-in configuration defines it, and shows a message that names the files and settings it did not apply. See [Conflicts](https://github.com/maxperutzlabs-ms/perutzms-launcher/blob/main/docs/configuration.md#conflicts).
+
 ## [0.2.0] - 2026-12-14
 
 To get this version from 0.1.0, update the launcher by hand once (see [Update](https://github.com/maxperutzlabs-ms/perutzms-launcher#update)); later versions are offered by the launcher itself.

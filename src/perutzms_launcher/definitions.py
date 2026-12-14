@@ -193,7 +193,7 @@ def build_package(
             no `name`.
     """
     files = tuple(files)
-    problem = _find_package_problem(fields)
+    problem = find_package_problem(fields)
     if problem is not None:
         names = ", ".join(file.display_name for file in files)
         raise DefinitionError(
@@ -233,6 +233,50 @@ def canonical_extras(extras: Iterable[str]) -> frozenset[str]:
     `["cli-tools", "gui"]` give the same set.
     """
     return frozenset(canonicalize_name(extra) for extra in extras)
+
+
+def find_package_problem(fields: Mapping[str, Any]) -> str | None:
+    """Return what makes a merged package incomplete or contradictory, if anything.
+
+    Args:
+        fields: Fields of the package, merged from the definition files to check
+            and checked by `load_definition_file()`.
+
+    Returns:
+        What is wrong, as a message for the user, or None if the package is
+        complete.
+    """
+    if "distribution" not in fields:
+        return "Add the field 'distribution' with the name of the package to install."
+    if "source" not in fields:
+        return "Add the field 'source' with the value 'pypi' or 'git'."
+    if fields["source"] == Source.GIT:
+        if "url" not in fields:
+            return "A git source needs the field 'url' with the repository address."
+        if "tag" in fields and "version" in fields:
+            return (
+                "A git source installs either the release tag in 'tag', or the "
+                "newest release tag that 'version' allows. Remove one of the two "
+                "fields."
+            )
+    else:
+        present = [key for key in ("url", "tag") if key in fields]
+        if present:
+            names = " and ".join(repr(key) for key in present)
+            return f"A PyPI source has no repository, so it cannot have {names}."
+    applications = fields.get("applications", {})
+    if not applications:
+        return (
+            "Add at least one application, in a table "
+            "[packages.<package ID>.applications.<application ID>]."
+        )
+    for application_id, application in applications.items():
+        if "name" not in application:
+            return (
+                f"The application {application_id!r} has no field 'name'. "
+                "Add the name to show in the launcher."
+            )
+    return None
 
 
 def _check_file(data: dict[str, Any], path: Path) -> dict[str, dict[str, Any]]:
@@ -292,40 +336,6 @@ def _raise_invalid(path: Path, location: str, detail: str) -> NoReturn:
         f"The definition file '{path}' is invalid. {location}, {detail}",
         paths=[path],
     )
-
-
-def _find_package_problem(fields: Mapping[str, Any]) -> str | None:
-    if "distribution" not in fields:
-        return "Add the field 'distribution' with the name of the package to install."
-    if "source" not in fields:
-        return "Add the field 'source' with the value 'pypi' or 'git'."
-    if fields["source"] == Source.GIT:
-        if "url" not in fields:
-            return "A git source needs the field 'url' with the repository address."
-        if "tag" in fields and "version" in fields:
-            return (
-                "A git source installs either the release tag in 'tag', or the "
-                "newest release tag that 'version' allows. Remove one of the two "
-                "fields."
-            )
-    else:
-        present = [key for key in ("url", "tag") if key in fields]
-        if present:
-            names = " and ".join(repr(key) for key in present)
-            return f"A PyPI source has no repository. Remove {names}."
-    applications = fields.get("applications", {})
-    if not applications:
-        return (
-            "Add at least one application, in a table "
-            "[packages.<package ID>.applications.<application ID>]."
-        )
-    for application_id, application in applications.items():
-        if "name" not in application:
-            return (
-                f"The application {application_id!r} has no field 'name'. "
-                "Add the name to show in the launcher."
-            )
-    return None
 
 
 _BARE_NAME_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
