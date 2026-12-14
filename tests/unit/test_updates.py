@@ -1,4 +1,4 @@
-"""Unit tests for finding updates of the launcher and the configured packages."""
+"""Unit tests for finding updates of the launcher, the configured packages and the default configuration."""
 
 from __future__ import annotations
 
@@ -8,8 +8,9 @@ from pathlib import Path
 
 import pytest
 from packaging.specifiers import SpecifierSet
+from perutzms_launcher.configuration import DownloadedConfiguration, accepted_default_configuration_path
 from perutzms_launcher.definitions import ApplicationDefinition, PackageDefinition, Source
-from perutzms_launcher.errors import UvError, UvTimeoutError
+from perutzms_launcher.errors import DefaultConfigurationError, UvError, UvNotFoundError, UvTimeoutError
 from perutzms_launcher.installed import (
     GitRequirement,
     InstalledTool,
@@ -17,8 +18,13 @@ from perutzms_launcher.installed import (
     Requirement,
     UrlRequirement,
 )
+from perutzms_launcher.merge import ConfigurationChanges
 from perutzms_launcher.reconcile import PackageState, PackageStatus
+from perutzms_launcher.settings import load_settings
 from perutzms_launcher.updates import PackageUpdate, UpdateCheck, check_for_updates
+
+ADDRESS = "https://example.org/default_configuration.toml"
+CONTENT = b'[packages.demo]\nsource = "pypi"\n'
 
 APPLICATIONS = {
     "app": ApplicationDefinition(
@@ -97,6 +103,12 @@ def fake_git(monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str, str | Exception
     return repositories, asked
 
 
+def downloaded(*, is_new: bool = True, needs_confirmation: bool = False) -> DownloadedConfiguration:
+    return DownloadedConfiguration(
+        ADDRESS, CONTENT, is_new, ConfigurationChanges(needs_confirmation, ("Changed.",) if is_new else ())
+    )
+
+
 def uv_error(error_class: type[UvError] = UvError) -> UvError:
     return error_class("failed", command=["git"], returncode=None, stdout="", stderr="")
 
@@ -113,7 +125,9 @@ class TestCheckForUpdates:
         requirement = None if version is None else SpecifierSet(version)
         fake_outdated(*([] if latest is None else [tool("Demo_Tool", requirement, latest=latest)]))
 
-        check = check_for_updates([status(package("demo-tool", version=version), tool("Demo_Tool", requirement))])
+        check = check_for_updates(
+            [status(package("demo-tool", version=version), tool("Demo_Tool", requirement))], ADDRESS
+        )
 
         expected_updates = {} if expected is None else {"demo-tool": PackageUpdate(Source.PYPI, expected)}
         assert check == UpdateCheck(updates=expected_updates, failed=(), launcher=None, launcher_failed=False)
@@ -125,7 +139,7 @@ class TestCheckForUpdates:
         same = git_status("same", "https://a.example/same")
         fake_outdated()
 
-        check = check_for_updates([newer, same])
+        check = check_for_updates([newer, same], ADDRESS)
 
         assert check.updates == {"newer": PackageUpdate(Source.GIT, "v1.1")}
         assert check.failed == ()
@@ -142,7 +156,7 @@ class TestCheckForUpdates:
     def test_does_not_check_packages_without_update(self, fake_outdated, fake_git, skipped) -> None:
         fake_outdated(tool("changed", latest="2.0"))
 
-        check = check_for_updates([skipped])
+        check = check_for_updates([skipped], ADDRESS)
 
         assert (check.updates, check.failed, fake_git[1]) == ({}, (), [])
 
@@ -151,7 +165,7 @@ class TestCheckForUpdates:
         fake_git[0]["https://a.example/newer"] = "v2.0"
 
         check = check_for_updates(
-            [status(package("pypi"), tool("pypi")), git_status("newer", "https://a.example/newer")]
+            [status(package("pypi"), tool("pypi")), git_status("newer", "https://a.example/newer")], ADDRESS
         )
 
         assert check == UpdateCheck(
@@ -172,7 +186,7 @@ class TestCheckForUpdates:
             }
         )
 
-        check = check_for_updates([git_status(url.rsplit("/", 1)[1], url) for url in repositories])
+        check = check_for_updates([git_status(url.rsplit("/", 1)[1], url) for url in repositories], ADDRESS)
 
         assert check.updates == {"other": PackageUpdate(Source.GIT, "v2.0")}
         assert check.failed == ("private", "slow", "skipped")
@@ -185,7 +199,35 @@ class TestCheckForUpdates:
         monkeypatch.setattr(sys, "prefix", str(tmp_path))
         fake_outdated(launcher)
 
-        assert check_for_updates([]).launcher == launcher
+        assert check_for_updates([], ADDRESS).launcher == launcher
+
+    @pytest.mark.parametrize(
+        ("download", "expected"),
+        [
+            (downloaded(is_new=False), UpdateCheck({}, (), None, True)),
+            (
+                downloaded(needs_confirmation=True),
+                UpdateCheck({}, (), None, True, configuration=downloaded(needs_confirmation=True)),
+            ),
+            (downloaded(), UpdateCheck({}, (), None, True, configuration_applied=True)),
+            (DefaultConfigurationError("failed"), UpdateCheck({}, (), None, True, configuration_failed=True)),
+        ],
+        ids=["same", "needs-confirmation", "applies-directly", "failed"],
+    )
+    def test_checks_the_default_configuration_also_without_uv(
+        self, fake_outdated, default_configuration_download, download, expected
+    ) -> None:
+        fake_outdated(error=UvNotFoundError("uv is missing"))
+        default_configuration_download["outcome"] = download
+
+        check = check_for_updates([], ADDRESS)
+
+        assert check == expected
+        stored = accepted_default_configuration_path()
+        assert stored.is_file() == expected.configuration_applied
+        if expected.configuration_applied:
+            assert stored.read_bytes() == CONTENT
+            assert load_settings().default_configuration_address == ADDRESS
 
 
 class TestPackageUpdate:

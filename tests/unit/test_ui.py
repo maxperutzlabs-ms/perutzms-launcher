@@ -18,7 +18,7 @@ from perutzms_launcher.definitions import Source
 from perutzms_launcher.errors import TRY_AGAIN, AutostartError, LaunchError, UvError, UvNotFoundError
 from perutzms_launcher.installed import InstalledTool, InstalledTools
 from perutzms_launcher.reconcile import PackageState, PackageStatus
-from perutzms_launcher.settings import Placement, Settings, load_settings
+from perutzms_launcher.settings import DEFAULT_CONFIGURATION_ADDRESS, Placement, Settings, load_settings
 from perutzms_launcher.strip import Action
 from perutzms_launcher.updates import PackageUpdate, UpdateCheck
 
@@ -86,7 +86,7 @@ def fake_update(monkeypatch: pytest.MonkeyPatch):
     calls: list[list[str]] = []
     outcome: dict[str, object] = {}
 
-    def check_for_updates(statuses: tuple[PackageStatus, ...]) -> UpdateCheck:
+    def check_for_updates(statuses: tuple[PackageStatus, ...], configuration_address: str) -> UpdateCheck:
         calls.append([status.package.id for status in statuses])
         if "wait" in outcome:
             outcome["wait"].wait(5)
@@ -95,6 +95,7 @@ def fake_update(monkeypatch: pytest.MonkeyPatch):
             failed=outcome.get("failed", ()),
             launcher=outcome.get("launcher"),
             launcher_failed=outcome.get("launcher_failed", False),
+            configuration_applied=outcome.get("configuration_applied", False),
         )
 
     monkeypatch.setattr("perutzms_launcher.ui.window.check_for_updates", check_for_updates)
@@ -830,6 +831,17 @@ class TestToolUpdates:
         assert window.check_status_action.isVisible()
         assert not window.check_status_action.isEnabled()
         assert window.check_status_action.text().startswith("Could not check for updates")
+
+    def test_placement_keeps_the_address_of_a_configuration_applied_by_the_check(
+        self, fake_installed, fake_update, refreshed
+    ) -> None:
+        fake_installed()
+        fake_update[1]["configuration_applied"] = True
+        window = refreshed()
+
+        window.choose_placement(Placement.BOTTOM)
+
+        assert load_settings() == Settings(Placement.BOTTOM, DEFAULT_CONFIGURATION_ADDRESS)
 
     def test_update_of_a_package_following_tags_applies_its_definition(
         self, fake_installed, refreshed, user_config_directory

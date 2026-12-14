@@ -411,12 +411,23 @@ class StripWindow(QWidget):
         packages = () if self._state is None else self._state.packages
         run_in_background(
             self,
-            partial(check_for_updates, packages),
+            partial(
+                check_for_updates,
+                packages,
+                self._settings.default_configuration_address_in_use,
+            ),
             self._show_updates,
             self._update_check_failed,
         )
 
     def _show_updates(self, check: UpdateCheck) -> None:
+        if check.configuration_applied:
+            self._settings = replace(
+                self._settings,
+                default_configuration_address=(
+                    self._settings.default_configuration_address_in_use
+                ),
+            )
         self._known = strip.known_updates(self._known, check)
         self._checked_at = datetime.now()
         update = self._launcher_update()

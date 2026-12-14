@@ -8,6 +8,8 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from perutzms_launcher.configuration import DownloadedConfiguration
+from perutzms_launcher.merge import ConfigurationChanges
 
 _TESTS_ROOT = Path(__file__).resolve().parent
 TEST_RUN_KEY = r"Software\perutzms-launcher-tests\Run"
@@ -52,6 +54,25 @@ def user_log_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Itera
         logger.removeHandler(handler)
         handler.close()
     logger.setLevel(level)
+
+
+@pytest.fixture(autouse=True)
+def default_configuration_download(monkeypatch: pytest.MonkeyPatch) -> dict[str, DownloadedConfiguration | Exception]:
+    """Replace the download in the check for updates; by default it finds the default configuration in use.
+
+    Autouse, so that no test that runs the real check downloads from the internet. Set the key "outcome" to the
+    download or the error to return.
+    """
+    outcome: dict[str, DownloadedConfiguration | Exception] = {}
+
+    def download_default_configuration(address: str) -> DownloadedConfiguration:
+        result = outcome.get("outcome", DownloadedConfiguration(address, b"", False, ConfigurationChanges(False, ())))
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    monkeypatch.setattr("perutzms_launcher.updates.download_default_configuration", download_default_configuration)
+    return outcome
 
 
 @pytest.fixture(autouse=True)

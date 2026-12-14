@@ -6,9 +6,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from perutzms_launcher.configuration import DownloadedConfiguration
 from perutzms_launcher.definitions import Source
 from perutzms_launcher.errors import UvError, UvNotFoundError
 from perutzms_launcher.installed import GitRequirement, InstalledTool, InstalledTools, Requirement
+from perutzms_launcher.merge import ConfigurationChanges
 from perutzms_launcher.reconcile import PackageState
 from perutzms_launcher.strip import (
     Action,
@@ -247,9 +249,12 @@ class TestUpdates:
 
         assert {app.update for app in result.applications if app.package.id == "demo"} == {update if shown else None}
 
-    @pytest.mark.parametrize("launcher_failed", [False, True])
-    def test_failed_packages_and_launcher_keep_their_previous_update(self, launcher_failed) -> None:
+    @pytest.mark.parametrize("failing", ["", "launcher", "configuration"])
+    def test_failed_packages_launcher_and_configuration_keep_their_previous_update(self, failing) -> None:
         launcher = tool("perutzms-launcher", extras=())
+        configuration = DownloadedConfiguration(
+            "https://example.org/default_configuration.toml", b"", True, ConfigurationChanges(True, ("Changed.",))
+        )
         previous = UpdateCheck(
             updates={
                 "failed": PackageUpdate(Source.PYPI, "1.1"),
@@ -259,32 +264,46 @@ class TestUpdates:
             failed=(),
             launcher=launcher,
             launcher_failed=False,
+            configuration=configuration,
         )
         check = UpdateCheck(
             updates={"found": PackageUpdate(Source.PYPI, "1.2")},
             failed=("failed", "new"),
             launcher=None,
-            launcher_failed=launcher_failed,
+            launcher_failed=failing == "launcher",
+            configuration_failed=failing == "configuration",
         )
 
         result = known_updates(previous, check)
 
         assert result.updates == {"failed": previous.updates["failed"], "found": PackageUpdate(Source.PYPI, "1.2")}
-        assert result.launcher is (launcher if launcher_failed else None)
-        assert (result.failed, result.launcher_failed) == (check.failed, launcher_failed)
+        assert result.launcher is (launcher if failing == "launcher" else None)
+        assert result.configuration is (configuration if failing == "configuration" else None)
+        assert (result.failed, result.launcher_failed, result.configuration_failed) == (
+            check.failed,
+            check.launcher_failed,
+            check.configuration_failed,
+        )
         assert known_updates(None, check) is check
 
     @pytest.mark.parametrize(
-        ("failed", "launcher_failed", "day", "failure", "when"),
+        ("failed", "failing", "day", "failure", "when"),
         [
-            ((), False, 11, False, "at 14:05"),
-            (("demo",), False, 11, True, "at 14:05"),
-            ((), True, 11, True, "at 14:05"),
-            ((), False, 10, False, "at 2026-12-10 14:05"),
+            ((), "", 11, False, "at 14:05"),
+            (("demo",), "", 11, True, "at 14:05"),
+            ((), "launcher", 11, True, "at 14:05"),
+            ((), "configuration", 11, True, "at 14:05"),
+            ((), "", 10, False, "at 2026-12-10 14:05"),
         ],
     )
-    def test_status_tells_when_and_whether_the_check_failed(self, failed, launcher_failed, day, failure, when) -> None:
-        check = UpdateCheck(updates={}, failed=failed, launcher=None, launcher_failed=launcher_failed)
+    def test_status_tells_when_and_whether_the_check_failed(self, failed, failing, day, failure, when) -> None:
+        check = UpdateCheck(
+            updates={},
+            failed=failed,
+            launcher=None,
+            launcher_failed=failing == "launcher",
+            configuration_failed=failing == "configuration",
+        )
 
         status = check_status(
             check, datetime(2026, 12, day, 14, 5, tzinfo=UTC), now=datetime(2026, 12, 11, 18, 0, tzinfo=UTC)

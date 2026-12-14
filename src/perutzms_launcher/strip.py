@@ -175,9 +175,9 @@ def refresh() -> StripState:
 def known_updates(previous: UpdateCheck | None, check: UpdateCheck) -> UpdateCheck:
     """Combine the result of a check for updates with the updates known before.
 
-    A package whose check failed keeps the update known before, and so does the
-    launcher, so that a check without network does not remove the badges or the
-    launcher's update notice.
+    A package whose check failed keeps the update known before, and so do the
+    launcher and the default configuration, so that a check without network
+    does not remove the badges or the notices.
 
     Args:
         previous: The updates known before the check, or None before the first
@@ -198,6 +198,11 @@ def known_updates(previous: UpdateCheck | None, check: UpdateCheck) -> UpdateChe
         check,
         updates={**kept, **check.updates},
         launcher=previous.launcher if check.launcher_failed else check.launcher,
+        configuration=(
+            previous.configuration
+            if check.configuration_failed
+            else check.configuration
+        ),
     )
 
 
@@ -278,11 +283,11 @@ def check_status(check: UpdateCheck, checked_at: datetime, now: datetime) -> str
 
     Returns:
         A sentence for the strip menu that says whether the check failed for
-        the launcher or for any package.
+        the launcher, for any package or for the default configuration.
     """
     time_format = "%H:%M" if checked_at.date() == now.date() else "%Y-%m-%d %H:%M"
     when = checked_at.strftime(time_format)
-    if check.failed or check.launcher_failed:
+    if check.failed or check.launcher_failed or check.configuration_failed:
         return f"Could not check for updates at {when}. The log has the details."
     return f"Updates checked at {when}"
 

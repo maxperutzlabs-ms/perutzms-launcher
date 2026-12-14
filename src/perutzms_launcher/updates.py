@@ -1,10 +1,11 @@
-"""Finding updates of the launcher and the configured packages.
+"""Finding updates of the launcher, the packages and the default configuration.
 
 One check asks `uv tool list --outdated` once, for the launcher and every package
 from a package index, then lists the tags of the git repository of every package
-that follows release tags. A failure fails only the packages it concerns: a failed
-`uv` call fails the launcher and the packages from a package index, a failed git
-call only its package. Failures are logged.
+that follows release tags, and downloads the default configuration. A failure
+fails only what it concerns: a failed `uv` call fails the launcher and the
+packages from a package index, a failed git call only its package, a failed
+download only the default configuration. Failures are logged.
 """
 
 from __future__ import annotations
@@ -18,8 +19,18 @@ from packaging.utils import canonicalize_name
 from packaging.version import Version
 
 from perutzms_launcher import git
+from perutzms_launcher.configuration import (
+    DownloadedConfiguration,
+    accept_default_configuration,
+    download_default_configuration,
+)
 from perutzms_launcher.definitions import PackageDefinition, Source
-from perutzms_launcher.errors import UvError, UvNotFoundError, UvTimeoutError
+from perutzms_launcher.errors import (
+    DefaultConfigurationError,
+    UvError,
+    UvNotFoundError,
+    UvTimeoutError,
+)
 from perutzms_launcher.installed import (
     GitRequirement,
     InstalledTool,
@@ -27,6 +38,7 @@ from perutzms_launcher.installed import (
 )
 from perutzms_launcher.reconcile import PackageState, PackageStatus
 from perutzms_launcher.self_update import find_update
+from perutzms_launcher.settings import load_settings
 
 _VERB = "checked for updates"
 
@@ -79,16 +91,27 @@ class UpdateCheck:
         launcher: The installed launcher if a newer version of it is available,
             as `self_update.find_update()` returns it, otherwise None.
         launcher_failed: Whether the check for a newer launcher failed.
+        configuration: A new default configuration that waits for the user's
+            confirmation, otherwise None.
+        configuration_applied: Whether a new default configuration that needs
+            no confirmation was saved. It applies from the next refresh.
+        configuration_failed: Whether downloading or saving the default
+            configuration failed.
     """
 
     updates: Mapping[str, PackageUpdate]
     failed: tuple[str, ...]
     launcher: InstalledTool | None
     launcher_failed: bool
+    configuration: DownloadedConfiguration | None = None
+    configuration_applied: bool = False
+    configuration_failed: bool = False
 
 
-def check_for_updates(statuses: Iterable[PackageStatus]) -> UpdateCheck:
-    """Find newer versions of the launcher and of the given packages.
+def check_for_updates(
+    statuses: Iterable[PackageStatus], configuration_address: str
+) -> UpdateCheck:
+    """Find newer versions of the launcher, the packages and the default configuration.
 
     Only packages that are installed as configured are checked, from a package
     index or from git following release tags. A package from a package index has
@@ -102,11 +125,15 @@ def check_for_updates(statuses: Iterable[PackageStatus]) -> UpdateCheck:
     the same host fail without asking git, so that a network that drops
     connections silently does not add a timeout per package.
 
+    A new default configuration that needs no confirmation is accepted at once,
+    also when `uv` is missing; one that needs a confirmation is only returned.
+
     Args:
         statuses: The configured packages with their state.
+        configuration_address: The address of the default configuration in use.
 
     Returns:
-        The updates found, and the packages and launcher whose check failed.
+        The updates found, and what failed.
     """
     try:
         outdated = read_installed_tools(outdated=True)
@@ -155,12 +182,27 @@ def check_for_updates(statuses: Iterable[PackageStatus]) -> UpdateCheck:
             continue
         if tag is not None:
             updates[package.id] = PackageUpdate(Source.GIT, tag)
-    return UpdateCheck(
+    check = UpdateCheck(
         updates=updates,
         failed=tuple(failed),
         launcher=None if outdated is None else find_update(outdated),
         launcher_failed=outdated is None,
     )
+    try:
+        return _check_default_configuration(check, configuration_address)
+    except DefaultConfigurationError as error:
+        _logger.warning("The check of the default configuration failed: %s", error)
+        return replace(check, configuration_failed=True)
+
+
+def _check_default_configuration(check: UpdateCheck, address: str) -> UpdateCheck:
+    download = download_default_configuration(address)
+    if not download.is_new:
+        return check
+    if download.changes.needs_confirmation:
+        return replace(check, configuration=download)
+    accept_default_configuration(download, load_settings())
+    return replace(check, configuration_applied=True)
 
 
 def _newer_tag(package: PackageDefinition, url: str, tool: InstalledTool) -> str | None:
