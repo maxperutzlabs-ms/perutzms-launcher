@@ -38,7 +38,7 @@ The launcher runs on Windows.
 
 ## Start
 
-Press `Win+R`, type `perutzms-launcher` and press Enter. The strip appears at the left edge of the screen; "Show at" in the strip's menu moves it to the bottom edge or into a normal window. With more than one screen, "Show at" > "Screen" chooses which screen the launcher appears on. At a screen edge, "Window behaviour" offers "Always on top", to keep the strip above other windows, and "Auto-hide", to keep it on top but collapse it to a thin line at the edge until the mouse touches it or you activate it from the taskbar.
+Press `Win+R`, type `perutzms-launcher` and press Enter. The strip appears at the left edge of the screen; "Show at" in the strip's menu moves it to the right or bottom edge or into a normal window. With more than one screen, "Show at" > "Screen" chooses which screen the launcher appears on. At a screen edge, "Window behaviour" offers "Always on top", to keep the strip above other windows, and "Auto-hide", to keep it on top but collapse it to a thin line at the edge until the mouse touches it or you activate it from the taskbar.
 
 If Windows says that it cannot find `perutzms-launcher`, sign out of Windows and sign in again, then try once more.
 

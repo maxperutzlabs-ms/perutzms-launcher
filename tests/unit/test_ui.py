@@ -336,6 +336,7 @@ class TestStripWindow:
             (Placement.BOTTOM, QtWidgets.QBoxLayout.Direction.LeftToRight, True),
             (Placement.WINDOW, QtWidgets.QBoxLayout.Direction.LeftToRight, False),
             (Placement.LEFT, QtWidgets.QBoxLayout.Direction.TopToBottom, True),
+            (Placement.RIGHT, QtWidgets.QBoxLayout.Direction.TopToBottom, True),
         ],
     )
     def test_placement_chosen_in_the_menu_is_applied_and_saved(
@@ -360,6 +361,9 @@ class TestStripWindow:
         assert bool(window.windowFlags() & QtCore.Qt.WindowType.FramelessWindowHint) is frameless
         if placement == Placement.LEFT:
             assert window.x() == area.left()
+            assert window.y() == area.top() + (area.height() - window.height()) // 2
+        elif placement == Placement.RIGHT:
+            assert window.x() + window.width() == area.left() + area.width()
             assert window.y() == area.top() + (area.height() - window.height()) // 2
         elif placement == Placement.BOTTOM:
             assert window.x() == area.left() + (area.width() - window.width()) // 2
@@ -409,7 +413,7 @@ class TestStripWindow:
         assert load_settings() == Settings(placement=Placement.BOTTOM, behaviour=Behaviour.NORMAL)
         shiboken6.delete(window)
 
-    @pytest.mark.parametrize("placement", [Placement.LEFT, Placement.BOTTOM])
+    @pytest.mark.parametrize("placement", [Placement.LEFT, Placement.RIGHT, Placement.BOTTOM])
     def test_auto_hide_collapses_after_startup_follows_resize_and_clears_when_switched(
         self, qt_application, fake_installed, fake_update, manual_hide_timer, placement: Placement
     ) -> None:
@@ -426,24 +430,22 @@ class TestStripWindow:
         assert window._hide_timer.interval() == window_module._AUTO_HIDE_START_DELAY
         fire_hide_timer(window)
         edge = window_module._AUTO_HIDE_EDGE_WIDTH
-        expected = (
-            QtCore.QRect(0, 0, edge, window.height())
-            if placement == Placement.LEFT
-            else QtCore.QRect(0, window.height() - edge, window.width(), edge)
-        )
-        assert window.mask().boundingRect() == expected
+
+        def edge_rect() -> QtCore.QRect:
+            if placement == Placement.LEFT:
+                return QtCore.QRect(0, 0, edge, window.height())
+            if placement == Placement.RIGHT:
+                return QtCore.QRect(window.width() - edge, 0, edge, window.height())
+            return QtCore.QRect(0, window.height() - edge, window.width(), edge)
+
+        assert window.mask().boundingRect() == edge_rect()
 
         old_size = window.size()
         outcome["configuration"] = NEW_CONFIGURATION
         window._check_timer.timeout.emit()
         wait_until(qt_application, lambda: window.configuration_notice.isVisibleTo(window))
         wait_until(qt_application, lambda: window.size() != old_size)
-        resized = (
-            QtCore.QRect(0, 0, edge, window.height())
-            if placement == Placement.LEFT
-            else QtCore.QRect(0, window.height() - edge, window.width(), edge)
-        )
-        assert window.mask().boundingRect() == resized
+        assert window.mask().boundingRect() == edge_rect()
 
         window.placement_actions[Placement.WINDOW].trigger()
         qt_application.processEvents()
@@ -466,6 +468,35 @@ class TestStripWindow:
         wait_until(qt_application, window.isActiveWindow)
         fire_hide_timer(window)
         assert not window.mask().isEmpty()
+        shiboken6.delete(window)
+
+    @pytest.mark.parametrize("collapsed", [False, True])
+    @pytest.mark.parametrize("placement", [Placement.LEFT, Placement.RIGHT, Placement.BOTTOM])
+    def test_done_notice_opens_beside_the_visible_strip_towards_the_screen(
+        self, qt_application, fake_installed, manual_hide_timer, placement: Placement, collapsed: bool
+    ) -> None:
+        fake_installed()
+        behaviour = Behaviour.AUTO_HIDE if collapsed else Behaviour.NORMAL
+        window = StripWindow(Settings(placement=placement, behaviour=behaviour))
+        window.show()
+        window.refresh()
+        wait_until(qt_application, window.refresh_action.isEnabled)
+        frame = window.frameGeometry()
+        visible = frame
+        if collapsed:
+            fire_hide_timer(window)
+            visible = window.mask().boundingRect().translated(frame.topLeft())
+
+        window._show_done_notice("Done.")
+
+        notice = window.done_notice.frameGeometry()
+        assert not notice.intersects(visible)
+        if placement == Placement.LEFT:
+            assert notice.left() > visible.left()
+        elif placement == Placement.RIGHT:
+            assert notice.right() < visible.right()
+        else:
+            assert notice.bottom() < visible.bottom()
         shiboken6.delete(window)
 
     def test_auto_hide_shows_on_enter_and_hides_after_leave(

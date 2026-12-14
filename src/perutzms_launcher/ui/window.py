@@ -145,6 +145,7 @@ _AUTO_HIDE_LIGHT = QColor(240, 240, 240)
 
 _PLACEMENT_TEXT = {
     Placement.LEFT: "Left screen edge",
+    Placement.RIGHT: "Right screen edge",
     Placement.BOTTOM: "Bottom screen edge",
     Placement.WINDOW: "Window",
 }
@@ -190,21 +191,21 @@ class _Operation:
 class StripWindow(QWidget):
     """A strip of application icons, placed as the settings say.
 
-    At the left screen edge the strip is vertical and centred vertically, at the
-    bottom edge horizontal and centred horizontally, without a title bar. It
-    starts on the configured screen (or the primary screen if none is set or it
-    is not connected), stays on the screen it is on and moves back into place
-    when that screen changes. When a disconnected configured screen is connected
-    again, the strip returns to it. As a normal window it is horizontal and has
-    a title bar, and opens centred on the chosen screen. The strip is as long as
-    its icons need. After the icons are notices for a `uv` problem, for
-    problems with the definition files, for a newer version of the launcher and
-    for a new default configuration that waits for the user's confirmation, and
-    a menu button. Right-clicking the strip opens the same menu;
-    right-clicking an icon opens the actions of its application. The menu also
-    lists the installed tools that no definition uses, and the broken ones, to
-    uninstall them, and turns starting the launcher at sign-in on and off, where
-    the last refresh says that this is possible.
+    At the left or right screen edge the strip is vertical and centred
+    vertically, at the bottom edge horizontal and centred horizontally, without
+    a title bar. It starts on the configured screen (or the primary screen if
+    none is set or it is not connected), stays on the screen it is on and moves
+    back into place when that screen changes. When a disconnected configured
+    screen is connected again, the strip returns to it. As a normal window it is
+    horizontal and has a title bar, and opens centred on the chosen screen. The
+    strip is as long as its icons need. After the icons are notices for a `uv`
+    problem, for problems with the definition files, for a newer version of the
+    launcher and for a new default configuration that waits for the user's
+    confirmation, and a menu button. Right-clicking the strip opens the same
+    menu; right-clicking an icon opens the actions of its application. The menu
+    also lists the installed tools that no definition uses, and the broken ones,
+    to uninstall them, and turns starting the launcher at sign-in on and off,
+    where the last refresh says that this is possible.
 
     One install, update, reinstall or uninstall runs at a time, and not while a
     refresh runs. Meanwhile the icons of its package are greyed out, and the
@@ -566,14 +567,19 @@ class StripWindow(QWidget):
                 _AUTO_HIDE_DARK,
             )
         else:
+            left_colour, right_colour = (
+                (_AUTO_HIDE_DARK, _AUTO_HIDE_LIGHT)
+                if self._settings.placement == Placement.LEFT
+                else (_AUTO_HIDE_LIGHT, _AUTO_HIDE_DARK)
+            )
             half = rect.width() // 2
-            painter.fillRect(rect.x(), rect.y(), half, rect.height(), _AUTO_HIDE_DARK)
+            painter.fillRect(rect.x(), rect.y(), half, rect.height(), left_colour)
             painter.fillRect(
                 rect.x() + half,
                 rect.y(),
                 rect.width() - half,
                 rect.height(),
-                _AUTO_HIDE_LIGHT,
+                right_colour,
             )
         painter.end()
 
@@ -611,7 +617,7 @@ class StripWindow(QWidget):
             self.setWindowFlags(flags)
             direction = (
                 QBoxLayout.Direction.TopToBottom
-                if placement == Placement.LEFT
+                if placement in (Placement.LEFT, Placement.RIGHT)
                 else QBoxLayout.Direction.LeftToRight
             )
             self._layout.setDirection(direction)
@@ -637,6 +643,8 @@ class StripWindow(QWidget):
             height = min(edge, self.height())
             return QRect(0, self.height() - height, self.width(), height)
         width = min(edge, self.width())
+        if self._settings.placement == Placement.RIGHT:
+            return QRect(self.width() - width, 0, width, self.height())
         return QRect(0, 0, width, self.height())
 
     def _update_auto_hide_mask(self) -> None:
@@ -823,6 +831,9 @@ class StripWindow(QWidget):
         match self._settings.placement:
             case Placement.LEFT:
                 left = area.left()
+                top = area.top() + (area.height() - self.height()) // 2
+            case Placement.RIGHT:
+                left = area.left() + area.width() - self.width()
                 top = area.top() + (area.height() - self.height()) // 2
             case Placement.BOTTOM:
                 left = area.left() + (area.width() - self.width()) // 2
@@ -1418,6 +1429,16 @@ class StripWindow(QWidget):
             )
             self.done_notice.move(
                 left, frame.center().y() - self.done_notice.height() // 2
+            )
+        elif self._settings.placement == Placement.RIGHT:
+            right = (
+                frame.left() + frame.width() - _AUTO_HIDE_EDGE_WIDTH - 4
+                if self._collapsed
+                else frame.left() - 4
+            )
+            self.done_notice.move(
+                right - self.done_notice.width(),
+                frame.center().y() - self.done_notice.height() // 2,
             )
         else:
             top = (

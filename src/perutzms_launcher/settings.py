@@ -38,6 +38,8 @@ class Placement(StrEnum):
 
     LEFT = "left"
     """A strip at the left edge of the screen, centred vertically."""
+    RIGHT = "right"
+    """A strip at the right edge of the screen, centred vertically."""
     BOTTOM = "bottom"
     """A strip at the bottom edge of the screen, centred horizontally."""
     WINDOW = "window"
