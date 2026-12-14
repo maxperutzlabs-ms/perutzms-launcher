@@ -18,10 +18,14 @@ and the problem is reported. The complete result counts: a level that is
 incomplete on its own is fine if a level above completes it. A package without a
 usable level is left out, and so are two packages that install the same
 distribution, so that the other packages can still be used.
+
+`describe_changes()` compares two versions of the default configuration field by
+field, with the same comparison by meaning.
 """
 
 from __future__ import annotations
 
+import json
 from collections import defaultdict
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
@@ -34,6 +38,7 @@ from packaging.utils import canonicalize_name
 from perutzms_launcher.definitions import (
     DefinitionFile,
     PackageDefinition,
+    Source,
     build_package,
     canonical_extras,
     find_package_problem,
@@ -55,7 +60,28 @@ class Configuration:
     problems: tuple[DefinitionError, ...]
 
 
+@dataclass(frozen=True)
+class ConfigurationChanges:
+    """Changes between the default configuration in use and a new one.
+
+    Attributes:
+        needs_confirmation: Whether the user must accept the new configuration
+            before it applies, because it changes what is installed or started.
+        descriptions: The changes as sentences for the user, one per new or
+            removed package and one per changed field. If any change needs a
+            confirmation, only those changes are described. Empty if no field
+            changed.
+    """
+
+    needs_confirmation: bool
+    descriptions: tuple[str, ...]
+
+
 _Conflict = tuple[tuple[str, ...], list[DefinitionFile]]
+
+_FIELDS_WITHOUT_CONFIRMATION = frozenset(
+    {"name", "description", "icon", "documentation", "visible"}
+)
 
 
 def merge_definitions(files: Iterable[DefinitionFile]) -> Configuration:
@@ -139,6 +165,168 @@ def merge_definitions(files: Iterable[DefinitionFile]) -> Configuration:
                 del packages[package_id]
 
     return Configuration(packages=packages, problems=tuple(problems))
+
+
+def describe_changes(
+    in_use: DefinitionFile, new: DefinitionFile
+) -> ConfigurationChanges:
+    """Compare a new default configuration with the one in use, field by field.
+
+    Fields are compared by meaning, so `">=0.3, <0.4"` and `"<0.4,>=0.3"` are
+    equal, and so are extras in another order or spelling. The order of packages
+    and applications is not compared. A change needs a confirmation unless it
+    concerns only the application fields `name`, `description`, `icon`,
+    `documentation` and `visible`. A new or removed application with a program
+    to start needs one, too.
+
+    Args:
+        in_use: The default configuration in use. Every package in it must be
+            complete.
+        new: The new default configuration. Every package in it must be
+            complete.
+
+    Returns:
+        Whether a confirmation is needed, and the changes as text for the user.
+    """
+    changes: list[tuple[bool, str]] = []
+    for package_id in dict.fromkeys([*new.packages, *in_use.packages]):
+        old_package = in_use.packages.get(package_id, {})
+        new_package = new.packages.get(package_id, {})
+        old_fields = dict(_leaves(old_package))
+        new_fields = dict(_leaves(new_package))
+        changed = [
+            field
+            for field in dict.fromkeys([*old_fields, *new_fields])
+            if field not in old_fields
+            or field not in new_fields
+            or _comparable(field, old_fields[field])
+            != _comparable(field, new_fields[field])
+        ]
+        if not changed:
+            continue
+        if package_id not in in_use.packages:
+            changes.append((True, _describe_new_package(package_id, new_package)))
+            continue
+        if package_id not in new.packages:
+            changes.append(
+                (
+                    True,
+                    "The default configuration no longer contains "
+                    f"{_package_label(package_id, old_package)}. If it is installed, "
+                    "it stays installed.",
+                )
+            )
+            continue
+        label = _package_label(package_id, new_package)
+        old_applications = old_package.get("applications", {})
+        new_applications = new_package.get("applications", {})
+        described: set[str] = set()
+        for field in changed:
+            if field[0] == "applications" and (
+                field[1] not in old_applications or field[1] not in new_applications
+            ):
+                if field[1] not in described:
+                    described.add(field[1])
+                    changes.append(
+                        _describe_application_change(
+                            label,
+                            old_applications.get(field[1]),
+                            new_applications.get(field[1]),
+                        )
+                    )
+                continue
+            changes.append(
+                (
+                    _needs_confirmation(field),
+                    _describe_field_change(
+                        label, field, old_fields.get(field), new_fields.get(field)
+                    ),
+                )
+            )
+    needs_confirmation = any(confirm for confirm, _ in changes)
+    return ConfigurationChanges(
+        needs_confirmation=needs_confirmation,
+        descriptions=tuple(
+            text for confirm, text in changes if confirm or not needs_confirmation
+        ),
+    )
+
+
+def _needs_confirmation(field: tuple[str, ...]) -> bool:
+    return field[0] != "applications" or field[-1] not in _FIELDS_WITHOUT_CONFIRMATION
+
+
+def _package_label(package_id: str, package: Mapping[str, Any]) -> str:
+    names = [application["name"] for application in package["applications"].values()]
+    return f"{', '.join(names)} (package {package_id!r})"
+
+
+def _describe_new_package(package_id: str, package: Mapping[str, Any]) -> str:
+    installs = f"It installs {_format_value(package['distribution'])}"
+    if extras := package.get("extras"):
+        installs += f" with the extras {_format_value(extras)}"
+    version = package.get("version")
+    if package["source"] == Source.GIT:
+        installs += f" from the git repository {_format_value(package['url'])}"
+        if "tag" in package:
+            installs += f" at the tag {_format_value(package['tag'])}"
+        else:
+            installs += " at the newest release tag"
+            if version is not None:
+                installs += f" that {_format_value(version)} allows"
+    else:
+        installs += " from PyPI"
+        if version is not None:
+            installs += f", in a version that {_format_value(version)} allows"
+    return " ".join(
+        [
+            f"{_package_label(package_id, package)} is new.",
+            f"{installs}.",
+            *map(_describe_application, package["applications"].values()),
+        ]
+    )
+
+
+def _describe_application_change(
+    label: str,
+    old: Mapping[str, Any] | None,
+    new: Mapping[str, Any] | None,
+) -> tuple[bool, str]:
+    if new is not None:
+        return (
+            "entry_point" in new,
+            f"{label}: the application {_format_value(new['name'])} is new. "
+            f"{_describe_application(new)}",
+        )
+    assert old is not None
+    return (
+        "entry_point" in old,
+        f"{label}: the application {_format_value(old['name'])} is removed.",
+    )
+
+
+def _describe_application(application: Mapping[str, Any]) -> str:
+    name = _format_value(application["name"])
+    if "entry_point" in application:
+        return f"{name} starts the program {_format_value(application['entry_point'])}."
+    return f"{name} has no program to start."
+
+
+def _describe_field_change(
+    label: str, field: tuple[str, ...], old: Any, new: Any
+) -> str:
+    name = _field_name(field)
+    if old is None:
+        return f"{label}: {name} is set to {_format_value(new)}."
+    if new is None:
+        return f"{label}: {name} is removed; it was {_format_value(old)}."
+    return f"{label}: {name} changes from {_format_value(old)} to {_format_value(new)}."
+
+
+def _format_value(value: Any) -> str:
+    # JSON writes values as in a TOML file and escapes line breaks, so that a
+    # value from a download cannot add lines to the confirmation dialog.
+    return json.dumps(value, ensure_ascii=False)
 
 
 def _count_usable_levels(

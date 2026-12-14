@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import copy
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
 from packaging.specifiers import SpecifierSet
-from perutzms_launcher.definitions import DefinitionFile, Level
-from perutzms_launcher.merge import merge_definitions
+from perutzms_launcher.definitions import DefinitionFile, Level, load_definition_file
+from perutzms_launcher.merge import ConfigurationChanges, describe_changes, merge_definitions
 
 DEFAULT = DefinitionFile(
     path=Path("default.toml"),
@@ -228,3 +230,136 @@ class TestMergeDefinitions:
         assert configuration.packages == {}
         (problem,) = configuration.problems
         assert problem.paths == (Path("default.toml"), Path("user.toml"))
+
+
+def default_file(packages: dict[str, Any]) -> DefinitionFile:
+    return DefinitionFile(path=Path("default.toml"), level=Level.DEFAULT, packages=packages)
+
+
+def with_qc_changes(change: Callable[[dict[str, Any]], object]) -> DefinitionFile:
+    package = copy.deepcopy(DEFAULT.packages["rawtrace-qc"])
+    change(package)
+    return default_file({**DEFAULT.packages, "rawtrace-qc": package})
+
+
+class TestDescribeChanges:
+    def test_finds_no_change_in_comments_spelling_and_order(self, tmp_path: Path) -> None:
+        in_use = tmp_path / "in-use.toml"
+        in_use.write_text(
+            '[packages.a]\ndistribution = "a"\nsource = "pypi"\nversion = ">=0.3, <0.4"\nextras = ["gui", "cli"]\n'
+            '[packages.a.applications.gui]\nname = "A"\n'
+            '[packages.b]\ndistribution = "b"\nsource = "pypi"\n[packages.b.applications.cli]\nname = "B"\n',
+            encoding="utf-8",
+        )
+        new = tmp_path / "new.toml"
+        new.write_text(
+            '# Comment\n[packages.b]\ndistribution = "b"\nsource = "pypi"\n[packages.b.applications.cli]\nname = "B"\n'
+            '[packages.a]\ndistribution = "a"\nsource = "pypi"\nversion = "<0.4,>=0.3"\nextras = ["CLI", "gui"]\n'
+            '[packages.a.applications.gui]\nname = "A"\n',
+            encoding="utf-8",
+        )
+
+        changes = describe_changes(
+            load_definition_file(in_use, Level.DEFAULT), load_definition_file(new, Level.DEFAULT)
+        )
+
+        assert changes == ConfigurationChanges(needs_confirmation=False, descriptions=())
+
+    @pytest.mark.parametrize(
+        ("change", "needs_confirmation", "values"),
+        [
+            (lambda package: package.update(version=">=0.4"), True, ['">=0.4"']),
+            (lambda package: package.pop("extras"), True, ['["gui", "cli"]']),
+            (
+                lambda package: package["applications"]["gui"].update(entry_point="qc"),
+                True,
+                ['"rawtrace-qc-gui"', '"qc"'],
+            ),
+            (
+                lambda package: package["applications"].update(cli={"name": "QC CLI", "entry_point": "qc"}),
+                True,
+                ['"qc"'],
+            ),
+            (lambda package: package["applications"].update(cli={"name": "QC CLI"}), False, ['"QC CLI"']),
+            (lambda package: package["applications"]["gui"].update(name="QC", visible=False), False, ['"QC"', "false"]),
+        ],
+        ids=[
+            "field-added",
+            "field-removed",
+            "entry-point-changed",
+            "application-with-entry-point",
+            "application-without-entry-point",
+            "display-fields",
+        ],
+    )
+    def test_describes_changed_fields_with_their_values(
+        self, change: Callable[[dict[str, Any]], object], needs_confirmation: bool, values: list[str]
+    ) -> None:
+        changes = describe_changes(DEFAULT, with_qc_changes(change))
+
+        assert changes.needs_confirmation is needs_confirmation
+        assert changes.descriptions
+        text = " ".join(changes.descriptions)
+        assert all(value in text for value in values)
+
+    def test_leaves_out_changes_without_confirmation_next_to_others(self) -> None:
+        def change(package: dict[str, Any]) -> None:
+            package["applications"]["gui"]["name"] = "QC"
+            package["version"] = "<1"
+
+        changes = describe_changes(DEFAULT, with_qc_changes(change))
+
+        assert changes.needs_confirmation is True
+        assert len(changes.descriptions) == 1
+        assert '"<1"' in changes.descriptions[0]
+
+    @pytest.mark.parametrize(
+        ("package", "values"),
+        [
+            (
+                {
+                    "distribution": "my-tool",
+                    "source": "git",
+                    "url": "https://example.org/my-tool",
+                    "tag": "v1.2.0",
+                    "applications": {"gui": {"name": "My Tool", "entry_point": "my-tool-gui"}, "cli": {"name": "CLI"}},
+                },
+                ['"my-tool"', '"https://example.org/my-tool"', '"v1.2.0"', '"my-tool-gui"', '"CLI"'],
+            ),
+            (
+                {
+                    "distribution": "my-tool",
+                    "source": "pypi",
+                    "extras": ["gui"],
+                    "version": "<2",
+                    "applications": {"gui": {"name": "My Tool"}},
+                },
+                ['"my-tool"', '["gui"]', '"<2"', "PyPI"],
+            ),
+        ],
+        ids=["git", "pypi"],
+    )
+    def test_describes_what_a_new_package_installs(self, package: dict[str, Any], values: list[str]) -> None:
+        changes = describe_changes(DEFAULT, default_file({**DEFAULT.packages, "my-tool": package}))
+
+        assert changes.needs_confirmation is True
+        (description,) = changes.descriptions
+        assert all(value in description for value in values)
+
+    def test_describes_a_removed_package(self) -> None:
+        changes = describe_changes(DEFAULT, default_file({"xlsxpress": DEFAULT.packages["xlsxpress"]}))
+
+        assert changes.needs_confirmation is True
+        (description,) = changes.descriptions
+        assert "'rawtrace-qc'" in description
+
+    def test_describes_a_removed_application_as_a_whole(self) -> None:
+        in_use = with_qc_changes(
+            lambda package: package["applications"].update(cli={"name": "QC CLI", "entry_point": "qc"})
+        )
+
+        changes = describe_changes(in_use, DEFAULT)
+
+        assert changes.needs_confirmation is True
+        (description,) = changes.descriptions
+        assert '"QC CLI"' in description
