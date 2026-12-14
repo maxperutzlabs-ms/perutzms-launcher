@@ -36,7 +36,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from perutzms_launcher import strip
+from perutzms_launcher import __version__, strip
 from perutzms_launcher.definitions import Source
 from perutzms_launcher.errors import AutostartError, LauncherError, LaunchError
 from perutzms_launcher.installed import InstalledTool
@@ -216,6 +216,8 @@ class StripWindow(QWidget):
 
         self.menu = QMenu(self)
         self.menu.aboutToShow.connect(self._show_check_status)
+        self.version_action = self.menu.addAction(f"{TITLE} {__version__}")
+        self.version_action.setEnabled(False)
         self.check_status_action = self.menu.addAction("")
         self.check_status_action.setEnabled(False)
         self.check_status_action.setVisible(False)

@@ -13,6 +13,7 @@ from itertools import combinations
 from pathlib import Path
 
 import pytest
+from perutzms_launcher import __version__
 from perutzms_launcher.definitions import Source
 from perutzms_launcher.errors import TRY_AGAIN, AutostartError, LaunchError, UvError, UvNotFoundError
 from perutzms_launcher.installed import InstalledTool, InstalledTools
@@ -430,6 +431,13 @@ class TestApplicationActions:
 
         expected = user_log_directory / "perutzms-launcher.log" if is_file else user_log_directory
         assert [Path(url) for url in opened_urls] == [expected]
+
+    def test_strip_menu_shows_the_launcher_version(self, window) -> None:
+        action = window.menu.actions()[0]
+
+        assert action.text() == f"PerutzMS Launcher {__version__}"
+        assert not action.isEnabled()
+
 
 @pytest.fixture
 def fake_operation(monkeypatch: pytest.MonkeyPatch):
