@@ -21,6 +21,7 @@ from PySide6.QtGui import (
     QGuiApplication,
     QResizeEvent,
     QScreen,
+    QShowEvent,
 )
 from PySide6.QtWidgets import (
     QApplication,
@@ -113,6 +114,9 @@ _PARTICIPLE = {
 _DONE_DISPLAY_TIME = 5000
 """How long the notice of a finished operation is shown, in milliseconds."""
 
+_REFIT_DELAY = 50
+"""Delay in milliseconds before refitting the normal window after a screen change."""
+
 _PLACEMENT_TEXT = {
     Placement.LEFT: "Left screen edge",
     Placement.BOTTOM: "Bottom screen edge",
@@ -150,9 +154,10 @@ class StripWindow(QWidget):
     """A strip of application icons, placed as the settings say.
 
     At the left screen edge the strip is vertical and centred vertically, at the
-    bottom edge horizontal and centred horizontally, both on the primary screen
-    and without a title bar. It moves back into place when the screen changes. As
-    a normal window it is horizontal and has a title bar. The strip is as long as
+    bottom edge horizontal and centred horizontally, without a title bar. It
+    starts on the primary screen, stays on the screen it is on and moves back
+    into place when that screen changes. As a normal window it is horizontal and
+    has a title bar. The strip is as long as
     its icons need. After the icons are notices for a `uv` problem, for
     problems with the definition files, for a newer version of the launcher and
     for a new default configuration that waits for the user's confirmation, and
@@ -210,6 +215,8 @@ class StripWindow(QWidget):
         self._asking_for_address = False
         self._known: UpdateCheck | None = None
         self._checked_at: datetime | None = None
+        self._watched_screen: QScreen | None = None
+        self._placing = False
         self._handlers: dict[Action, Callable[[StripApplication], None]] = {
             Action.LAUNCH: self._launch,
             Action.INFORMATION: self._show_information,
@@ -324,11 +331,17 @@ class StripWindow(QWidget):
         self._check_timer.setInterval(CHECK_INTERVAL * 1000)
         self._check_timer.timeout.connect(self._check_for_update)
         self._check_timer.start()
+        self._place_timer = QTimer(self)
+        self._place_timer.setSingleShot(True)
+        self._place_timer.timeout.connect(self._keep_in_place)
+        self._refit_timer = QTimer(self)
+        self._refit_timer.setSingleShot(True)
+        self._refit_timer.setInterval(_REFIT_DELAY)
+        self._refit_timer.timeout.connect(self._refit_window)
 
         self._apply_placement()
         application = cast(QGuiApplication, QGuiApplication.instance())
-        application.primaryScreenChanged.connect(self._watch_screen)
-        self._watch_screen(QGuiApplication.primaryScreen())
+        application.screenRemoved.connect(self._screen_removed)
 
     def choose_placement(self, placement: Placement) -> None:
         """Show the strip at another place, and save it in the settings.
@@ -340,9 +353,7 @@ class StripWindow(QWidget):
             return
         self._settings = replace(self._settings, placement=placement)
         visible = self.isVisible()
-        self._apply_placement()
-        if visible:
-            self.show()
+        self._apply_placement(show=visible)
         save_settings(self._settings)
 
     def check_shipped_address(self) -> None:
@@ -406,47 +417,143 @@ class StripWindow(QWidget):
     def contextMenuEvent(self, event: QContextMenuEvent) -> None:  # noqa: N802
         self.menu.exec(event.globalPos())
 
+    def showEvent(self, event: QShowEvent) -> None:  # noqa: N802
+        super().showEvent(event)
+        if (handle := self.windowHandle()) is not None:
+            handle.screenChanged.connect(
+                self._screen_changed, Qt.ConnectionType.UniqueConnection
+            )
+
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
         super().resizeEvent(event)
         self._keep_in_place()
 
-    def _apply_placement(self) -> None:
+    def _apply_placement(self, *, show: bool = False) -> None:
         placement = self._settings.placement
         self.placement_actions[placement].setChecked(True)
-        handle = self.windowHandle()
-        if handle is not None:
-            # On Windows, Qt keeps the frame of an existing native window when the
-            # flags change, so a window that was frameless gets no title bar.
-            handle.destroy()
-        if placement == Placement.WINDOW:
-            self.setWindowFlags(Qt.WindowType.Window)
-        else:
-            self.setWindowFlags(
-                Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint
+        self._place_timer.stop()
+        self._refit_timer.stop()
+        screen = self._current_screen()
+        self._placing = True
+        try:
+            handle = self.windowHandle()
+            if handle is not None:
+                # On Windows, Qt keeps the frame of an existing native window when the
+                # flags change, so a window that was frameless gets no title bar.
+                handle.destroy()
+            if placement == Placement.WINDOW:
+                self.setWindowFlags(Qt.WindowType.Window)
+            else:
+                self.setWindowFlags(
+                    Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint
+                )
+            direction = (
+                QBoxLayout.Direction.TopToBottom
+                if placement == Placement.LEFT
+                else QBoxLayout.Direction.LeftToRight
             )
-        direction = (
-            QBoxLayout.Direction.TopToBottom
-            if placement == Placement.LEFT
-            else QBoxLayout.Direction.LeftToRight
-        )
-        self._layout.setDirection(direction)
-        self._application_layout.setDirection(direction)
-        self.adjustSize()
-        if placement == Placement.WINDOW:
-            area = QGuiApplication.primaryScreen().availableGeometry()
-            self.move(area.center() - self.rect().center())
-        else:
-            self._keep_in_place()
+            self._layout.setDirection(direction)
+            self._application_layout.setDirection(direction)
+            self.adjustSize()
+            if screen is not None:
+                if placement == Placement.WINDOW:
+                    area = screen.availableGeometry()
+                    self.move(area.center() - self.rect().center())
+                else:
+                    self._place_on(screen, force=True)
+            if show:
+                self.show()
+        finally:
+            self._placing = False
+        self._watch_screen(screen)
 
-    def _watch_screen(self, screen: QScreen) -> None:
+    def _current_screen(self) -> QScreen | None:
+        return self.screen() or QGuiApplication.primaryScreen()
+
+    def _watch_screen(self, screen: QScreen | None) -> None:
+        if screen is self._watched_screen:
+            return
+        self._unwatch_screen()
+        if screen is None:
+            return
+        self._watched_screen = screen
         screen.availableGeometryChanged.connect(
             self._keep_in_place, Qt.ConnectionType.UniqueConnection
         )
-        self._keep_in_place()
+
+    def _unwatch_screen(self) -> None:
+        if self._watched_screen is None:
+            return
+        try:
+            self._watched_screen.availableGeometryChanged.disconnect(
+                self._keep_in_place
+            )
+        except RuntimeError:
+            pass
+        self._watched_screen = None
+
+    @Slot(QScreen)
+    def _screen_changed(self, screen: QScreen | None) -> None:
+        if screen is None:
+            return
+        self._watch_screen(screen)
+        if self._settings.placement == Placement.WINDOW:
+            self._refit_timer.start()
+        else:
+            self._place_timer.start(0)
+
+    @Slot(QScreen)
+    def _screen_removed(self, screen: QScreen) -> None:
+        if screen is not self._watched_screen and screen is not self.screen():
+            return
+        self._unwatch_screen()
+        self._place_timer.stop()
+        self._refit_timer.stop()
+        fallback = self.screen()
+        if fallback is None or fallback is screen:
+            primary = QGuiApplication.primaryScreen()
+            fallback = (
+                primary
+                if primary is not None and primary is not screen
+                else next(
+                    (
+                        other
+                        for other in QGuiApplication.screens()
+                        if other is not screen
+                    ),
+                    None,
+                )
+            )
+        if fallback is not None:
+            self._watch_screen(fallback)
+            if self._settings.placement == Placement.WINDOW:
+                self._refit_timer.start()
+            else:
+                self._placing = True
+                try:
+                    self._place_on(fallback)
+                finally:
+                    self._placing = False
+                self._place_timer.start(0)
+
+    @Slot()
+    def _refit_window(self) -> None:
+        if self._settings.placement != Placement.WINDOW:
+            return
+        self._application_layout.invalidate()
+        self._layout.invalidate()
+        self._layout.activate()
+        self.resize(self.sizeHint())
 
     @Slot()
     def _keep_in_place(self) -> None:
-        area = QGuiApplication.primaryScreen().availableGeometry()
+        if self._placing:
+            return
+        if (screen := self._current_screen()) is not None:
+            self._place_on(screen)
+
+    def _place_on(self, screen: QScreen, *, force: bool = False) -> None:
+        area = screen.availableGeometry()
         match self._settings.placement:
             case Placement.LEFT:
                 left = area.left()
@@ -456,6 +563,8 @@ class StripWindow(QWidget):
                 top = area.top() + area.height() - self.height()
             case Placement.WINDOW:
                 return
+        if not force and self.x() == left and self.y() == top:
+            return
         # Not move(): after a change from the window with a title bar, Qt still
         # adds the old title bar's size to a moved frameless window.
         self.setGeometry(left, top, self.width(), self.height())

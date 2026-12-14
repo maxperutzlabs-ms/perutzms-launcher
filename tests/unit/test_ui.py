@@ -154,6 +154,17 @@ class FakeProcess:
         return self.returncode
 
 
+class FakeScreen(QtCore.QObject):
+    availableGeometryChanged = QtCore.Signal(QtCore.QRect)
+
+    def __init__(self, area: QtCore.QRect) -> None:
+        super().__init__()
+        self._area = area
+
+    def availableGeometry(self) -> QtCore.QRect:
+        return self._area
+
+
 @pytest.fixture
 def opened_urls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     urls: list[str] = []
@@ -345,6 +356,93 @@ class TestStripWindow:
         assert window.size() != size
         assert window.pos() == position
         shiboken6.delete(window)
+
+    def test_strip_follows_and_stays_on_a_second_screen(
+        self, qt_application, window, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        window.show()
+        second = FakeScreen(QtCore.QRect(1920, 100, 1280, 720))
+        monkeypatch.setattr(window, "screen", lambda: second)
+
+        window._screen_changed(second)
+        wait_until(qt_application, lambda: window.x() == 1920)
+        assert window.y() == 100 + (720 - window.height()) // 2
+
+        second._area = QtCore.QRect(1920, 140, 1280, 680)
+        second.availableGeometryChanged.emit(second._area)
+        assert window.x() == 1920
+        assert window.y() == 140 + (680 - window.height()) // 2
+
+        primary = QtGui.QGuiApplication.primaryScreen()
+        current_screen = second
+        monkeypatch.setattr(window, "screen", lambda: current_screen)
+        handle = window.windowHandle()
+        original_destroy = handle.destroy
+
+        def destroy_and_reset_screen() -> None:
+            nonlocal current_screen
+            current_screen = primary
+            original_destroy()
+
+        monkeypatch.setattr(handle, "destroy", destroy_and_reset_screen)
+        window.choose_placement(Placement.BOTTOM)
+        assert window.x() == 1920 + (1280 - window.width()) // 2
+        assert window.y() + window.height() == 140 + 680
+
+        window.windowHandle().screenChanged.emit(primary)
+        wait_until(
+            qt_application,
+            lambda: (
+                window.x()
+                == primary.availableGeometry().left() + (primary.availableGeometry().width() - window.width()) // 2
+            ),
+        )
+
+        current_screen = second
+        window.choose_placement(Placement.WINDOW)
+        assert window.pos() == second._area.center() - window.rect().center()
+
+    def test_normal_window_refits_size_without_moving_when_screen_changes(
+        self, qt_application, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(window_module, "_REFIT_DELAY", 1)
+        window = StripWindow(Settings(placement=Placement.WINDOW))
+        window.show()
+        window.move(100, 50)
+        position = window.pos()
+        second = FakeScreen(QtCore.QRect(1920, 0, 1280, 720))
+        monkeypatch.setattr(window, "screen", lambda: second)
+        resized: list[QtCore.QSize] = []
+        original_resize = window.resize
+
+        def record_resize(*args) -> None:
+            if len(args) == 1 and isinstance(args[0], QtCore.QSize):
+                resized.append(args[0])
+            original_resize(*args)
+
+        monkeypatch.setattr(window, "resize", record_resize)
+
+        window._screen_changed(second)
+        wait_until(qt_application, lambda: bool(resized))
+
+        assert resized == [window.sizeHint()]
+        assert window.pos() == position
+        shiboken6.delete(window)
+
+    def test_strip_moves_to_remaining_screen_when_its_screen_is_removed(
+        self, qt_application, window, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        window.show()
+        second = FakeScreen(QtCore.QRect(1920, 100, 1280, 720))
+        monkeypatch.setattr(window, "screen", lambda: second)
+        window._screen_changed(second)
+        wait_until(qt_application, lambda: window.x() == 1920)
+
+        window._screen_removed(second)
+
+        area = QtGui.QGuiApplication.primaryScreen().availableGeometry()
+        assert window.x() == area.left()
+        assert window.y() == area.top() + (area.height() - window.height()) // 2
 
 
 class TestApplicationActions:
