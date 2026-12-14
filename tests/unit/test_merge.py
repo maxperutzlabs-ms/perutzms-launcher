@@ -36,6 +36,17 @@ def user_file(name: str, packages: dict[str, Any]) -> DefinitionFile:
     return DefinitionFile(path=Path(name), level=Level.USER, packages=packages)
 
 
+def built_in_git_tool(**fields: str) -> DefinitionFile:
+    tool: dict[str, Any] = {
+        "distribution": "tool",
+        "source": "git",
+        "url": "https://example.org/tool",
+        "applications": {"gui": {"name": "Tool"}},
+        **fields,
+    }
+    return DefinitionFile(path=Path("built-in.toml"), level=Level.BUILT_IN, packages={"tool": tool})
+
+
 class TestMergeDefinitions:
     def test_higher_level_overrides_scalars_and_arrays_and_inherits_absent_fields(self) -> None:
         user = user_file(
@@ -118,6 +129,38 @@ class TestMergeDefinitions:
 
         assert "rawtrace-qc" in configuration.packages
         assert configuration.problems == ()
+
+    @pytest.mark.parametrize(
+        ("built_in", "override", "expected"),
+        [
+            ({"version": "<2"}, {"tag": "v1.2.0"}, ("v1.2.0", None)),
+            ({"tag": "v1.2.0"}, {"version": "<2"}, (None, SpecifierSet("<2"))),
+        ],
+        ids=["tag-replaces-version", "version-replaces-tag"],
+    )
+    def test_higher_level_switches_between_tag_and_version(
+        self, built_in: dict[str, str], override: dict[str, Any], expected: tuple[Any, Any]
+    ) -> None:
+        configuration = merge_definitions([built_in_git_tool(**built_in), user_file("user.toml", {"tool": override})])
+
+        package = configuration.packages["tool"]
+        assert (package.tag, package.version) == expected
+        assert configuration.problems == ()
+
+    @pytest.mark.parametrize(
+        "user_files",
+        [
+            [user_file("a.toml", {"tool": {"tag": "v1.2.0"}}), user_file("b.toml", {"tool": {"version": "<2"}})],
+            [user_file("a.toml", {"tool": {"tag": "v1.2.0", "version": "<2"}})],
+        ],
+        ids=["two-files", "one-file"],
+    )
+    def test_leaves_out_package_with_tag_and_version_at_same_level(self, user_files: list[DefinitionFile]) -> None:
+        configuration = merge_definitions([built_in_git_tool(), *user_files])
+
+        assert configuration.packages == {}
+        (problem,) = configuration.problems
+        assert "'tag'" in str(problem) and "'version'" in str(problem)
 
     def test_leaves_out_packages_that_install_the_same_distribution(self) -> None:
         user = user_file(

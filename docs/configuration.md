@@ -107,7 +107,7 @@ For example, this file hides the application `gui` of the built-in package `rawt
 visible = false
 ```
 
-A field cannot be removed by a file of a higher level, only replaced.
+A field cannot be removed by a file of a higher level, only replaced. The one exception are `tag` and `version`, which a git source cannot have both: a file of a higher level that sets one of them removes the other one. So your own file can pin a tool that follows the newest release tag to one `tag`, or let a tool with a fixed `tag` follow the newest release tag that its `version` allows. Within one level, a package must not get both.
 
 ### Conflicts
 
@@ -115,7 +115,7 @@ The launcher does not use a package, and shows the problem, if:
 
 - two files of the same level set the same field of the package to different values. Set the field in only one of these files, or set it to the same value in all of them. Version constraints and extras count as equal if they mean the same, for example `">=0.3, <0.4"` and `"<0.4,>=0.3"`.
 - two packages with different IDs install the same Python package (`distribution`). To change a package, use its package ID; do not define it again under another ID.
-- the package is incomplete after all files are combined, for example because no file sets its `distribution`.
+- the package is incomplete or contradictory after all files are combined, for example because no file sets its `distribution`, or because two of your files set `tag` and `version` of the same package.
 
 The other packages can still be used.
 

@@ -7,6 +7,8 @@ overrides a lower one:
   value of a lower level.
 - Tables merge key by key, so applications merge by ID inside their package.
 - A field that a file does not set keeps the value of the lower level.
+- A level that sets `tag` or `version` drops the other one of the two from lower
+  levels, since a git source cannot have both.
 
 Two files at the same level that set the same field of a package to different values
 are a conflict. Version constraints and extras are compared by their meaning, not
@@ -20,6 +22,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
+from itertools import groupby
 from typing import Any
 
 from packaging.specifiers import SpecifierSet
@@ -78,8 +81,14 @@ def merge_definitions(files: Iterable[DefinitionFile]) -> Configuration:
             problems.extend(conflicts)
             continue
         fields: dict[str, Any] = {}
-        for file in package_files:
-            fields = _merge_tables(fields, file.packages[package_id])
+        for _, level_files in groupby(package_files, key=lambda file: file.level):
+            override: dict[str, Any] = {}
+            for file in level_files:
+                override = _merge_tables(override, file.packages[package_id])
+            for field, replaced in (("tag", "version"), ("version", "tag")):
+                if field in override:
+                    fields.pop(replaced, None)
+            fields = _merge_tables(fields, override)
         try:
             packages[package_id] = build_package(package_id, fields, package_files)
         except DefinitionError as error:
