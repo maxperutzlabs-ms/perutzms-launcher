@@ -13,10 +13,12 @@ from itertools import combinations
 from pathlib import Path
 
 import pytest
-from perutzms_launcher import __version__
+from perutzms_launcher import __version__, strip
+from perutzms_launcher.configuration import DownloadedConfiguration, accepted_default_configuration_path
 from perutzms_launcher.definitions import Source
 from perutzms_launcher.errors import TRY_AGAIN, AutostartError, LaunchError, UvError, UvNotFoundError
 from perutzms_launcher.installed import InstalledTool, InstalledTools
+from perutzms_launcher.merge import ConfigurationChanges
 from perutzms_launcher.reconcile import PackageState, PackageStatus
 from perutzms_launcher.settings import DEFAULT_CONFIGURATION_ADDRESS, Placement, Settings, load_settings
 from perutzms_launcher.strip import Action
@@ -95,6 +97,7 @@ def fake_update(monkeypatch: pytest.MonkeyPatch):
             failed=outcome.get("failed", ()),
             launcher=outcome.get("launcher"),
             launcher_failed=outcome.get("launcher_failed", False),
+            configuration=outcome.get("configuration"),
             configuration_applied=outcome.get("configuration_applied", False),
         )
 
@@ -492,7 +495,7 @@ def question(window: StripWindow) -> QtWidgets.QMessageBox:
     return box
 
 
-def answer(box: QtWidgets.QMessageBox, text: str) -> None:
+def answer(box: QtWidgets.QMessageBox | QtWidgets.QDialogButtonBox, text: str) -> None:
     next(button for button in box.buttons() if button.text() == text).click()
 
 
@@ -523,6 +526,7 @@ class TestOperations:
             menu_action(button, trigger).trigger()
         box = question(window)
         assert name in box.text()
+        assert box.textFormat() == QtCore.Qt.TextFormat.PlainText
         answer(box, action.capitalize() if accept else "Cancel")
         wait_until(qt_application, window.refresh_action.isEnabled)
 
@@ -832,15 +836,24 @@ class TestToolUpdates:
         assert not window.check_status_action.isEnabled()
         assert window.check_status_action.text().startswith("Could not check for updates")
 
-    def test_placement_keeps_the_address_of_a_configuration_applied_by_the_check(
-        self, fake_installed, fake_update, refreshed
+    def test_configuration_applied_by_the_check_refreshes_once_and_keeps_its_address(
+        self, fake_installed, fake_update, refreshed, monkeypatch
     ) -> None:
         fake_installed()
-        fake_update[1]["configuration_applied"] = True
+        calls, outcome = fake_update
+        outcome["configuration_applied"] = True
+        refreshes = []
+        refresh = strip.refresh
+
+        def counted_refresh() -> strip.StripState:
+            refreshes.append(True)
+            return refresh()
+
+        monkeypatch.setattr(strip, "refresh", counted_refresh)
         window = refreshed()
 
+        assert (len(refreshes), len(calls)) == (2, 1)
         window.choose_placement(Placement.BOTTOM)
-
         assert load_settings() == Settings(Placement.BOTTOM, DEFAULT_CONFIGURATION_ADDRESS)
 
     def test_update_of_a_package_following_tags_applies_its_definition(
@@ -991,3 +1004,95 @@ class TestRunInBackground:
         qt_application.processEvents()
 
         assert outcomes == []
+
+
+NEW_CONFIGURATION = DownloadedConfiguration(
+    "https://example.org/configuration.toml",
+    DEMO_DEFINITION.encode(),
+    True,
+    ConfigurationChanges(True, ("The default configuration adds <b>Demo</b> (package 'demo').",)),
+)
+
+
+def changes_dialog(window: StripWindow) -> QtWidgets.QDialog:
+    [dialog] = [
+        dialog
+        for dialog in window.findChildren(QtWidgets.QDialog)
+        if dialog.isVisible() and not isinstance(dialog, QtWidgets.QMessageBox)
+    ]
+    return dialog
+
+
+def dialog_text(dialog: QtWidgets.QDialog) -> str:
+    labels = [label.text() for label in dialog.findChildren(QtWidgets.QLabel)]
+    return "\n".join([*labels, dialog.findChild(QtWidgets.QPlainTextEdit).toPlainText()])
+
+
+class TestDefaultConfiguration:
+    @pytest.mark.parametrize("accept", [True, False])
+    def test_notice_shows_the_changes_and_accepting_applies_them(
+        self, qt_application, fake_installed, fake_update, refreshed, accept
+    ) -> None:
+        fake_installed()
+        calls, outcome = fake_update
+        outcome["configuration"] = NEW_CONFIGURATION
+        window = refreshed()
+        assert window.configuration_notice.isVisibleTo(window)
+
+        window.configuration_notice.click()
+        dialog = changes_dialog(window)
+        assert NEW_CONFIGURATION.address in dialog_text(dialog)
+        assert "<b>Demo</b>" in dialog_text(dialog)
+        assert all(
+            label.textFormat() == QtCore.Qt.TextFormat.PlainText for label in dialog.findChildren(QtWidgets.QLabel)
+        )
+        answer(dialog.findChild(QtWidgets.QDialogButtonBox), "Accept" if accept else "Cancel")
+        wait_until(qt_application, window.refresh_action.isEnabled)
+
+        assert window.configuration_notice.isVisibleTo(window) is not accept
+        assert accepted_default_configuration_path().is_file() is accept
+        names = [button.toolTip().splitlines()[0] for button in window.application_buttons]
+        assert names == (["Demo", "Demo CLI"] if accept else ["RawTrace QC", "XlsxPress"])
+        assert load_settings().default_configuration_address == (NEW_CONFIGURATION.address if accept else None)
+        assert len(calls) == 1
+
+    def test_accepting_while_a_check_started_is_refused(
+        self, qt_application, fake_installed, fake_update, refreshed
+    ) -> None:
+        fake_installed()
+        checks, outcome = fake_update
+        outcome["configuration"] = NEW_CONFIGURATION
+        window = refreshed()
+        window.configuration_notice.click()
+        confirmation = changes_dialog(window).findChild(QtWidgets.QDialogButtonBox)
+        release = threading.Event()
+        outcome["wait"] = release
+        window._check_timer.timeout.emit()
+        wait_until(qt_application, lambda: len(checks) == 2)
+        assert not window.configuration_notice.isEnabled()
+
+        answer(confirmation, "Accept")
+
+        assert "busy" in question(window).text()
+        release.set()
+        wait_until(qt_application, window.refresh_action.isEnabled)
+        assert not accepted_default_configuration_path().exists()
+        assert window.configuration_notice.isVisibleTo(window)
+
+    def test_accepting_after_a_check_found_another_file_checks_again(
+        self, qt_application, fake_installed, fake_update, refreshed
+    ) -> None:
+        fake_installed()
+        checks, outcome = fake_update
+        outcome["configuration"] = NEW_CONFIGURATION
+        window = refreshed()
+        window.configuration_notice.click()
+        buttons = changes_dialog(window).findChild(QtWidgets.QDialogButtonBox)
+        outcome["configuration"] = replace(NEW_CONFIGURATION, content=b"# another file\n" + NEW_CONFIGURATION.content)
+        window._check_timer.timeout.emit()
+        wait_until(qt_application, lambda: len(checks) == 2 and window.refresh_action.isEnabled())
+
+        answer(buttons, "Accept")
+        wait_until(qt_application, lambda: len(checks) == 3 and window.refresh_action.isEnabled())
+
+        assert window.configuration_notice.isVisibleTo(window)

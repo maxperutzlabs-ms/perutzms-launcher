@@ -37,8 +37,17 @@ from PySide6.QtWidgets import (
 )
 
 from perutzms_launcher import __version__, strip
+from perutzms_launcher.configuration import (
+    DownloadedConfiguration,
+    accept_default_configuration,
+)
 from perutzms_launcher.definitions import Source
-from perutzms_launcher.errors import AutostartError, LauncherError, LaunchError
+from perutzms_launcher.errors import (
+    AutostartError,
+    DefaultConfigurationError,
+    LauncherError,
+    LaunchError,
+)
 from perutzms_launcher.installed import InstalledTool
 from perutzms_launcher.launch import launch
 from perutzms_launcher.logs import log_file
@@ -59,7 +68,12 @@ from perutzms_launcher.system import (
     enable_autostart,
 )
 from perutzms_launcher.ui.icons import ICON_SIZE, application_icon
-from perutzms_launcher.ui.messages import ask, report_unexpected_error, show_message
+from perutzms_launcher.ui.messages import (
+    ask,
+    ask_about_list,
+    report_unexpected_error,
+    show_message,
+)
 from perutzms_launcher.ui.worker import run_in_background
 from perutzms_launcher.updates import UpdateCheck, check_for_updates
 
@@ -132,8 +146,9 @@ class StripWindow(QWidget):
     and without a title bar. It moves back into place when the screen changes. As
     a normal window it is horizontal and has a title bar. The strip is as long as
     its icons need. After the icons are notices for a `uv` problem, for
-    problems with the definition files and for a newer version of the launcher,
-    and a menu button. Right-clicking the strip opens the same menu;
+    problems with the definition files, for a newer version of the launcher and
+    for a new default configuration that waits for the user's confirmation, and
+    a menu button. Right-clicking the strip opens the same menu;
     right-clicking an icon opens the actions of its application. The menu also
     lists the installed tools that no definition uses, and the broken ones, to
     uninstall them, and turns starting the launcher at sign-in on and off, where
@@ -151,7 +166,9 @@ class StripWindow(QWidget):
     update shows a notice. Where a check fails, the result of the previous one
     stays. The top of the menu says when updates were last checked, and
     "Update all" updates every package with an update, one after another, as one
-    operation.
+    operation. A new default configuration applies after a refresh: the strip
+    refreshes after a check that applied one directly, and after the user
+    accepted one.
 
     Args:
         settings: The launcher's settings; the placement is taken from them.
@@ -212,6 +229,14 @@ class StripWindow(QWidget):
         self.update_notice.clicked.connect(self._confirm_self_update)
         self._layout.addWidget(
             self.update_notice, alignment=Qt.AlignmentFlag.AlignCenter
+        )
+        self.configuration_notice = self._notice_button(
+            QStyle.StandardPixmap.SP_MessageBoxInformation,
+            "The list of tools has changed. Click to see the changes.",
+        )
+        self.configuration_notice.clicked.connect(self._confirm_configuration)
+        self._layout.addWidget(
+            self.configuration_notice, alignment=Qt.AlignmentFlag.AlignCenter
         )
 
         self.menu = QMenu(self)
@@ -437,10 +462,13 @@ class StripWindow(QWidget):
                 "Click to update."
             )
         self.update_notice.setVisible(update is not None)
+        self.configuration_notice.setVisible(self._known.configuration is not None)
         if self._state is not None:
             self._show_applications(self._state)
         self._checking = False
         self._update_availability()
+        if check.configuration_applied:
+            self.refresh()
 
     def _update_check_failed(self, error: Exception) -> None:
         self._checking = False
@@ -484,6 +512,41 @@ class StripWindow(QWidget):
             show_message(self, TITLE, str(error))
             return
         QApplication.quit()
+
+    def _confirm_configuration(self) -> None:
+        download = None if self._known is None else self._known.configuration
+        if download is None or self._busy():
+            return
+        ask_about_list(
+            self,
+            TITLE,
+            "Accept the changed list of tools?",
+            f"The default configuration at {download.address} has changed. The "
+            "changes listed below need your confirmation. They apply, together "
+            "with any other changes of the file, only when you accept them; "
+            "until then, the launcher keeps the list of tools in use.",
+            download.changes.descriptions,
+            "Accept",
+            partial(self._accept_configuration, download),
+        )
+
+    def _accept_configuration(self, download: DownloadedConfiguration) -> None:
+        # A check for updates may have started while the confirmation was open.
+        if self._refuse_while_busy(TITLE):
+            return
+        try:
+            self._settings = accept_default_configuration(download, self._settings)
+        except DefaultConfigurationError as error:
+            show_message(self, TITLE, str(error))
+            return
+        known = None if self._known is None else self._known.configuration
+        if self._known is not None and known is not None:
+            # A check while the dialog was open found another file: check again,
+            # so that its changes are described against the file just accepted.
+            self._check_due = known.content != download.content
+            self._known = replace(self._known, configuration=None)
+        self.configuration_notice.setVisible(False)
+        self.refresh()
 
     def _show_state(self, state: StripState) -> None:
         self._show_applications(state)
@@ -558,6 +621,7 @@ class StripWindow(QWidget):
             not busy and not self.other_tools_menu.isEmpty()
         )
         self.update_notice.setEnabled(not busy)
+        self.configuration_notice.setEnabled(not busy)
         updatable = () if self._state is None else strip.updatable(self._state)
         self.update_all_action.setText(f"Update all ({len(updatable)})")
         self.update_all_action.setEnabled(not busy and bool(updatable))

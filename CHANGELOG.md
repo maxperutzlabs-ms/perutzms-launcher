@@ -2,8 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- The list of tools can change without a new version of the launcher. The launcher downloads its default configuration together with its check for updates. A change of names, descriptions, icons, documentation links, visibility or order applies by itself. A change of what is installed or started shows a notice at the end of the strip; click it to see the changes and accept them. Until you accept, the launcher keeps the list of tools in use, also its names and descriptions. If the download fails, the top of the strip's menu says that the launcher could not check for updates.
+
 ### Changed
 
+- One of your own definition files can set `tag` for a tool that the default configuration defines with `version`, or `version` for one with `tag`: your setting replaces the other field instead of making the tool invalid. See [How files are combined](https://github.com/maxperutzlabs-ms/perutzms-launcher/blob/main/docs/configuration.md#how-files-are-combined).
 - A tool no longer disappears from the strip when your own definition files change it in a way that does not work, for example two of your files that set its `version` to different values, or a `tag` for a tool from PyPI. The launcher ignores your settings for that tool, uses it as the default configuration defines it, and shows a message that names the files and settings it did not apply. See [Conflicts](https://github.com/maxperutzlabs-ms/perutzms-launcher/blob/main/docs/configuration.md#conflicts).
 
 ## [0.2.0] - 2026-12-14

@@ -4,18 +4,28 @@ from __future__ import annotations
 
 import logging
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from types import TracebackType
 
 import shiboken6
-from PySide6.QtCore import Qt, QThread
-from PySide6.QtWidgets import QMessageBox, QWidget
+from PySide6.QtCore import QSize, Qt, QThread
+from PySide6.QtWidgets import (
+    QDialog,
+    QDialogButtonBox,
+    QLabel,
+    QMessageBox,
+    QPlainTextEdit,
+    QVBoxLayout,
+    QWidget,
+)
 
 from perutzms_launcher.errors import TRY_AGAIN
 
 _logger = logging.getLogger(__name__)
 
 _UNEXPECTED_ERROR_BOX = "unexpected-error"
+
+_LIST_DIALOG_SIZE = QSize(560, 420)
 
 
 def show_message(
@@ -45,6 +55,9 @@ def ask(
 ) -> None:
     """Ask the user to confirm an action, without waiting for the answer.
 
+    The texts are shown as plain text, since they may contain text from
+    definition files.
+
     Args:
         parent: The widget that the dialog belongs to.
         title: Title of the dialog.
@@ -60,12 +73,58 @@ def ask(
         QMessageBox.StandardButton.Cancel,
         parent,
     )
+    box.setTextFormat(Qt.TextFormat.PlainText)
     box.setInformativeText(details)
     box.addButton(accept_text, QMessageBox.ButtonRole.AcceptRole).clicked.connect(
         on_accept
     )
     box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
     box.open()
+
+
+def ask_about_list(
+    parent: QWidget,
+    title: str,
+    question: str,
+    details: str,
+    items: Sequence[str],
+    accept_text: str,
+    on_accept: Callable[[], None],
+) -> None:
+    """Ask the user to confirm an action that a list describes, like `ask()`.
+
+    The list is shown in a box that scrolls, so that a long list still fits on
+    the screen. All texts are shown as plain text.
+
+    Args:
+        parent: The widget that the dialog belongs to.
+        title: Title of the dialog.
+        question: The question, in a short sentence.
+        details: What happens when the user accepts.
+        items: The list, one paragraph per item.
+        accept_text: Text of the button that accepts, such as "Accept".
+        on_accept: Called when the user accepts. Nothing is called on cancel.
+    """
+    dialog = QDialog(parent)
+    dialog.setWindowTitle(title)
+    layout = QVBoxLayout(dialog)
+    for text in (question, details):
+        label = QLabel(text, dialog)
+        label.setTextFormat(Qt.TextFormat.PlainText)
+        label.setWordWrap(True)
+        layout.addWidget(label)
+    listing = QPlainTextEdit("\n\n".join(items), dialog)
+    listing.setReadOnly(True)
+    layout.addWidget(listing)
+    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel, dialog)
+    buttons.addButton(accept_text, QDialogButtonBox.ButtonRole.AcceptRole)
+    buttons.accepted.connect(dialog.accept)
+    buttons.rejected.connect(dialog.reject)
+    layout.addWidget(buttons)
+    dialog.accepted.connect(on_accept)
+    dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+    dialog.resize(_LIST_DIALOG_SIZE)
+    dialog.open()
 
 
 def report_unexpected_error(parent: QWidget, error: BaseException) -> None:
