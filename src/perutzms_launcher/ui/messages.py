@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QLabel,
+    QLineEdit,
     QMessageBox,
     QPlainTextEdit,
     QVBoxLayout,
@@ -25,7 +26,7 @@ _logger = logging.getLogger(__name__)
 
 _UNEXPECTED_ERROR_BOX = "unexpected-error"
 
-_LIST_DIALOG_SIZE = QSize(560, 420)
+_DIALOG_SIZE = QSize(560, 420)
 
 
 def show_message(
@@ -105,26 +106,79 @@ def ask_about_list(
         accept_text: Text of the button that accepts, such as "Accept".
         on_accept: Called when the user accepts. Nothing is called on cancel.
     """
+    listing = QPlainTextEdit("\n\n".join(items))
+    listing.setReadOnly(True)
+    dialog, _ = _question_dialog(
+        parent, title, (question, details), listing, accept_text
+    )
+    dialog.accepted.connect(on_accept)
+    dialog.resize(_DIALOG_SIZE)
+    dialog.open()
+
+
+def ask_for_text(
+    parent: QWidget,
+    title: str,
+    question: str,
+    details: str,
+    text: str,
+    default: str,
+    accept_text: str,
+    on_accept: Callable[[str], None],
+    problem: str | None = None,
+) -> None:
+    """Ask the user for a line of text, without waiting for the answer.
+
+    A button "Restore default" fills in the default. All texts are shown as
+    plain text.
+
+    Args:
+        parent: The widget that the dialog belongs to.
+        title: Title of the dialog.
+        question: The question, in a short sentence.
+        details: What happens when the user accepts.
+        text: The text filled in.
+        default: The text that "Restore default" fills in.
+        accept_text: Text of the button that accepts, such as "Download".
+        on_accept: Called with the text, without spaces around it, when the user
+            accepts. Nothing is called on cancel.
+        problem: What was wrong with the text entered before, shown first, or
+            None.
+    """
+    field = QLineEdit(text)
+    texts = (question, details) if problem is None else (problem, question, details)
+    dialog, buttons = _question_dialog(parent, title, texts, field, accept_text)
+    buttons.addButton(
+        "Restore default", QDialogButtonBox.ButtonRole.ResetRole
+    ).clicked.connect(lambda: field.setText(default))
+    dialog.accepted.connect(lambda: on_accept(field.text().strip()))
+    dialog.resize(_DIALOG_SIZE.width(), dialog.sizeHint().height())
+    dialog.open()
+
+
+def _question_dialog(
+    parent: QWidget,
+    title: str,
+    texts: Sequence[str],
+    widget: QWidget,
+    accept_text: str,
+) -> tuple[QDialog, QDialogButtonBox]:
     dialog = QDialog(parent)
     dialog.setWindowTitle(title)
+    dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
     layout = QVBoxLayout(dialog)
-    for text in (question, details):
+    for text in texts:
         label = QLabel(text, dialog)
         label.setTextFormat(Qt.TextFormat.PlainText)
         label.setWordWrap(True)
         layout.addWidget(label)
-    listing = QPlainTextEdit("\n\n".join(items), dialog)
-    listing.setReadOnly(True)
-    layout.addWidget(listing)
+    layout.addWidget(widget)
     buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel, dialog)
     buttons.addButton(accept_text, QDialogButtonBox.ButtonRole.AcceptRole)
     buttons.accepted.connect(dialog.accept)
     buttons.rejected.connect(dialog.reject)
     layout.addWidget(buttons)
-    dialog.accepted.connect(on_accept)
-    dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-    dialog.resize(_LIST_DIALOG_SIZE)
-    dialog.open()
+    return dialog, buttons
 
 
 def report_unexpected_error(parent: QWidget, error: BaseException) -> None:

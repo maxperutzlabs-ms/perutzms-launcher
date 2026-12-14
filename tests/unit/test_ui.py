@@ -16,17 +16,31 @@ import pytest
 from perutzms_launcher import __version__, strip
 from perutzms_launcher.configuration import DownloadedConfiguration, accepted_default_configuration_path
 from perutzms_launcher.definitions import Source
-from perutzms_launcher.errors import TRY_AGAIN, AutostartError, LaunchError, UvError, UvNotFoundError
+from perutzms_launcher.errors import (
+    TRY_AGAIN,
+    AutostartError,
+    DefaultConfigurationError,
+    LaunchError,
+    UvError,
+    UvNotFoundError,
+)
 from perutzms_launcher.installed import InstalledTool, InstalledTools
 from perutzms_launcher.merge import ConfigurationChanges
 from perutzms_launcher.reconcile import PackageState, PackageStatus
-from perutzms_launcher.settings import DEFAULT_CONFIGURATION_ADDRESS, Placement, Settings, load_settings
+from perutzms_launcher.settings import (
+    DEFAULT_CONFIGURATION_ADDRESS,
+    Placement,
+    Settings,
+    find_address_problem,
+    load_settings,
+)
 from perutzms_launcher.strip import Action
 from perutzms_launcher.updates import PackageUpdate, UpdateCheck
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import shiboken6
+from perutzms_launcher.ui import window as window_module
 from perutzms_launcher.ui.icons import ICON_SIZE, application_icon
 from perutzms_launcher.ui.messages import install_excepthook
 from perutzms_launcher.ui.window import StripWindow
@@ -99,6 +113,7 @@ def fake_update(monkeypatch: pytest.MonkeyPatch):
             launcher_failed=outcome.get("launcher_failed", False),
             configuration=outcome.get("configuration"),
             configuration_applied=outcome.get("configuration_applied", False),
+            configuration_failed=outcome.get("configuration_failed", False),
         )
 
     monkeypatch.setattr("perutzms_launcher.ui.window.check_for_updates", check_for_updates)
@@ -1024,8 +1039,9 @@ def changes_dialog(window: StripWindow) -> QtWidgets.QDialog:
 
 
 def dialog_text(dialog: QtWidgets.QDialog) -> str:
-    labels = [label.text() for label in dialog.findChildren(QtWidgets.QLabel)]
-    return "\n".join([*labels, dialog.findChild(QtWidgets.QPlainTextEdit).toPlainText()])
+    texts = [label.text() for label in dialog.findChildren(QtWidgets.QLabel)]
+    texts += [listing.toPlainText() for listing in dialog.findChildren(QtWidgets.QPlainTextEdit)]
+    return "\n".join(texts)
 
 
 class TestDefaultConfiguration:
@@ -1096,3 +1112,125 @@ class TestDefaultConfiguration:
         wait_until(qt_application, lambda: len(checks) == 3 and window.refresh_action.isEnabled())
 
         assert window.configuration_notice.isVisibleTo(window)
+
+
+OTHER_ADDRESS = "https://example.org/other.toml"
+
+
+@pytest.fixture
+def fake_download(monkeypatch: pytest.MonkeyPatch):
+    """Replace the download of "Default configuration…".
+
+    The outcome takes "result", the download or the error to return, and "wait",
+    an event the download waits for. Without a result, the real download runs.
+    The calls are the addresses.
+    """
+    calls: list[str] = []
+    outcome: dict[str, object] = {}
+    real_download = window_module.download_default_configuration
+
+    def download_default_configuration(address: str) -> DownloadedConfiguration:
+        calls.append(address)
+        if "wait" in outcome:
+            outcome["wait"].wait(5)
+        if "result" not in outcome:
+            return real_download(address)
+        if isinstance(outcome["result"], Exception):
+            raise outcome["result"]
+        return outcome["result"]
+
+    monkeypatch.setattr("perutzms_launcher.ui.window.download_default_configuration", download_default_configuration)
+    return calls, outcome
+
+
+def address_dialog(window: StripWindow) -> QtWidgets.QDialog:
+    dialog = changes_dialog(window)
+    assert dialog.findChild(QtWidgets.QLineEdit) is not None
+    return dialog
+
+
+def enter_address(dialog: QtWidgets.QDialog, address: str) -> None:
+    dialog.findChild(QtWidgets.QLineEdit).setText(f" {address} ")
+    answer(dialog.findChild(QtWidgets.QDialogButtonBox), "Download")
+
+
+class TestDefaultConfigurationAddress:
+    @pytest.mark.parametrize(
+        ("download", "waiting", "accept"),
+        [
+            (replace(NEW_CONFIGURATION, address=OTHER_ADDRESS), False, True),
+            (
+                replace(NEW_CONFIGURATION, address=OTHER_ADDRESS, content=b"# other\n" + NEW_CONFIGURATION.content),
+                True,
+                True,
+            ),
+            (DownloadedConfiguration(OTHER_ADDRESS, b"", False, ConfigurationChanges(False, ())), True, False),
+        ],
+    )
+    def test_download_from_an_address_shows_its_changes_and_accepting_applies_it(
+        self, qt_application, fake_installed, fake_update, fake_download, refreshed, download, waiting, accept
+    ) -> None:
+        fake_installed()
+        checks, update_outcome = fake_update
+        if waiting:
+            update_outcome["configuration"] = NEW_CONFIGURATION
+        downloads, outcome = fake_download
+        outcome["result"] = download
+        release = threading.Event()
+        outcome["wait"] = release
+        window = refreshed()
+
+        window.configuration_action.trigger()
+        dialog = address_dialog(window)
+        assert dialog.findChild(QtWidgets.QLineEdit).text() == DEFAULT_CONFIGURATION_ADDRESS
+        enter_address(dialog, OTHER_ADDRESS)
+        assert not window.configuration_action.isEnabled()
+        assert not window.refresh_action.isEnabled()
+        release.set()
+        wait_until(qt_application, window.refresh_action.isEnabled)
+        dialog = changes_dialog(window)
+        assert OTHER_ADDRESS in dialog_text(dialog)
+        assert (download.changes.descriptions or ("same tools",))[0] in dialog_text(dialog)
+        if waiting:
+            assert window.configuration_notice.isVisibleTo(window)
+        answer(dialog.findChild(QtWidgets.QDialogButtonBox), "Accept" if accept else "Cancel")
+        wait_until(qt_application, window.refresh_action.isEnabled)
+        update_outcome.update(configuration=None, configuration_failed=True)
+        window._check_timer.timeout.emit()
+        wait_until(qt_application, lambda: len(checks) == 2 and window.refresh_action.isEnabled())
+
+        assert downloads == [OTHER_ADDRESS]
+        assert len(checks) == 2
+        assert load_settings().default_configuration_address == (OTHER_ADDRESS if accept else None)
+        assert accepted_default_configuration_path().is_file() is accept
+        assert window.configuration_notice.isVisibleTo(window) is (waiting and not accept)
+
+    @pytest.mark.parametrize(
+        ("address", "error"),
+        [
+            ("http://example.org/other.toml", None),
+            (OTHER_ADDRESS, DefaultConfigurationError("No connection.")),
+        ],
+    )
+    def test_refused_address_or_failed_download_asks_again_and_changes_nothing(
+        self, qt_application, fake_installed, fake_download, refreshed, address, error
+    ) -> None:
+        fake_installed()
+        downloads, outcome = fake_download
+        if error is not None:
+            outcome["result"] = error
+        window = refreshed()
+
+        window.configuration_action.trigger()
+        enter_address(address_dialog(window), address)
+        wait_until(qt_application, window.refresh_action.isEnabled)
+
+        dialog = address_dialog(window)
+        assert dialog.findChild(QtWidgets.QLineEdit).text() == address
+        assert str(error or find_address_problem(address)) in dialog_text(dialog)
+        answer(dialog.findChild(QtWidgets.QDialogButtonBox), "Restore default")
+        assert dialog.findChild(QtWidgets.QLineEdit).text() == DEFAULT_CONFIGURATION_ADDRESS
+        answer(dialog.findChild(QtWidgets.QDialogButtonBox), "Cancel")
+        assert downloads == [address]
+        assert load_settings() == Settings()
+        assert not accepted_default_configuration_path().exists()

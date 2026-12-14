@@ -70,6 +70,8 @@ The top of the strip's menu shows the launcher's version and says when it last l
 
 With the check for updates, the launcher also downloads the facility's current list of tools, its default configuration. A change of names, descriptions, icons, documentation links, visibility or order applies by itself. When the list adds or removes tools, or changes what is installed or started, a notice with an "i" appears at the end of the strip. Click it to see the changes, and choose "Accept" to use the new list. Until you accept it, the launcher keeps the list in use, also its names and descriptions. An accepted change does not install, update or remove anything by itself: a new tool is shown as not installed, a tool that is installed differently from its new definition offers "Reinstall", and an installed tool that is no longer in the list appears under "Other installed tools".
 
+To use a default configuration from another address, for example one that your group maintains, choose "Default configuration…" in the strip's menu and enter the address of the file; "Restore default" fills in the launcher's own address. The launcher downloads the file and shows how it differs from the default configuration in use. Only when you accept does it use the file, and from then on it checks that address for changes.
+
 A tool from a git repository follows the newest release tag of the repository that its definition allows, if its definition has no `tag`. A tool with a fixed `tag` in its definition has no "Update"; change its `tag` instead (see [Configuration](https://github.com/maxperutzlabs-ms/perutzms-launcher/blob/main/docs/configuration.md)).
 
 ## Add your own tools

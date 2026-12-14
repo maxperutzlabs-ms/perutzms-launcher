@@ -40,6 +40,7 @@ from perutzms_launcher import __version__, strip
 from perutzms_launcher.configuration import (
     DownloadedConfiguration,
     accept_default_configuration,
+    download_default_configuration,
 )
 from perutzms_launcher.definitions import Source
 from perutzms_launcher.errors import (
@@ -54,7 +55,12 @@ from perutzms_launcher.logs import log_file
 from perutzms_launcher.operations import uninstall
 from perutzms_launcher.reconcile import PackageState
 from perutzms_launcher.self_update import CHECK_INTERVAL, start_update
-from perutzms_launcher.settings import Placement, Settings, save_settings
+from perutzms_launcher.settings import (
+    DEFAULT_CONFIGURATION_ADDRESS,
+    Placement,
+    Settings,
+    save_settings,
+)
 from perutzms_launcher.strip import (
     OPERATIONS,
     Action,
@@ -71,6 +77,7 @@ from perutzms_launcher.ui.icons import ICON_SIZE, application_icon
 from perutzms_launcher.ui.messages import (
     ask,
     ask_about_list,
+    ask_for_text,
     report_unexpected_error,
     show_message,
 )
@@ -170,6 +177,11 @@ class StripWindow(QWidget):
     refreshes after a check that applied one directly, and after the user
     accepted one.
 
+    "Default configuration…" in the menu downloads the default configuration
+    from an address that the user enters and shows its changes against the one
+    in use. Only accepting them changes the address and the file. The download
+    keeps the strip busy like a check.
+
     Args:
         settings: The launcher's settings; the placement is taken from them.
 
@@ -190,6 +202,7 @@ class StripWindow(QWidget):
         self._operation: _Operation | None = None
         self._quit_confirmed = False
         self._checking = False
+        self._downloading = False
         self._check_due = True
         self._known: UpdateCheck | None = None
         self._checked_at: datetime | None = None
@@ -271,6 +284,8 @@ class StripWindow(QWidget):
         self.autostart_action.setEnabled(False)
         self.autostart_action.setChecked(autostart_enabled())
         self.autostart_action.triggered.connect(self._set_autostart)
+        self.configuration_action = self.menu.addAction("Default configuration…")
+        self.configuration_action.triggered.connect(lambda: self._ask_for_address())
         self.menu.addSeparator()
         self.menu.addAction("Show log").triggered.connect(
             lambda: self._open_file(log_file())
@@ -417,7 +432,12 @@ class StripWindow(QWidget):
         QApplication.quit()
 
     def _busy(self) -> bool:
-        return self._refreshing or self._checking or self._operation is not None
+        return (
+            self._refreshing
+            or self._checking
+            or self._downloading
+            or self._operation is not None
+        )
 
     def _refresh_and_check(self) -> None:
         self._check_due = True
@@ -543,10 +563,85 @@ class StripWindow(QWidget):
         if self._known is not None and known is not None:
             # A check while the dialog was open found another file: check again,
             # so that its changes are described against the file just accepted.
-            self._check_due = known.content != download.content
+            # A file waiting from another address is dropped without a check.
+            self._check_due = (
+                known.address == download.address and known.content != download.content
+            )
             self._known = replace(self._known, configuration=None)
         self.configuration_notice.setVisible(False)
         self.refresh()
+
+    def _ask_for_address(
+        self, address: str | None = None, problem: str | None = None
+    ) -> None:
+        ask_for_text(
+            self,
+            TITLE,
+            "Download the default configuration from which address?",
+            "The default configuration is the list of tools that the launcher "
+            "shows. The launcher downloads the file from this address and shows "
+            "how it differs from the default configuration in use. Nothing "
+            "changes until you accept.",
+            self._settings.default_configuration_address_in_use
+            if address is None
+            else address,
+            DEFAULT_CONFIGURATION_ADDRESS,
+            "Download",
+            self._download_configuration,
+            problem,
+        )
+
+    def _download_configuration(self, address: str) -> None:
+        # A check for updates may have started while the question was open.
+        if self._refuse_while_busy(TITLE):
+            return
+        self._downloading = True
+        self._update_availability()
+        run_in_background(
+            self,
+            partial(download_default_configuration, address),
+            self._confirm_downloaded_configuration,
+            partial(self._configuration_download_failed, address),
+        )
+
+    def _confirm_downloaded_configuration(
+        self, download: DownloadedConfiguration
+    ) -> None:
+        self._download_finished()
+        if download.changes.descriptions:
+            details = (
+                "The launcher downloaded the default configuration from "
+                f"{download.address}. The changes listed below, together with any "
+                "other changes of the file, apply only when you accept them; until "
+                "then, the launcher keeps the list of tools in use."
+            )
+        else:
+            details = (
+                f"The default configuration at {download.address} has the same "
+                "tools as the default configuration in use. Accept to use the "
+                "file at this address from now on."
+            )
+        ask_about_list(
+            self,
+            TITLE,
+            "Use this default configuration?",
+            details,
+            download.changes.descriptions or ("No changes to the tools.",),
+            "Accept",
+            partial(self._accept_configuration, download),
+        )
+
+    def _configuration_download_failed(self, address: str, error: Exception) -> None:
+        self._download_finished()
+        if isinstance(error, DefaultConfigurationError):
+            self._ask_for_address(address, str(error))
+        else:
+            report_unexpected_error(self, error)
+
+    def _download_finished(self) -> None:
+        self._downloading = False
+        self._update_availability()
+        self._start_due_check()
 
     def _show_state(self, state: StripState) -> None:
         self._show_applications(state)
@@ -622,6 +717,7 @@ class StripWindow(QWidget):
         )
         self.update_notice.setEnabled(not busy)
         self.configuration_notice.setEnabled(not busy)
+        self.configuration_action.setEnabled(not busy)
         updatable = () if self._state is None else strip.updatable(self._state)
         self.update_all_action.setText(f"Update all ({len(updatable)})")
         self.update_all_action.setEnabled(not busy and bool(updatable))
