@@ -687,7 +687,7 @@ class StripWindow(QWidget):
             TITLE,
             question,
             details,
-            "Update all",
+            _ACTION_TEXT[Action.UPDATE] if len(applications) == 1 else "Update all",
             partial(
                 self._start_operation,
                 _Operation(

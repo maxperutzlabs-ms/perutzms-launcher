@@ -20,6 +20,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from packaging.utils import canonicalize_name
@@ -61,36 +62,59 @@ def find_update(outdated: InstalledTools) -> InstalledTool | None:
     Returns:
         The installed tool of the running launcher, with the newer version in
         `latest`. None if the launcher is up to date, if the running launcher is
-        not the installed tool, or if `uv tool upgrade` would not install the
-        newer version: with a version constraint that excludes it, or for an
-        installation from git or from a folder.
+        not the installed tool, if the tool has no executable named after the
+        launcher's package, which the helper needs to start it again, or if
+        `uv tool upgrade` would not install the newer version: with a version
+        constraint that excludes it, or for an installation from git or from a
+        folder.
     """
     tool = running_launcher(outdated)
-    if tool is None or tool.upgrade_version is None:
+    if (
+        tool is None
+        or tool.upgrade_version is None
+        or DISTRIBUTION not in tool.executables
+    ):
         return None
     return tool
 
 
-def restart_message(arguments: Sequence[str]) -> str | None:
-    """Return the message that says whether the update helper updated the launcher.
+@dataclass(frozen=True)
+class RestartOutcome:
+    """Whether the update helper updated the launcher before starting it again."""
+
+    updated: bool
+    """True if the launcher now runs at another version than before the update."""
+
+    message: str
+    """Message for the user that says what happened."""
+
+
+def restart_outcome(arguments: Sequence[str]) -> RestartOutcome | None:
+    """Return whether the update helper updated the launcher, with a message.
 
     Args:
         arguments: The launcher's command line arguments. After an update, the
             helper passes `UPDATED_FROM_OPTION` and the version before it.
 
     Returns:
-        The message, or None if the launcher was not started by the helper.
+        The outcome, or None if the launcher was not started by the helper.
     """
     try:
         previous = arguments[arguments.index(UPDATED_FROM_OPTION) + 1]
     except ValueError, IndexError:
         return None
     if previous != __version__:
-        return f"The launcher was updated to version {__version__}."
-    return (
-        f"The launcher could not be updated and is still at version {__version__}. "
-        "Try again later. If it fails again, the log has the details: choose "
-        '"Show log" in the strip\'s menu.'
+        return RestartOutcome(
+            updated=True,
+            message=f"The launcher was updated to version {__version__}.",
+        )
+    return RestartOutcome(
+        updated=False,
+        message=(
+            "The launcher could not be updated and is still at version "
+            f"{__version__}. Try again later. If it fails again, the log has the "
+            'details: choose "Show log" in the strip\'s menu.'
+        ),
     )
 
 

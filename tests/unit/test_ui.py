@@ -431,7 +431,6 @@ class TestApplicationActions:
         expected = user_log_directory / "perutzms-launcher.log" if is_file else user_log_directory
         assert [Path(url) for url in opened_urls] == [expected]
 
-
 @pytest.fixture
 def fake_operation(monkeypatch: pytest.MonkeyPatch):
     calls: list[tuple[str, Action]] = []
@@ -875,6 +874,23 @@ class TestToolUpdates:
 
         assert calls == [("RawTrace QC", Action.UPDATE), ("Demo", Action.UPDATE)]
         assert question(window).text().startswith("Demo could not be updated.")
+
+    def test_update_all_with_one_update_asks_like_a_single_update(
+        self, qt_application, fake_installed, fake_operation, fake_update, refreshed
+    ) -> None:
+        fake_installed(tool("rawtrace-qc", ("gui",)))
+        calls, _outcome = fake_operation
+        fake_update[1]["updates"] = {"rawtrace-qc": PackageUpdate(Source.PYPI, "2.0")}
+        window = refreshed()
+        assert window.update_all_action.text() == "Update all (1)"
+
+        window.update_all_action.trigger()
+        box = question(window)
+        assert "2.0" in box.text()
+        answer(box, "Update")
+        wait_until(qt_application, window.refresh_action.isEnabled)
+
+        assert calls == [("RawTrace QC", Action.UPDATE)]
 
 
 LAUNCHER_EXECUTABLE = Path("bin") / "perutzms-launcher.exe"

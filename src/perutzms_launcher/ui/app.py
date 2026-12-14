@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 
 from perutzms_launcher import __version__
 from perutzms_launcher.logs import configure_logging
-from perutzms_launcher.self_update import restart_message
+from perutzms_launcher.self_update import restart_outcome
 from perutzms_launcher.settings import load_settings
 from perutzms_launcher.system import lock_instance
 from perutzms_launcher.ui.messages import install_excepthook, show_message
@@ -50,7 +50,12 @@ def main() -> int:
     install_excepthook(window)
     window.show()
     window.refresh()
-    if (message := restart_message(application.arguments())) is not None:
-        _logger.info(message)
-        show_message(window, TITLE, message, QMessageBox.Icon.Information)
+    if (outcome := restart_outcome(application.arguments())) is not None:
+        if outcome.updated:
+            _logger.info(outcome.message)
+            icon = QMessageBox.Icon.Information
+        else:
+            _logger.warning(outcome.message)
+            icon = QMessageBox.Icon.Warning
+        show_message(window, TITLE, outcome.message, icon)
     return application.exec()

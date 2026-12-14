@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from dataclasses import replace
 from pathlib import Path
 from subprocess import Popen
 
@@ -20,7 +21,7 @@ from perutzms_launcher.self_update import (
     UPDATED_FROM_OPTION,
     apply_update,
     find_update,
-    restart_message,
+    restart_outcome,
     start_update,
 )
 from perutzms_launcher.system import lock_instance
@@ -100,6 +101,11 @@ class TestFindUpdate:
         other.mkdir()
 
         assert find_update(outdated(launcher_tool(other))) is None
+
+    def test_returns_none_without_the_launcher_executable(self, environment) -> None:
+        tool = replace(launcher_tool(environment), executables={})
+
+        assert find_update(outdated(tool)) is None
 
     @pytest.mark.parametrize(
         "requirement",
@@ -187,18 +193,19 @@ class TestApplyUpdate:
         assert calls == []
 
 
-class TestRestartMessage:
+class TestRestartOutcome:
     @pytest.mark.parametrize(
-        ("arguments", "expected"),
-        [
-            (["perutzms-launcher", UPDATED_FROM_OPTION, "0.2.0"], "updated to version 0.3.0"),
-            (["perutzms-launcher", UPDATED_FROM_OPTION, "0.3.0"], "still at version 0.3.0"),
-            (["perutzms-launcher"], None),
-        ],
+        ("previous", "updated", "expected"),
+        [("0.2.0", True, "updated to version 0.3.0"), ("0.3.0", False, "still at version 0.3.0")],
     )
-    def test_says_whether_the_launcher_was_updated(self, monkeypatch, arguments, expected) -> None:
+    def test_says_whether_the_launcher_was_updated(self, monkeypatch, previous, updated, expected) -> None:
         monkeypatch.setattr("perutzms_launcher.self_update.__version__", "0.3.0")
 
-        message = restart_message(arguments)
+        outcome = restart_outcome(["perutzms-launcher", UPDATED_FROM_OPTION, previous])
 
-        assert message is None if expected is None else expected in message
+        assert outcome is not None
+        assert outcome.updated is updated
+        assert expected in outcome.message
+
+    def test_returns_none_without_a_restart_by_the_helper(self) -> None:
+        assert restart_outcome(["perutzms-launcher"]) is None
