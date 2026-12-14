@@ -1,4 +1,4 @@
-# Built-in configuration of the launcher (level 0). Format: docs/configuration.md.
+# Default configuration that ships with the launcher (level 0). Format: docs/configuration.md.
 # Only public tools belong here.
 
 [packages.rawtrace-qc]

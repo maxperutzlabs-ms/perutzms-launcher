@@ -30,9 +30,8 @@ from perutzms_launcher.errors import DefinitionError
 class Level(IntEnum):
     """Priority level of a definition file. A higher level overrides a lower one."""
 
-    BUILT_IN = 0
-    REMOTE = 1
-    USER = 2
+    DEFAULT = 0
+    USER = 1
 
 
 class Source(StrEnum):
@@ -119,11 +118,12 @@ class DefinitionFile:
     def display_name(self) -> str:
         """Name of the file in messages for the user.
 
-        The built-in configuration is named as such, because its path points into
-        the installation of the launcher, where users cannot change it.
+        The default configuration is named as such, because users do not edit it:
+        its path points into the installation of the launcher or to a stored
+        download.
         """
-        if self.level == Level.BUILT_IN:
-            return "the built-in configuration"
+        if self.level == Level.DEFAULT:
+            return "the default configuration"
         return f"'{self.path}'"
 
 

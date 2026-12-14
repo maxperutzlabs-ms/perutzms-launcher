@@ -65,7 +65,7 @@ The `icon` field names one of the launcher's own icons; it is not a file. For no
 
 ## Where the files are
 
-The launcher comes with a built-in configuration for the facility's public tools: RawTrace QC (package ID `rawtrace-qc`, application ID `gui`) and XlsxPress (package ID `xlsxpress`, application ID `cli`).
+The launcher comes with a default configuration for the facility's public tools: RawTrace QC (package ID `rawtrace-qc`, application ID `gui`) and XlsxPress (package ID `xlsxpress`, application ID `cli`).
 
 Your own definition files are in the folder `definitions` inside the launcher's configuration folder. On Windows, this is:
 
@@ -81,7 +81,7 @@ Create the folder if it does not exist. A definition file can have any name that
 
 The folder may contain several definition files, and the launcher reads every file in it whose name ends in `.toml`. It ignores files with another ending, such as `my-tools.toml.txt` or `notes.md`, and files in subfolders of `definitions`. File Explorer hides the ending of some file names; to see full file names, turn on "View" > "Show" > "File name extensions".
 
-Two of your files must not set the same field of a package to different values (see [Conflicts](#conflicts)). The launcher shows the applications of the built-in packages first, then those of the packages that only your files define: file by file in alphabetical order of the file names, and within a file in the order in which the file defines them. If one of your files cannot be read or is invalid, the launcher shows the problem and ignores that file; your other files still apply.
+Two of your files must not set the same field of a package to different values (see [Conflicts](#conflicts)). The launcher shows the applications of the packages of the default configuration first, then those of the packages that only your files define: file by file in alphabetical order of the file names, and within a file in the order in which the file defines them. If one of your files cannot be read or is invalid, the launcher shows the problem and ignores that file; your other files still apply.
 
 ## How files are combined
 
@@ -89,10 +89,8 @@ The launcher combines all definition files into one configuration. Each file has
 
 | Level | Files |
 | --- | --- |
-| 0 | The built-in configuration of the launcher |
-| 2 | Your own definition files |
-
-Level 1 is reserved for configuration from the web, which a later version of the launcher adds.
+| 0 | The default configuration of the launcher |
+| 1 | Your own definition files |
 
 The files are combined field by field, keyed by package ID and application ID:
 
@@ -100,7 +98,7 @@ The files are combined field by field, keyed by package ID and application ID:
 - A field that a higher level does not set keeps the value of the lower level.
 - Applications are combined by their ID. A file can change some fields of an application, or add an application to a package that another file defines.
 
-For example, this file hides the application `gui` of the built-in package `rawtrace-qc` and changes nothing else:
+For example, this file hides the application `gui` of the package `rawtrace-qc` of the default configuration and changes nothing else:
 
 ```toml
 [packages.rawtrace-qc.applications.gui]
@@ -116,7 +114,7 @@ The settings of a level do not apply to a package, and the launcher shows the pr
 - two files of the level set the same field of the package to different values. Set the field in only one of these files, or set it to the same value in all of them. Version constraints and extras count as equal if they mean the same, for example `">=0.3, <0.4"` and `"<0.4,>=0.3"`.
 - the package is incomplete or contradictory after the files of the level are combined with those below, for example because your file sets `tag` for a package from PyPI, or because two of your files set `tag` and `version` of the same package. A file that defines only part of a package is fine as long as all files together complete it.
 
-The message names the files and the settings that are not applied. The launcher then uses the package as the levels below define it, for example as the built-in configuration defines it, so the tool stays in the strip. If no level below defines a complete package, the package is not used.
+The message names the files and the settings that are not applied. The launcher then uses the package as the levels below define it, for example as the default configuration defines it, so the tool stays in the strip. If no level below defines a complete package, the package is not used.
 
 The launcher also does not use two packages with different IDs that install the same Python package (`distribution`). To change a package, use its package ID; do not define it again under another ID.
 

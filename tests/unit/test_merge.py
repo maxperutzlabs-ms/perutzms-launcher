@@ -10,9 +10,9 @@ from packaging.specifiers import SpecifierSet
 from perutzms_launcher.definitions import DefinitionFile, Level
 from perutzms_launcher.merge import merge_definitions
 
-BUILT_IN = DefinitionFile(
-    path=Path("built-in.toml"),
-    level=Level.BUILT_IN,
+DEFAULT = DefinitionFile(
+    path=Path("default.toml"),
+    level=Level.DEFAULT,
     packages={
         "rawtrace-qc": {
             "distribution": "rawtrace-qc",
@@ -36,7 +36,7 @@ def user_file(name: str, packages: dict[str, Any]) -> DefinitionFile:
     return DefinitionFile(path=Path(name), level=Level.USER, packages=packages)
 
 
-def built_in_git_tool(**fields: str) -> DefinitionFile:
+def default_git_tool(**fields: str) -> DefinitionFile:
     tool: dict[str, Any] = {
         "distribution": "tool",
         "source": "git",
@@ -44,7 +44,7 @@ def built_in_git_tool(**fields: str) -> DefinitionFile:
         "applications": {"gui": {"name": "Tool"}},
         **fields,
     }
-    return DefinitionFile(path=Path("built-in.toml"), level=Level.BUILT_IN, packages={"tool": tool})
+    return DefinitionFile(path=Path("default.toml"), level=Level.DEFAULT, packages={"tool": tool})
 
 
 class TestMergeDefinitions:
@@ -63,7 +63,7 @@ class TestMergeDefinitions:
             },
         )
 
-        configuration = merge_definitions([user, BUILT_IN])
+        configuration = merge_definitions([user, DEFAULT])
 
         package = configuration.packages["rawtrace-qc"]
         assert (package.distribution, package.extras, package.version) == (
@@ -77,10 +77,10 @@ class TestMergeDefinitions:
         assert list(configuration.packages) == ["rawtrace-qc", "xlsxpress"]
         assert configuration.problems == ()
 
-    def test_hides_a_built_in_application_with_visible_alone(self) -> None:
+    def test_hides_an_application_of_the_default_configuration_with_visible_alone(self) -> None:
         user = user_file("user.toml", {"rawtrace-qc": {"applications": {"gui": {"visible": False}}}})
 
-        configuration = merge_definitions([BUILT_IN, user])
+        configuration = merge_definitions([DEFAULT, user])
 
         gui = configuration.packages["rawtrace-qc"].applications["gui"]
         assert (gui.visible, gui.name) == (False, "RawTrace QC")
@@ -103,7 +103,7 @@ class TestMergeDefinitions:
     ) -> None:
         hide = user_file("c.toml", {"rawtrace-qc": {"applications": {"gui": {"visible": False}}}})
         files = [
-            BUILT_IN,
+            DEFAULT,
             user_file("a.toml", {"rawtrace-qc": first}),
             user_file("b.toml", {"rawtrace-qc": second}),
             hide,
@@ -111,14 +111,14 @@ class TestMergeDefinitions:
 
         configuration = merge_definitions(files)
 
-        assert configuration.packages == merge_definitions([BUILT_IN]).packages
+        assert configuration.packages == merge_definitions([DEFAULT]).packages
         (problem,) = configuration.problems
         assert problem.paths == (Path("a.toml"), Path("b.toml"), Path("c.toml"))
         assert field in str(problem)
 
     def test_leaves_out_package_without_default_definition_if_files_set_different_values(self) -> None:
         tool = {"distribution": "tool", "source": "pypi", "version": "<2", "applications": {"gui": {"name": "Tool"}}}
-        files = [BUILT_IN, user_file("a.toml", {"tool": tool}), user_file("b.toml", {"tool": {"version": "<3"}})]
+        files = [DEFAULT, user_file("a.toml", {"tool": tool}), user_file("b.toml", {"tool": {"version": "<3"}})]
 
         configuration = merge_definitions(files)
 
@@ -132,9 +132,9 @@ class TestMergeDefinitions:
         ids=["tag-for-pypi", "git-without-url"],
     )
     def test_ignores_override_that_contradicts_the_package(self, override: dict[str, Any], fields: str) -> None:
-        configuration = merge_definitions([BUILT_IN, user_file("user.toml", {"rawtrace-qc": override})])
+        configuration = merge_definitions([DEFAULT, user_file("user.toml", {"rawtrace-qc": override})])
 
-        assert configuration.packages == merge_definitions([BUILT_IN]).packages
+        assert configuration.packages == merge_definitions([DEFAULT]).packages
         (problem,) = configuration.problems
         assert problem.paths == (Path("user.toml"),)
         assert fields in str(problem)
@@ -151,7 +151,7 @@ class TestMergeDefinitions:
     def test_accepts_equal_or_equivalent_values_at_same_level(
         self, first: dict[str, Any], second: dict[str, Any]
     ) -> None:
-        files = [BUILT_IN, user_file("a.toml", {"rawtrace-qc": first}), user_file("b.toml", {"rawtrace-qc": second})]
+        files = [DEFAULT, user_file("a.toml", {"rawtrace-qc": first}), user_file("b.toml", {"rawtrace-qc": second})]
 
         configuration = merge_definitions(files)
 
@@ -159,7 +159,7 @@ class TestMergeDefinitions:
         assert configuration.problems == ()
 
     @pytest.mark.parametrize(
-        ("built_in", "override", "expected"),
+        ("default", "override", "expected"),
         [
             ({"version": "<2"}, {"tag": "v1.2.0"}, ("v1.2.0", None)),
             ({"tag": "v1.2.0"}, {"version": "<2"}, (None, SpecifierSet("<2"))),
@@ -167,9 +167,9 @@ class TestMergeDefinitions:
         ids=["tag-replaces-version", "version-replaces-tag"],
     )
     def test_higher_level_switches_between_tag_and_version(
-        self, built_in: dict[str, str], override: dict[str, Any], expected: tuple[Any, Any]
+        self, default: dict[str, str], override: dict[str, Any], expected: tuple[Any, Any]
     ) -> None:
-        configuration = merge_definitions([built_in_git_tool(**built_in), user_file("user.toml", {"tool": override})])
+        configuration = merge_definitions([default_git_tool(**default), user_file("user.toml", {"tool": override})])
 
         package = configuration.packages["tool"]
         assert (package.tag, package.version) == expected
@@ -187,13 +187,13 @@ class TestMergeDefinitions:
         ids=["two-files", "one-file"],
     )
     def test_ignores_tag_and_version_at_same_level(self, user_files: list[DefinitionFile], settings: str) -> None:
-        configuration = merge_definitions([built_in_git_tool(), *user_files])
+        configuration = merge_definitions([default_git_tool(), *user_files])
 
-        assert configuration.packages == merge_definitions([built_in_git_tool()]).packages
+        assert configuration.packages == merge_definitions([default_git_tool()]).packages
         (problem,) = configuration.problems
         assert problem.paths == tuple(file.path for file in user_files)
         assert settings in str(problem)
-        assert "built-in" not in str(problem)
+        assert "default configuration" not in str(problem)
 
     def test_leaves_out_packages_that_install_the_same_distribution(self) -> None:
         user = user_file(
@@ -201,17 +201,17 @@ class TestMergeDefinitions:
             {"qc": {"distribution": "RawTrace_QC", "source": "pypi", "applications": {"gui": {"name": "QC"}}}},
         )
 
-        configuration = merge_definitions([BUILT_IN, user])
+        configuration = merge_definitions([DEFAULT, user])
 
         assert list(configuration.packages) == ["xlsxpress"]
         (problem,) = configuration.problems
-        assert problem.paths == (Path("built-in.toml"), Path("user.toml"))
-        assert "the built-in configuration" in str(problem)
+        assert problem.paths == (Path("default.toml"), Path("user.toml"))
+        assert "the default configuration" in str(problem)
 
     def test_uses_package_that_a_higher_level_completes(self) -> None:
         partial = DefinitionFile(
-            path=Path("built-in.toml"),
-            level=Level.BUILT_IN,
+            path=Path("default.toml"),
+            level=Level.DEFAULT,
             packages={"tool": {"source": "pypi", "applications": {"gui": {"name": "Tool"}}}},
         )
 
@@ -221,10 +221,10 @@ class TestMergeDefinitions:
         assert configuration.problems == ()
 
     def test_reports_incomplete_package_naming_every_contributing_file(self) -> None:
-        partial = DefinitionFile(path=Path("built-in.toml"), level=Level.BUILT_IN, packages={"tool": {"source": "git"}})
+        partial = DefinitionFile(path=Path("default.toml"), level=Level.DEFAULT, packages={"tool": {"source": "git"}})
 
         configuration = merge_definitions([partial, user_file("user.toml", {"tool": {"distribution": "tool"}})])
 
         assert configuration.packages == {}
         (problem,) = configuration.problems
-        assert problem.paths == (Path("built-in.toml"), Path("user.toml"))
+        assert problem.paths == (Path("default.toml"), Path("user.toml"))

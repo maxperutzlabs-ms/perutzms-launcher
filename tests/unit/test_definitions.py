@@ -181,13 +181,13 @@ class TestBuildPackage:
     )
     def test_raises_naming_all_files_if_package_is_incomplete(self, fields: dict[str, Any]) -> None:
         files = [
-            DefinitionFile(Path("built-in.toml"), Level.BUILT_IN, {}),
+            DefinitionFile(Path("default.toml"), Level.DEFAULT, {}),
             DefinitionFile(Path("user.toml"), Level.USER, {}),
         ]
 
         with pytest.raises(DefinitionError) as error_info:
             build_package("demo", fields, files)
 
-        assert error_info.value.paths == (Path("built-in.toml"), Path("user.toml"))
-        assert "the built-in configuration" in str(error_info.value)
+        assert error_info.value.paths == (Path("default.toml"), Path("user.toml"))
+        assert "the default configuration" in str(error_info.value)
         assert "'user.toml'" in str(error_info.value)
