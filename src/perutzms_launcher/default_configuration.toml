@@ -1,5 +1,16 @@
-# Default configuration that ships with the launcher (level 0). Format: docs/configuration.md.
-# Only public tools belong here.
+# The facility's default configuration (level 0). Format: docs/configuration.md.
+#
+# The launcher ships this file and downloads it from `main`
+# (settings.DEFAULT_CONFIGURATION_ADDRESS). A push to `main` that changes it reaches
+# users within a day, without a release, also those with an older launcher (every
+# version from the first one that downloads it on):
+# - Use a new field only after a release of the launcher that knows it; older
+#   launchers reject the file and keep the list they have until they are updated.
+#   So a commit that adds a field must not use it here.
+# - Never change the meaning of an existing field; a new meaning needs a new field.
+# - Only public tools belong here: the file and the repo are public.
+# - Run the tests before pushing (`uv run pytest -m "not network"`); the file is live
+#   before CI has finished.
 
 [packages.rawtrace-qc]
 distribution = "rawtrace-qc"

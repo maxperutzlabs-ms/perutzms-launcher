@@ -13,6 +13,7 @@ The rules below describe the target layout. Some of the modules, files and tests
 - In `src/`, every call of `uv` goes through the runner (`uv.run_uv()`), and every call of git through the `git` module. Both use the shared process handling of `process.run()`. Do not start `uv` or git anywhere else.
 - Every install and reinstall passes `--managed-python`.
 - Configuration and state files are TOML: read with `tomllib`, written with `tomli-w`.
+- `default_configuration.toml` is live on `main`: launchers download it, and a change reaches users without a release. Follow the rules in its header. Tests use the fixed copy `tests/data/default_configuration.toml`; only `test_configuration.py` checks the shipped file itself.
 - Keep the launcher small. Leave installation, environments and package updates to `uv`.
 - Do not write code comments, except for something that the code and docstring alone do not explain.
 

@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from perutzms_launcher.configuration import DownloadedConfiguration
+from perutzms_launcher.definitions import Level, load_definition_file
 from perutzms_launcher.merge import ConfigurationChanges
 
 _TESTS_ROOT = Path(__file__).resolve().parent
@@ -54,6 +55,19 @@ def user_log_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Itera
         logger.removeHandler(handler)
         handler.close()
     logger.setLevel(level)
+
+
+@pytest.fixture(autouse=True)
+def shipped_default_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Use a fixed copy in place of the shipped default configuration, so that tests do not depend on its tools.
+
+    Autouse, so that the facility can change the shipped file without breaking tests.
+    """
+    path = _TESTS_ROOT / "data" / "default_configuration.toml"
+    monkeypatch.setattr(
+        "perutzms_launcher.configuration.load_shipped_default_configuration",
+        lambda: load_definition_file(path, Level.DEFAULT),
+    )
 
 
 @pytest.fixture(autouse=True)

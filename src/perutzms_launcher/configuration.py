@@ -109,13 +109,13 @@ def load_default_configuration() -> tuple[DefinitionFile, DefinitionError | None
     """
     path = accepted_default_configuration_path()
     if not path.is_file():
-        return _load_shipped_default_configuration(), None
+        return load_shipped_default_configuration(), None
     try:
         accepted = load_definition_file(path, Level.DEFAULT)
         _check_usable(accepted)
     except DefinitionError as error:
         _logger.warning("Accepted default configuration not used: %s", error)
-        return _load_shipped_default_configuration(), DefinitionError(
+        return load_shipped_default_configuration(), DefinitionError(
             f"The default configuration downloaded earlier ('{path}') cannot be "
             "read, or is not valid for this version of the launcher. The launcher "
             "uses the default configuration that it comes with, until a valid one "
@@ -217,7 +217,8 @@ def accepted_default_configuration_path() -> Path:
     return system.user_config_directory() / _FILE_NAME
 
 
-def _load_shipped_default_configuration() -> DefinitionFile:
+def load_shipped_default_configuration() -> DefinitionFile:
+    """Read the default configuration that ships with the launcher."""
     with as_file(files("perutzms_launcher") / _FILE_NAME) as path:
         return load_definition_file(path, Level.DEFAULT)
 

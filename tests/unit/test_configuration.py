@@ -5,7 +5,6 @@ from __future__ import annotations
 import http.client
 import urllib.error
 from collections.abc import Callable
-from importlib.resources import files
 from pathlib import Path
 from typing import Self
 
@@ -15,6 +14,7 @@ from perutzms_launcher.configuration import (
     accepted_default_configuration_path,
     download_default_configuration,
     load_configuration,
+    load_shipped_default_configuration,
 )
 from perutzms_launcher.errors import DefaultConfigurationError
 from perutzms_launcher.settings import Placement, Settings, load_settings
@@ -31,9 +31,11 @@ name = "My Tool"
 
 
 ADDRESS = "https://example.org/default_configuration.toml"
-SHIPPED = files("perutzms_launcher").joinpath("default_configuration.toml").read_bytes()
+TEST_DEFAULT = (Path(__file__).parents[1] / "data" / "default_configuration.toml").read_bytes()
 XLSXPRESS_FIRST = (
-    SHIPPED[SHIPPED.index(b"[packages.xlsxpress]") :] + b"\n" + SHIPPED[: SHIPPED.index(b"[packages.xlsxpress]")]
+    TEST_DEFAULT[TEST_DEFAULT.index(b"[packages.xlsxpress]") :]
+    + b"\n"
+    + TEST_DEFAULT[: TEST_DEFAULT.index(b"[packages.xlsxpress]")]
 )
 
 
@@ -82,14 +84,6 @@ def user_definitions(user_config_directory: Path) -> Path:
 
 
 class TestLoadConfiguration:
-    def test_shipped_default_configuration_is_valid_without_user_files(self) -> None:
-        configuration = load_configuration()
-
-        assert configuration.problems == ()
-        assert list(configuration.packages) == ["rawtrace-qc", "xlsxpress"]
-        assert configuration.packages["rawtrace-qc"].applications["gui"].entry_point == "rawtrace-qc-gui"
-        assert configuration.packages["xlsxpress"].applications["cli"].entry_point is None
-
     def test_skips_and_reports_invalid_user_file_while_others_override_default(self, user_definitions: Path) -> None:
         user_definitions.mkdir(parents=True)
         (user_definitions / "a-broken.toml").write_text("[packages.xlsxpress\n", encoding="utf-8")
@@ -135,13 +129,21 @@ class TestLoadConfiguration:
 
 
 class TestDownloadDefaultConfiguration:
+    def test_shipped_default_configuration_loads_and_is_usable_as_a_download(
+        self, serve: Callable[..., list[str]]
+    ) -> None:
+        shipped = load_shipped_default_configuration()
+        serve(shipped.path.read_bytes())
+
+        download_default_configuration(ADDRESS)
+
     @pytest.mark.parametrize(
         ("content", "is_new", "needs_confirmation"),
         [
-            (b"# Only a comment changed\n" + SHIPPED, False, False),
+            (b"# Only a comment changed\n" + TEST_DEFAULT, False, False),
             (XLSXPRESS_FIRST, True, False),
-            (SHIPPED.replace(b'name = "XlsxPress"', b'name = "Xlsx Press"'), True, False),
-            (SHIPPED + MY_TOOL.encode(), True, True),
+            (TEST_DEFAULT.replace(b'name = "XlsxPress"', b'name = "Xlsx Press"'), True, False),
+            (TEST_DEFAULT + MY_TOOL.encode(), True, True),
         ],
         ids=["nothing-new", "order-only", "display-field", "new-package"],
     )
@@ -166,7 +168,7 @@ class TestDownloadDefaultConfiguration:
         self, serve: Callable[..., list[str]]
     ) -> None:
         write_accepted(b"[packages.my-tool]\n")
-        serve(SHIPPED)
+        serve(TEST_DEFAULT)
 
         download = download_default_configuration(ADDRESS)
 
@@ -182,8 +184,8 @@ class TestDownloadDefaultConfiguration:
             (b"<!DOCTYPE html><html></html>", ADDRESS),
             (b'[packages.my-tool]\ndistribution = "my-tool"\n', ADDRESS),
             (b"# No packages\n", ADDRESS),
-            (SHIPPED + b"#" * 1_000_000, ADDRESS),
-            (SHIPPED, "http://example.org/default_configuration.toml"),
+            (TEST_DEFAULT + b"#" * 1_000_000, ADDRESS),
+            (TEST_DEFAULT, "http://example.org/default_configuration.toml"),
         ],
         ids=[
             "not-found",
@@ -222,7 +224,7 @@ class TestDownloadDefaultConfiguration:
         ids=["http", "no-scheme", "credentials", "query", "fragment", "not-ascii", "space", "invalid-port"],
     )
     def test_refuses_address_without_downloading(self, serve: Callable[..., list[str]], address: str) -> None:
-        requested = serve(SHIPPED)
+        requested = serve(TEST_DEFAULT)
 
         with pytest.raises(DefaultConfigurationError):
             download_default_configuration(address)

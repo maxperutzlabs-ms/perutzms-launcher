@@ -1,0 +1,24 @@
+# A fixed copy of the default configuration for the tests, which must not change with the
+# facility's tools. tests/conftest.py uses it in place of the shipped file.
+
+[packages.rawtrace-qc]
+distribution = "rawtrace-qc"
+source = "pypi"
+extras = ["gui"]
+
+[packages.rawtrace-qc.applications.gui]
+entry_point = "rawtrace-qc-gui"
+name = "RawTrace QC"
+description = "Interactive quality control reports from mass spectrometry raw files"
+documentation = "https://github.com/maxperutzlabs-ms/rawtrace-qc"
+icon = "rawtrace-qc"
+
+[packages.xlsxpress]
+distribution = "xlsxpress"
+source = "pypi"
+
+[packages.xlsxpress.applications.cli]
+name = "XlsxPress"
+description = "Opens text and Parquet tables in Excel without changing their values"
+documentation = "https://github.com/maxperutzlabs-ms/xlsxpress"
+icon = "xlsxpress"

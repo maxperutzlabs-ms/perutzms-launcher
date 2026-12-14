@@ -65,7 +65,7 @@ The `icon` field names one of the launcher's own icons; it is not a file. For no
 
 ## Where the files are
 
-The launcher comes with a default configuration for the facility's public tools: RawTrace QC (package ID `rawtrace-qc`, application ID `gui`) and XlsxPress (package ID `xlsxpress`, application ID `cli`).
+The default configuration defines the facility's public tools, for example RawTrace QC (package ID `rawtrace-qc`, application ID `gui`) and XlsxPress (package ID `xlsxpress`, application ID `cli`). The launcher comes with a copy of it and downloads the current one; once you have accepted a download, it uses that in place of its own copy (see [The list of tools](https://github.com/maxperutzlabs-ms/perutzms-launcher#the-list-of-tools) in the README). Don't change the downloaded file, since the next download replaces it; change a tool in a file of your own instead.
 
 Your own definition files are in the folder `definitions` inside the launcher's configuration folder. On Windows, this is:
 
@@ -89,7 +89,7 @@ The launcher combines all definition files into one configuration. Each file has
 
 | Level | Files |
 | --- | --- |
-| 0 | The default configuration of the launcher |
+| 0 | The default configuration: the accepted download, or else the copy that comes with the launcher |
 | 1 | Your own definition files |
 
 The files are combined field by field, keyed by package ID and application ID:

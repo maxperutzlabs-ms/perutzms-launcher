@@ -68,11 +68,23 @@ The launcher looks for newer versions of the tools together with its own (see "U
 
 The top of the strip's menu shows the launcher's version and says when it last looked for updates, or that it could not, for example without network. The arrows it found before stay while it runs, and it looks again the next day, or when you choose "Refresh". If it says every time that it could not look, the log names the tool, or the default configuration, and the reason, for example a private repository without a sign-in.
 
-With the check for updates, the launcher also downloads the facility's current list of tools, its default configuration. A change of names, descriptions, icons, documentation links, visibility or order applies by itself. When the list adds or removes tools, or changes what is installed or started, a notice with an "i" appears at the end of the strip. Click it to see the changes, and choose "Accept" to use the new list. Until you accept it, the launcher keeps the list in use, also its names and descriptions. An accepted change does not install, update or remove anything by itself: a new tool is shown as not installed, a tool that is installed differently from its new definition offers "Reinstall", and an installed tool that is no longer in the list appears under "Other installed tools".
-
-To use a default configuration from another address, for example one that your group maintains, choose "Default configuration…" in the strip's menu and enter the address of the file; "Restore default" fills in the launcher's own address. The launcher downloads the file and shows how it differs from the default configuration in use. Only when you accept does it use the file, and from then on it checks that address for changes.
-
 A tool from a git repository follows the newest release tag of the repository that its definition allows, if its definition has no `tag`. A tool with a fixed `tag` in its definition has no "Update"; change its `tag` instead (see [Configuration](https://github.com/maxperutzlabs-ms/perutzms-launcher/blob/main/docs/configuration.md)).
+
+## The list of tools
+
+The facility keeps its list of tools, the default configuration, in a file on GitHub, so that it can add, change and remove tools without a new version of the launcher. The launcher comes with a copy of the list, which it shows at the first start, and downloads the current list together with its check for updates (see "Update"). Without network, it keeps the list that it has: the one it used last, or else its own copy.
+
+A change of names, descriptions, icons, documentation links, visibility or order applies by itself. When the list adds or removes tools, or changes what is installed or started, a notice with an "i" appears at the end of the strip. Click it to see the changes, and choose "Accept" to use the new list. Until you accept it, the launcher keeps the list in use, also its names and descriptions. An accepted change does not install, update or remove anything by itself: a new tool is shown as not installed, a tool that is installed differently from its new definition offers "Reinstall", and an installed tool that is no longer in the list appears under "Other installed tools".
+
+To change a single tool, for example to hide it or to install a certain version, use a definition file of your own (see "Add your own tools"). Don't change the downloaded list, which the launcher keeps as `default_configuration.toml` in the folder `%LOCALAPPDATA%\perutzms\perutzms-launcher`: the next download replaces it, and your own files apply on top of whichever list is in use.
+
+To use a default configuration of your own instead of the facility's, for example one that your group maintains, choose "Default configuration…" in the strip's menu and enter the address of the file. The launcher downloads the file and shows how it differs from the list in use. Only when you accept does it use the file, and from then on it checks that address for changes. Your file replaces the facility's list completely: a tool that is not in it disappears from the strip, unless one of your definition files defines it completely. Remove your settings for tools that are not in the new list: a file that only changes such a tool, for example to hide it, makes the launcher show a message.
+
+- The file has the format of a definition file (see [Configuration](https://github.com/maxperutzlabs-ms/perutzms-launcher/blob/main/docs/configuration.md)), and it must define each of its tools completely, without help from other files.
+- The address must start with `https://`, and anyone must be able to download the file without signing in. The launcher cannot download a file from a private repository.
+- For a file on GitHub, use the address of the file itself, not of its page: open the page of the file and click "Raw", then copy the address from the address bar.
+
+To go back to the facility's list, choose "Default configuration…" again, click "Restore default", and accept.
 
 ## Add your own tools
 
