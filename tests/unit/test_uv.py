@@ -53,6 +53,21 @@ class TestRunUv:
         assert error_info.value.stderr.strip() == "failed"
         assert "failed" not in str(error_info.value)
 
+    def test_recognises_unreachable_package_index_on_failure(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        stderr = (Path(__file__).parents[1] / "data" / "uv-0.13.13" / "install-no-network.stderr").read_text(
+            encoding="utf-8"
+        )
+        monkeypatch.setattr(
+            "perutzms_launcher.process.run",
+            lambda command, **_: subprocess.CompletedProcess(command, 2, "", stderr),
+        )
+
+        with pytest.raises(UvError, match="package index") as error_info:
+            run_uv(["tool", "list", "--outdated"], timeout=30)
+
+        assert error_info.value.stderr == stderr
+        assert "Failed to fetch" not in str(error_info.value)
+
     def test_stops_uv_and_its_children_on_timeout(self) -> None:
         child = "import subprocess; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])"
         start = time.monotonic()

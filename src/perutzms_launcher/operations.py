@@ -1,8 +1,9 @@
 """Install, reinstall, uninstall and upgrade packages with `uv tool`.
 
 A failed call raises `UvError` with a message that says what to do: for the known
-git failures, for files that are in use, for a timeout, and otherwise a general
-one. The output of `uv` stays on the error and in the log.
+git failures, for an unreachable package index, for files that are in use, for a
+timeout, and otherwise a general one. The output of `uv` stays on the error and
+in the log.
 """
 
 from __future__ import annotations
@@ -163,6 +164,11 @@ def _run(arguments: Sequence[str], name: str, verb: str) -> None:
 def _failure_message(stderr: str, name: str, verb: str) -> str:
     if message := git.failure_message(stderr, name, verb):
         return message
+    if uv.index_unreachable(stderr):
+        return (
+            f"{name} could not be {verb}, because the package index could not be "
+            "reached. Check your network connection, then try again."
+        )
     if _FILES_IN_USE.search(stderr):
         return (
             f"{name} could not be {verb}, because some of its files are in use. "

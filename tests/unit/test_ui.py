@@ -1062,7 +1062,7 @@ class TestToolUpdates:
 
         assert window.check_status_action.isVisible()
         assert not window.check_status_action.isEnabled()
-        assert window.check_status_action.text().startswith("Could not check for updates")
+        assert window.check_status_action.text().startswith("Update check failed")
 
     def test_configuration_applied_by_the_check_refreshes_once_and_keeps_its_address(
         self, fake_installed, fake_update, refreshed, monkeypatch

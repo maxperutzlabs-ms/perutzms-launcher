@@ -53,7 +53,7 @@ class TestListTags:
             (
                 subprocess.CompletedProcess([], 128, "", "fatal: unable to access: Could not resolve host: github.com"),
                 UvError,
-                "internet connection",
+                "network connection",
             ),
             (subprocess.CompletedProcess([], 1, "", "fatal: unexpected"), UvError, "Try again"),
             (OSError("cannot start"), UvError, "could not be started"),

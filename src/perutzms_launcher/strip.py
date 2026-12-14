@@ -288,7 +288,7 @@ def check_status(check: UpdateCheck, checked_at: datetime, now: datetime) -> str
     time_format = "%H:%M" if checked_at.date() == now.date() else "%Y-%m-%d %H:%M"
     when = checked_at.strftime(time_format)
     if check.failed or check.launcher_failed or check.configuration_failed:
-        return f"Could not check for updates at {when}. The log has the details."
+        return f"Update check failed at {when} (see log)"
     return f"Updates checked at {when}"
 
 

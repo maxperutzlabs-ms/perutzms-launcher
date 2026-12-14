@@ -310,7 +310,7 @@ class TestUpdates:
         )
 
         assert when in status
-        assert status.startswith("Could not") == failure
+        assert status.startswith("Update check failed") == failure
 
 
 class TestRunOperation:

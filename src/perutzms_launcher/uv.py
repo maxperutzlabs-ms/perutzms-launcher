@@ -95,14 +95,32 @@ def run_uv(
             stderr=error.stderr or "",
         ) from error
     if result.returncode != 0:
+        message = (
+            "The package index could not be reached. Check your network "
+            "connection, then try again."
+            if index_unreachable(result.stderr)
+            else f"uv could not complete the task. {TRY_AGAIN}"
+        )
         raise UvError(
-            f"uv could not complete the task. {TRY_AGAIN}",
+            message,
             command=command,
             returncode=result.returncode,
             stdout=result.stdout,
             stderr=result.stderr,
         )
     return result
+
+
+def index_unreachable(stderr: str) -> bool:
+    """Return whether `uv`'s error output reports an unreachable package index.
+
+    Args:
+        stderr: Standard error of `uv`.
+    """
+    return (
+        "error: Failed to fetch:" in stderr
+        and "cause: client error (Connect)" in stderr
+    )
 
 
 def uv_version() -> str | None:

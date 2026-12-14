@@ -145,6 +145,7 @@ class TestFailures:
             ("install-git-no-credentials", lambda: operations.install(GIT_PACKAGE), "could not be reached"),
             ("install-git-repository-not-found", lambda: operations.install(GIT_PACKAGE), "could not be reached"),
             ("install-git-tag-not-found", lambda: operations.install(GIT_PACKAGE), "'tag'"),
+            ("install-no-network", lambda: operations.install(package()), "package index"),
             ("uninstall-running", lambda: operations.uninstall("demo-tool"), "in use"),
         ],
     )

@@ -19,6 +19,7 @@
 - Application icons no longer show a small menu arrow in the lower right corner.
 - Messages and confirmation dialogs now open centred on the screen the strip is on.
 - Git tools now show their release tag as their installed version, update confirmations name the version when known, and the notice after an update names the version that was installed.
+- Messages and log entries for network errors now say when the package index or a git repository's server could not be reached, and the failed update-check status in the strip's menu is shorter.
 
 ## [0.2.0] - 2026-12-14
 

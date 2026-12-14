@@ -240,7 +240,8 @@ def failure_message(stderr: str, name: str, verb: str) -> str | None:
     if _NO_CONNECTION.search(stderr):
         return (
             f"{name} could not be {verb}, because its git repository could not be "
-            "contacted. Check the internet connection, then try again."
+            "contacted. Check your network connection and whether the repository's "
+            "server is reachable, then try again."
         )
     if _TAG_NOT_FOUND.search(stderr):
         return (
