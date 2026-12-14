@@ -37,9 +37,9 @@ class Placement(StrEnum):
     """Where the launcher is shown."""
 
     LEFT = "left"
-    """A strip at the left edge of the primary screen, centred vertically."""
+    """A strip at the left edge of the screen, centred vertically."""
     BOTTOM = "bottom"
-    """A strip at the bottom edge of the primary screen, centred horizontally."""
+    """A strip at the bottom edge of the screen, centred horizontally."""
     WINDOW = "window"
     """A normal window with a title bar."""
 
@@ -57,11 +57,14 @@ class Settings:
             launcher when `default_configuration_address` was written, or None.
             A later launcher with another shipped address uses it to tell an
             address of the user's own from its old default.
+        screen: Identifier of the screen to show the launcher on, or None for
+            the primary screen.
     """
 
     placement: Placement = Placement.LEFT
     default_configuration_address: str | None = None
     shipped_configuration_address: str | None = None
+    screen: str | None = None
 
     @property
     def default_configuration_address_in_use(self) -> str:
@@ -127,10 +130,19 @@ def load_settings() -> Settings:
             path,
         )
         shipped = None
+    screen = data.get("screen")
+    if screen is not None and (not isinstance(screen, str) or not screen.strip()):
+        _logger.warning(
+            "Invalid screen %r in settings file %s, using the primary screen",
+            screen,
+            path,
+        )
+        screen = None
     return Settings(
         placement=placement,
         default_configuration_address=address,
         shipped_configuration_address=shipped,
+        screen=screen,
     )
 
 
@@ -150,6 +162,8 @@ def save_settings(settings: Settings) -> None:
         data["default_configuration_address"] = settings.default_configuration_address
     if settings.shipped_configuration_address is not None:
         data["shipped_configuration_address"] = settings.shipped_configuration_address
+    if settings.screen is not None:
+        data["screen"] = settings.screen
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(tomli_w.dumps(data), encoding="utf-8")

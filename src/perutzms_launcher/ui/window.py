@@ -157,9 +157,11 @@ class StripWindow(QWidget):
 
     At the left screen edge the strip is vertical and centred vertically, at the
     bottom edge horizontal and centred horizontally, without a title bar. It
-    starts on the primary screen, stays on the screen it is on and moves back
-    into place when that screen changes. As a normal window it is horizontal and
-    has a title bar. The strip is as long as
+    starts on the configured screen (or the primary screen if none is set or it
+    is not connected), stays on the screen it is on and moves back into place
+    when that screen changes. When a disconnected configured screen is connected
+    again, the strip returns to it. As a normal window it is horizontal and has
+    a title bar, and opens centred on the chosen screen. The strip is as long as
     its icons need. After the icons are notices for a `uv` problem, for
     problems with the definition files, for a newer version of the launcher and
     for a new default configuration that waits for the user's confirmation, and
@@ -193,7 +195,8 @@ class StripWindow(QWidget):
     the user's own.
 
     Args:
-        settings: The launcher's settings; the placement is taken from them.
+        settings: The launcher's settings; the placement and screen are taken
+            from them.
 
     Attributes:
         processes: The launched applications that may still run. Finished ones
@@ -266,7 +269,7 @@ class StripWindow(QWidget):
         )
 
         self.menu = QMenu(self)
-        self.menu.aboutToShow.connect(self._show_check_status)
+        self.menu.aboutToShow.connect(self._prepare_menu)
         self.version_action = self.menu.addAction(f"{TITLE} {__version__}")
         self.version_action.setEnabled(False)
         self.check_status_action = self.menu.addAction("")
@@ -292,6 +295,10 @@ class StripWindow(QWidget):
                 )
             )
             self.placement_actions[placement] = action
+        self._screen_separator = placement_menu.addSeparator()
+        self.screen_menu = placement_menu.addMenu("Screen")
+        self._screen_group = QActionGroup(self)
+        self.screen_actions: list[QAction] = []
         self.autostart_action = self.menu.addAction("Start at sign-in")
         self.autostart_action.setCheckable(True)
         self.autostart_action.setEnabled(False)
@@ -341,8 +348,10 @@ class StripWindow(QWidget):
         self._refit_timer.setInterval(_REFIT_DELAY)
         self._refit_timer.timeout.connect(self._refit_window)
 
-        self._apply_placement()
+        self._apply_placement(screen=self._configured_screen())
+        self._update_screen_menu()
         application = cast(QGuiApplication, QGuiApplication.instance())
+        application.screenAdded.connect(self._screen_added)
         application.screenRemoved.connect(self._screen_removed)
 
     def choose_placement(self, placement: Placement) -> None:
@@ -357,6 +366,19 @@ class StripWindow(QWidget):
         visible = self.isVisible()
         self._apply_placement(show=visible)
         save_settings(self._settings)
+
+    def choose_screen(self, screen: QScreen) -> None:
+        """Show the strip on another screen, and save it in the settings.
+
+        Args:
+            screen: Screen to show the strip on.
+        """
+        screen_id = _screen_id(screen)
+        if screen_id and screen_id != self._settings.screen:
+            self._settings = replace(self._settings, screen=screen_id)
+            save_settings(self._settings)
+        self._move_to_screen(screen)
+        self._update_screen_menu()
 
     def check_shipped_address(self) -> None:
         """Follow a new shipped address of the default configuration.
@@ -430,12 +452,15 @@ class StripWindow(QWidget):
         super().resizeEvent(event)
         self._keep_in_place()
 
-    def _apply_placement(self, *, show: bool = False) -> None:
+    def _apply_placement(
+        self, *, show: bool = False, screen: QScreen | None = None
+    ) -> None:
         placement = self._settings.placement
         self.placement_actions[placement].setChecked(True)
         self._place_timer.stop()
         self._refit_timer.stop()
-        screen = self._current_screen()
+        if screen is None:
+            screen = self._current_screen()
         self._placing = True
         try:
             handle = self.windowHandle()
@@ -458,11 +483,7 @@ class StripWindow(QWidget):
             self._application_layout.setDirection(direction)
             self.adjustSize()
             if screen is not None:
-                if placement == Placement.WINDOW:
-                    area = screen.availableGeometry()
-                    self.move(area.center() - self.rect().center())
-                else:
-                    self._place_on(screen, force=True)
+                self._place_on(screen, force=True)
             if show:
                 self.show()
         finally:
@@ -471,6 +492,50 @@ class StripWindow(QWidget):
 
     def _current_screen(self) -> QScreen | None:
         return self.screen() or QGuiApplication.primaryScreen()
+
+    def _configured_screen(self) -> QScreen | None:
+        if self._settings.screen is not None:
+            if (found := _find_screen(self._settings.screen)) is not None:
+                return found
+        return QGuiApplication.primaryScreen()
+
+    def _move_to_screen(self, screen: QScreen) -> None:
+        self._place_timer.stop()
+        self._refit_timer.stop()
+        self._watch_screen(screen)
+        self._placing = True
+        try:
+            self._place_on(screen, force=True)
+        finally:
+            self._placing = False
+
+    def _prepare_menu(self) -> None:
+        self._show_check_status()
+        self._update_screen_menu()
+
+    def _update_screen_menu(self, *, exclude: QScreen | None = None) -> None:
+        screens = [
+            screen for screen in QGuiApplication.screens() if screen is not exclude
+        ]
+        several = len(screens) > 1
+        self._screen_separator.setVisible(several)
+        self.screen_menu.menuAction().setVisible(several)
+        for action in self.screen_actions:
+            self._screen_group.removeAction(action)
+        self.screen_menu.clear()
+        self.screen_actions = []
+        if not several:
+            return
+        current = self._watched_screen or self._current_screen()
+        for index, screen in enumerate(screens):
+            action = self.screen_menu.addAction(_screen_label(screen, index))
+            action.setCheckable(True)
+            action.setActionGroup(self._screen_group)
+            action.setChecked(screen is current)
+            action.triggered.connect(
+                lambda _checked=False, screen=screen: self.choose_screen(screen)
+            )
+            self.screen_actions.append(action)
 
     def _watch_screen(self, screen: QScreen | None) -> None:
         if screen is self._watched_screen:
@@ -505,8 +570,18 @@ class StripWindow(QWidget):
             self._place_timer.start(0)
 
     @Slot(QScreen)
+    def _screen_added(self, screen: QScreen) -> None:
+        if (
+            self._settings.screen is not None
+            and _screen_id(screen) == self._settings.screen
+        ):
+            self._move_to_screen(screen)
+        self._update_screen_menu()
+
+    @Slot(QScreen)
     def _screen_removed(self, screen: QScreen) -> None:
         if screen is not self._watched_screen and screen is not self.screen():
+            self._update_screen_menu(exclude=screen)
             return
         self._unwatch_screen()
         self._place_timer.stop()
@@ -537,6 +612,7 @@ class StripWindow(QWidget):
                 finally:
                     self._placing = False
                 self._place_timer.start(0)
+        self._update_screen_menu(exclude=screen)
 
     @Slot()
     def _refit_window(self) -> None:
@@ -564,6 +640,8 @@ class StripWindow(QWidget):
                 left = area.left() + (area.width() - self.width()) // 2
                 top = area.top() + area.height() - self.height()
             case Placement.WINDOW:
+                if force:
+                    self.move(area.center() - self.rect().center())
                 return
         if not force and self.x() == left and self.y() == top:
             return
@@ -1279,3 +1357,32 @@ def _information_text(application: StripApplication) -> str:
         url = html.escape(definition.documentation)
         text += f'<p>Documentation: <a href="{url}">{url}</a></p>'
     return text
+
+
+def _screen_id(screen: QScreen) -> str:
+    serial = screen.serialNumber().strip()
+    if serial:
+        model = screen.model().strip()
+        return f"{model}:{serial}" if model else serial
+    return screen.name().strip()
+
+
+def _find_screen(screen_id: str) -> QScreen | None:
+    for screen in QGuiApplication.screens():
+        if _screen_id(screen) == screen_id:
+            return screen
+    return None
+
+
+def _screen_label(screen: QScreen, index: int) -> str:
+    name = screen.name().strip()
+    if name.startswith("\\\\.\\"):
+        suffix = name.removeprefix("\\\\.\\DISPLAY")
+        label = f"Screen {suffix}" if suffix.isdigit() else f"Screen {index + 1}"
+    elif name:
+        label = name
+    else:
+        label = f"Screen {index + 1}"
+    if screen is QGuiApplication.primaryScreen():
+        return f"{label} (primary)"
+    return label

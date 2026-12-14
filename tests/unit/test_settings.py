@@ -35,6 +35,8 @@ class TestLoadSettings:
             b'placement = "\xff"\n',
             b'default_configuration_address = "http://example.org/default_configuration.toml"\n',
             b"shipped_configuration_address = 3\n",
+            b"screen = 3\n",
+            b'screen = ""\n',
         ],
         ids=[
             "invalid-toml",
@@ -43,6 +45,8 @@ class TestLoadSettings:
             "not-utf-8",
             "refused-address",
             "wrong-shipped-address",
+            "wrong-screen-type",
+            "empty-screen",
         ],
     )
     def test_unreadable_file_or_invalid_value_gives_defaults_and_is_logged(
@@ -60,7 +64,12 @@ class TestLoadSettings:
 
 class TestSaveSettings:
     def test_creates_the_folder_and_round_trips(self, settings_file: Path) -> None:
-        settings = Settings(Placement.BOTTOM, "https://example.org/tools.toml", DEFAULT_CONFIGURATION_ADDRESS)
+        settings = Settings(
+            Placement.BOTTOM,
+            "https://example.org/tools.toml",
+            DEFAULT_CONFIGURATION_ADDRESS,
+            "LF27T450F:SN000001",
+        )
 
         save_settings(settings)
 

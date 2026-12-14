@@ -33,6 +33,7 @@ from perutzms_launcher.settings import (
     Settings,
     find_address_problem,
     load_settings,
+    save_settings,
 )
 from perutzms_launcher.strip import Action
 from perutzms_launcher.updates import PackageUpdate, UpdateCheck
@@ -157,12 +158,24 @@ class FakeProcess:
 class FakeScreen(QtCore.QObject):
     availableGeometryChanged = QtCore.Signal(QtCore.QRect)
 
-    def __init__(self, area: QtCore.QRect) -> None:
+    def __init__(self, area: QtCore.QRect, name: str = "", model: str = "", serial: str = "") -> None:
         super().__init__()
         self._area = area
+        self._name = name
+        self._model = model
+        self._serial = serial
 
     def availableGeometry(self) -> QtCore.QRect:
         return self._area
+
+    def name(self) -> str:
+        return self._name
+
+    def model(self) -> str:
+        return self._model
+
+    def serialNumber(self) -> str:
+        return self._serial
 
 
 @pytest.fixture
@@ -367,6 +380,8 @@ class TestStripWindow:
         window._screen_changed(second)
         wait_until(qt_application, lambda: window.x() == 1920)
         assert window.y() == 100 + (720 - window.height()) // 2
+        assert window._settings.screen is None
+        assert load_settings().screen is None
 
         second._area = QtCore.QRect(1920, 140, 1280, 680)
         second.availableGeometryChanged.emit(second._area)
@@ -443,6 +458,94 @@ class TestStripWindow:
         area = QtGui.QGuiApplication.primaryScreen().availableGeometry()
         assert window.x() == area.left()
         assert window.y() == area.top() + (area.height() - window.height()) // 2
+
+    def test_screen_menu_is_hidden_with_one_screen_and_lists_screens_with_several(
+        self, qt_application, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        primary = FakeScreen(QtCore.QRect(0, 0, 1920, 1080), name=r"\\.\DISPLAY1")
+        second = FakeScreen(
+            QtCore.QRect(1920, 100, 1280, 720), name="LF27T450F (1)", model="LF27T450F", serial="SN000001"
+        )
+        third = FakeScreen(QtCore.QRect(3200, 0, 1920, 1080), name="Projector")
+        screens = [primary]
+        monkeypatch.setattr(QtGui.QGuiApplication, "screens", staticmethod(lambda: list(screens)))
+        monkeypatch.setattr(QtGui.QGuiApplication, "primaryScreen", staticmethod(lambda: primary))
+
+        window = StripWindow()
+        assert not window.screen_menu.menuAction().isVisible()
+
+        screens.extend([second, third])
+        window._screen_added(second)
+        assert window.screen_menu.menuAction().isVisible()
+        assert [action.text() for action in window.screen_actions] == [
+            "Screen 1 (primary)",
+            "LF27T450F (1)",
+            "Projector",
+        ]
+        assert window.screen_actions[0].isChecked()
+
+        window.screen_actions[1].trigger()
+        assert window.x() == 1920
+        assert load_settings().screen == "LF27T450F:SN000001"
+        assert window.screen_actions[1].isChecked()
+
+        window.screen_actions[2].trigger()
+        assert window.x() == 3200
+        assert load_settings().screen == "Projector"
+        shiboken6.delete(window)
+
+    @pytest.mark.parametrize("placement", [Placement.LEFT, Placement.WINDOW])
+    def test_saved_screen_is_used_at_start_and_choosing_another_moves_there(
+        self, qt_application, monkeypatch: pytest.MonkeyPatch, placement: Placement
+    ) -> None:
+        primary = FakeScreen(QtCore.QRect(0, 0, 1920, 1080), name="Primary", model="M1", serial="S1")
+        second = FakeScreen(QtCore.QRect(1920, 100, 1280, 720), name="Second", model="M2", serial="S2")
+        monkeypatch.setattr(QtGui.QGuiApplication, "screens", staticmethod(lambda: [primary, second]))
+        monkeypatch.setattr(QtGui.QGuiApplication, "primaryScreen", staticmethod(lambda: primary))
+
+        window = StripWindow(Settings(placement=placement, screen="M2:S2"))
+        if placement == Placement.WINDOW:
+            assert window.pos() == second.availableGeometry().center() - window.rect().center()
+        else:
+            assert window.x() == 1920
+
+        window.screen_actions[0].trigger()
+        if placement == Placement.WINDOW:
+            assert window.pos() == primary.availableGeometry().center() - window.rect().center()
+        else:
+            assert window.x() == 0
+        assert load_settings().screen == "M1:S1"
+        shiboken6.delete(window)
+
+    def test_missing_screen_falls_back_without_changing_setting_and_returns_when_connected(
+        self, qt_application, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        primary = FakeScreen(QtCore.QRect(0, 0, 1920, 1080), name="Primary", model="M1", serial="S1")
+        second = FakeScreen(
+            QtCore.QRect(1920, 100, 1280, 720), name="LF27T450F (2)", model="LF27T450F", serial="SN000001"
+        )
+        screens = [primary]
+        monkeypatch.setattr(QtGui.QGuiApplication, "screens", staticmethod(lambda: list(screens)))
+        monkeypatch.setattr(QtGui.QGuiApplication, "primaryScreen", staticmethod(lambda: primary))
+        settings = Settings(screen="LF27T450F:SN000001")
+        save_settings(settings)
+
+        window = StripWindow(settings)
+        assert window.x() == 0
+        assert window._settings.screen == "LF27T450F:SN000001"
+        assert load_settings().screen == "LF27T450F:SN000001"
+
+        screens.append(second)
+        window._screen_added(second)
+        assert window.x() == 1920
+
+        screens.remove(second)
+        window._screen_removed(second)
+        assert window.x() == 0
+        assert window._settings.screen == "LF27T450F:SN000001"
+        assert load_settings().screen == "LF27T450F:SN000001"
+        assert not window.screen_menu.menuAction().isVisible()
+        shiboken6.delete(window)
 
 
 class TestApplicationActions:
