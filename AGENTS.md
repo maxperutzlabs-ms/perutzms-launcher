@@ -41,4 +41,5 @@ The rules below describe the target layout. Some of the modules, files and tests
 - Python conventions and checks: `python-dev` skill. Docstrings: `python-docstrings` skill. Tests: `python-unit-tests` skill. The skills are in `.agents/skills/`.
 - The format of definition files is a user-facing contract. Update `docs/configuration.md` in the same change when it changes, and `README.md` when user-facing behaviour changes.
 - Every user-facing change needs an entry in `CHANGELOG.md` under `[Unreleased]`. Until the first release, add entries only for behaviour users can reach (once the launcher has a UI).
+- When preparing a release, write 1 to 2 sentences directly under the new version's heading in `CHANGELOG.md`, before the first `###` heading, that say what the release is mainly about. Users read them in the launcher before they update.
 - Use Conventional Commits with a scope where it helps, such as `fix(ui): ...`. Mark a breaking change with `!` after the tag (for example `feat!:`) and start its changelog entry with `**Breaking:**`. Say what users or callers must change.
