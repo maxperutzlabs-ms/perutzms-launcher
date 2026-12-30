@@ -70,11 +70,10 @@ class TestLoadDefinitionFile:
         )
         assert (rawtrace.url, rawtrace.tag) == (None, None)
         gui = rawtrace.applications["gui"]
-        assert (gui.entry_point, gui.name, gui.visible, gui.icon) == (
+        assert (gui.entry_point, gui.name, gui.visible) == (
             "rawtrace-qc-gui",
             "RawTrace QC",
             True,
-            "rawtrace-qc",
         )
         xlsxpress = packages["xlsxpress"]
         assert (xlsxpress.source, xlsxpress.url, xlsxpress.tag, xlsxpress.version) == (
@@ -128,6 +127,10 @@ class TestLoadDefinitionFile:
             ("[packages.p.applications.a]\ndocumentation = 'https://[x'", "documentation"),
             ("[packages.p.applications.a]\nicon = 'icons/tool.svg'", "icon"),
             ("[packages.p.applications.a]\nicon = 'my icon'", "icon"),
+            ("[packages.p.applications.a]\nicon = 'http://example.org/icon.png'", "icon"),
+            ("[packages.p.applications.a]\nicon = 'https://example.org/icon.png?token=1'", "icon"),
+            ("[packages.p.applications.a]\nicon_dark = 'rawtrace-qc'", "icon_dark"),
+            ("[packages.p.applications.a]\nicon_dark = 1", "icon_dark"),
         ],
     )
     def test_raises_on_invalid_field_value(self, tmp_path: Path, text: str, key: str) -> None:
@@ -216,6 +219,40 @@ class TestLoadDefinitionFile:
 
 
 class TestBuildPackage:
+    @pytest.mark.parametrize(
+        ("icons", "light", "dark"),
+        [
+            (
+                {"icon": "https://example.org/light.png", "icon_dark": "https://example.org/dark.png"},
+                "https://example.org/light.png",
+                "https://example.org/dark.png",
+            ),
+            (
+                {"icon": "https://example.org/light.png"},
+                "https://example.org/light.png",
+                "https://example.org/light.png",
+            ),
+            (
+                {"icon": "demo", "icon_dark": "https://example.org/dark.png"},
+                "https://example.org/dark.png",
+                "https://example.org/dark.png",
+            ),
+            ({"icon": "demo"}, None, None),
+        ],
+        ids=["both", "only-light", "name-and-dark", "only-name"],
+    )
+    def test_uses_a_single_icon_address_for_both_modes(
+        self, tmp_path: Path, icons: dict[str, str], light: str | None, dark: str | None
+    ) -> None:
+        lines = "".join(f"{key} = '{value}'\n" for key, value in icons.items())
+        path = write_definition_file(tmp_path, f"[packages.p.applications.app]\nname = 'Demo'\n{lines}")
+        loaded = load_definition_file(path, Level.USER)
+
+        package = build_package("p", {**PYPI_PACKAGE, **loaded.packages["p"]}, [loaded])
+
+        application = package.applications["app"]
+        assert (application.icon, application.icon_dark) == (light, dark)
+
     @pytest.mark.parametrize(
         "fields",
         [

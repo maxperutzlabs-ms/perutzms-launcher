@@ -16,7 +16,7 @@ from perutzms_launcher import HELP_URL, ISSUES_URL, PRIVATE_REPOSITORIES_URL, RE
 from perutzms_launcher.changelog import CHANGELOG_ADDRESS, RELEASES_URL
 from perutzms_launcher.configuration import DownloadedConfiguration, accepted_default_configuration_path
 from perutzms_launcher.cooldown import Cooldowns
-from perutzms_launcher.definitions import Source
+from perutzms_launcher.definitions import Source, find_address_problem
 from perutzms_launcher.errors import (
     TRY_AGAIN,
     AutostartError,
@@ -37,7 +37,6 @@ from perutzms_launcher.settings import (
     IconSize,
     Placement,
     Settings,
-    find_address_problem,
     load_settings,
     save_settings,
 )

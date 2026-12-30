@@ -29,7 +29,14 @@ CONTENT = b'[packages.demo]\nsource = "pypi"\n'
 
 APPLICATIONS = {
     "app": ApplicationDefinition(
-        id="app", name="App", entry_point=None, description=None, visible=True, documentation=None, icon=None
+        id="app",
+        name="App",
+        entry_point=None,
+        description=None,
+        visible=True,
+        documentation=None,
+        icon=None,
+        icon_dark=None,
     )
 }
 

@@ -15,14 +15,13 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, NamedTuple
-from urllib.parse import urlsplit
 
 import tomli_w
 from packaging.utils import canonicalize_name
 
 from perutzms_launcher import system
 from perutzms_launcher.cooldown import DEFAULT_COOLDOWN, is_valid_cooldown
-from perutzms_launcher.definitions import has_valid_port, is_url, is_valid_name
+from perutzms_launcher.definitions import find_address_problem, is_valid_name
 from perutzms_launcher.errors import SettingsError
 from perutzms_launcher.files import replace_file
 
@@ -335,40 +334,6 @@ def follow_shipped_address(settings: Settings) -> FollowedAddress:
         address if own else DEFAULT_CONFIGURATION_ADDRESS
     )
     return FollowedAddress(settings, ask_user=own)
-
-
-def find_address_problem(address: str) -> str | None:
-    """Return what makes an address unusable for the default configuration, if anything.
-
-    The address must be a public `https` address of ASCII characters, without a
-    user name, password, query or fragment. Addresses are logged, so these rules
-    keep access tokens, such as the `?token=` of a private GitHub file, out of
-    the log.
-
-    Args:
-        address: The address to check.
-
-    Returns:
-        What is wrong, as a message for the user, or None if the address can be
-        used.
-    """
-    if not address.isascii():
-        return (
-            f"The address {address!r} contains characters that an address cannot "
-            "have, such as letters with accents. Copy the address from the address "
-            "bar of the browser, which writes such characters with '%'."
-        )
-    if not is_url(address, {"https"}) or not has_valid_port(address):
-        return (
-            f"The address {address!r} is not a web address that starts with "
-            "'https://'. Enter the full address of the file."
-        )
-    if "@" in urlsplit(address).netloc or "?" in address or "#" in address:
-        return (
-            "The address must not contain a user name, password, '?' or '#'. The "
-            "launcher can only download public files, without a sign-in."
-        )
-    return None
 
 
 def _read_package_cooldowns(data: Mapping[str, Any], path: Path) -> dict[str, int]:

@@ -123,7 +123,7 @@ class ConfigurationChanges:
 _Conflict = tuple[tuple[str, ...], list[DefinitionFile]]
 
 _FIELDS_WITHOUT_CONFIRMATION = frozenset(
-    {"name", "description", "icon", "documentation", "visible"}
+    {"name", "description", "icon", "icon_dark", "documentation", "visible"}
 )
 
 _FIELD_TEXT = {
@@ -136,6 +136,7 @@ _FIELD_TEXT = {
     "name": "Name",
     "description": "Description",
     "icon": "Icon",
+    "icon_dark": "Icon for the dark mode",
     "documentation": "Documentation",
     "entry_point": "Program",
     "visible": "Shown in the strip",
@@ -247,8 +248,9 @@ def describe_changes(
     equal, and so are extras in another order or spelling. The order of packages
     and applications is not compared. A change needs a confirmation unless it
     concerns only the application fields `name`, `description`, `icon`,
-    `documentation` and `visible`. A new or removed application with a program
-    to start needs one, too, and so does every change of a release cooldown.
+    `icon_dark`, `documentation` and `visible`. A new or removed application with
+    a program to start needs one, too, and so does every change of a release
+    cooldown.
 
     Args:
         in_use: The default configuration in use. Every package in it must be

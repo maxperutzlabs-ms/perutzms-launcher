@@ -19,7 +19,14 @@ DATA = Path(__file__).parents[1] / "data"
 RECORDINGS = DATA / "uv-0.13.13"
 APPLICATIONS = {
     "gui": ApplicationDefinition(
-        id="gui", name="Demo", entry_point="demo-tool", description=None, visible=True, documentation=None, icon=None
+        id="gui",
+        name="Demo",
+        entry_point="demo-tool",
+        description=None,
+        visible=True,
+        documentation=None,
+        icon=None,
+        icon_dark=None,
     )
 }
 GIT_URL = "https://example.org/lab/demo-tool"

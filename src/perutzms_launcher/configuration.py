@@ -18,6 +18,7 @@ from perutzms_launcher import system
 from perutzms_launcher.definitions import (
     DefinitionFile,
     Level,
+    find_address_problem,
     load_definition_file,
     parse_definition_file,
 )
@@ -37,7 +38,7 @@ from perutzms_launcher.merge import (
     describe_changes,
     merge_definitions,
 )
-from perutzms_launcher.settings import Settings, find_address_problem, save_settings
+from perutzms_launcher.settings import Settings, save_settings
 
 _FILE_NAME = "default_configuration.toml"
 

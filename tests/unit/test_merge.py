@@ -25,7 +25,7 @@ DEFAULT = DefinitionFile(
                     "entry_point": "rawtrace-qc-gui",
                     "name": "RawTrace QC",
                     "description": "QC reports",
-                    "icon": "rawtrace-qc",
+                    "icon": "https://example.org/default.png",
                 }
             },
         },
@@ -58,7 +58,7 @@ class TestMergeDefinitions:
                     "version": ">=0.3",
                     "extras": ["gui"],
                     "applications": {
-                        "gui": {"name": "QC", "icon": "qc"},
+                        "gui": {"name": "QC", "icon": "https://example.org/user.png"},
                         "cli": {"name": "QC CLI", "entry_point": "rawtrace-qc"},
                     },
                 }
@@ -74,7 +74,12 @@ class TestMergeDefinitions:
             SpecifierSet(">=0.3"),
         )
         gui = package.applications["gui"]
-        assert (gui.name, gui.entry_point, gui.description, gui.icon) == ("QC", "rawtrace-qc-gui", "QC reports", "qc")
+        assert (gui.name, gui.entry_point, gui.description, gui.icon) == (
+            "QC",
+            "rawtrace-qc-gui",
+            "QC reports",
+            "https://example.org/user.png",
+        )
         assert package.applications["cli"].entry_point == "rawtrace-qc"
         assert list(configuration.packages) == ["rawtrace-qc", "xlsxpress"]
         assert configuration.problems == ()
@@ -321,10 +326,15 @@ class TestDescribeChanges:
             ),
             (lambda package: package["applications"].update(cli={"name": "QC CLI"}), False, {"QC CLI"}, ["no program"]),
             (
-                lambda package: package["applications"]["gui"].update(name="QC", visible=False),
+                lambda package: package["applications"]["gui"].update(
+                    name="QC",
+                    icon="https://example.org/light.png",
+                    icon_dark="https://example.org/dark.png",
+                    visible=False,
+                ),
                 False,
                 {"RawTrace QC"},
-                ['"QC"', "false"],
+                ['"QC"', '"https://example.org/light.png"', '"https://example.org/dark.png"', "false"],
             ),
         ],
         ids=[

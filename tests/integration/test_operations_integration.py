@@ -27,6 +27,7 @@ APPLICATIONS = {
         visible=True,
         documentation=None,
         icon=None,
+        icon_dark=None,
     )
 }
 

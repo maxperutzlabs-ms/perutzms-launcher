@@ -22,6 +22,7 @@ def application(entry_point: str | None = "demo-app") -> ApplicationDefinition:
         visible=True,
         documentation=None,
         icon=None,
+        icon_dark=None,
     )
 
 

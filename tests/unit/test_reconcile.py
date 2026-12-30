@@ -21,7 +21,14 @@ from perutzms_launcher.reconcile import PackageState, Reconciliation, reconcile
 GIT_URL = "https://example.org/lab/demo-tool"
 APPLICATIONS = {
     "gui": ApplicationDefinition(
-        id="gui", name="Demo", entry_point="demo-tool", description=None, visible=True, documentation=None, icon=None
+        id="gui",
+        name="Demo",
+        entry_point="demo-tool",
+        description=None,
+        visible=True,
+        documentation=None,
+        icon=None,
+        icon_dark=None,
     )
 }
 

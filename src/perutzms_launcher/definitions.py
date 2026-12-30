@@ -56,8 +56,10 @@ class ApplicationDefinition:
         description: Description shown in the launcher, or None.
         visible: Whether the launcher shows the application.
         documentation: Web address of the documentation, or None.
-        icon: Name of an icon that ships with the launcher, or None. A name that
-            the launcher does not know is not an error.
+        icon: Web address of the icon for the light mode, or None. If the
+            definition has only an address for the dark mode, it is that one.
+        icon_dark: Web address of the icon for the dark mode, or None. If the
+            definition has only an address for the light mode, it is that one.
     """
 
     id: str
@@ -67,6 +69,7 @@ class ApplicationDefinition:
     visible: bool
     documentation: str | None
     icon: str | None
+    icon_dark: str | None
 
 
 @dataclass(frozen=True)
@@ -226,6 +229,7 @@ def build_package(
 
     Returns:
         The definition of the package. Applications without `visible` are visible.
+        An `icon` that is a name and not an address counts as not set.
 
     Raises:
         DefinitionError: If `distribution` or `source` is missing.
@@ -255,15 +259,7 @@ def build_package(
         extras=tuple(fields.get("extras", ())),
         version=None if version is None else SpecifierSet(version),
         applications={
-            application_id: ApplicationDefinition(
-                id=application_id,
-                name=application["name"],
-                entry_point=application.get("entry_point"),
-                description=application.get("description"),
-                visible=application.get("visible", True),
-                documentation=application.get("documentation"),
-                icon=application.get("icon"),
-            )
+            application_id: _build_application(application_id, application)
             for application_id, application in fields["applications"].items()
         },
     )
@@ -307,6 +303,43 @@ def has_valid_port(url: str) -> bool:
     except ValueError:
         return False
     return True
+
+
+def find_address_problem(address: str) -> str | None:
+    """Return what makes an address unusable for a download, if anything.
+
+    For the files that the launcher downloads from an address that a user or a
+    definition file gives: a default configuration or the icon of a tool.
+
+    The address must be a public `https` address of ASCII characters, without a
+    user name, password, query or fragment. Addresses are logged, so these rules
+    keep access tokens, such as the `?token=` of a private GitHub file, out of
+    the log.
+
+    Args:
+        address: The address to check.
+
+    Returns:
+        What is wrong, as a message for the user, or None if the address can be
+        used.
+    """
+    if not address.isascii():
+        return (
+            f"The address {address!r} contains characters that an address cannot "
+            "have, such as letters with accents. Copy the address from the address "
+            "bar of the browser, which writes such characters with '%'."
+        )
+    if not is_url(address, {"https"}) or not has_valid_port(address):
+        return (
+            f"The address {address!r} is not a web address that starts with "
+            "'https://'. Enter the full address."
+        )
+    if "@" in urlsplit(address).netloc or "?" in address or "#" in address:
+        return (
+            "The address must not contain a user name, password, '?' or '#'. The "
+            "launcher can only download public files, without a sign-in."
+        )
+    return None
 
 
 def find_package_problem(fields: Mapping[str, Any]) -> str | None:
@@ -355,6 +388,25 @@ def find_package_problem(fields: Mapping[str, Any]) -> str | None:
                 "Add the name to show in the launcher."
             )
     return None
+
+
+def _build_application(
+    application_id: str, fields: Mapping[str, Any]
+) -> ApplicationDefinition:
+    icon = fields.get("icon")
+    if icon is not None and _is_bare_name(icon):
+        icon = None
+    icon_dark = fields.get("icon_dark")
+    return ApplicationDefinition(
+        id=application_id,
+        name=fields["name"],
+        entry_point=fields.get("entry_point"),
+        description=fields.get("description"),
+        visible=fields.get("visible", True),
+        documentation=fields.get("documentation"),
+        icon=icon or icon_dark,
+        icon_dark=icon_dark or icon,
+    )
 
 
 def _check_top_level(data: dict[str, Any], path: Path, level: Level) -> None:
@@ -540,7 +592,7 @@ def _check_version(value: Any) -> str | None:
 
 
 def _check_entry_point(value: Any) -> str | None:
-    if not isinstance(value, str) or not _BARE_NAME_PATTERN.fullmatch(value):
+    if not _is_bare_name(value):
         return (
             f"must be the bare name of a program, such as 'rawtrace-qc-gui', not "
             f"{value!r}. Use only letters, digits, '.', '_' and '-', without a "
@@ -555,12 +607,15 @@ def _check_entry_point(value: Any) -> str | None:
 
 
 def _check_icon(value: Any) -> str | None:
-    if not isinstance(value, str) or not _BARE_NAME_PATTERN.fullmatch(value):
-        return (
-            f"must be the name of one of the launcher's icons, such as 'rawtrace-qc', "
-            f"not {value!r}. Use only letters, digits, '.', '_' and '-', without a "
-            "folder or spaces."
-        )
+    # Released launchers accept only a name, so lists of tools still have one.
+    return None if _is_bare_name(value) else _check_icon_address(value)
+
+
+def _check_icon_address(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return f"must be the web address of a PNG picture, not {value!r}."
+    if (problem := find_address_problem(value)) is not None:
+        return f"must be the web address of a PNG picture. {problem}"
     return None
 
 
@@ -591,6 +646,10 @@ def _check_documentation(value: Any) -> str | None:
     return None
 
 
+def _is_bare_name(value: Any) -> bool:
+    return isinstance(value, str) and _BARE_NAME_PATTERN.fullmatch(value) is not None
+
+
 def _has_space(value: str) -> bool:
     return any(character.isspace() for character in value)
 
@@ -611,4 +670,5 @@ _APPLICATION_CHECKS: dict[str, Callable[[Any], str | None]] = {
     "visible": _check_visible,
     "documentation": _check_documentation,
     "icon": _check_icon,
+    "icon_dark": _check_icon_address,
 }
