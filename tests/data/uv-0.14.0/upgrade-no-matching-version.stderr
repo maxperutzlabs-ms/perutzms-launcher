@@ -1,0 +1,3 @@
+error: Failed to upgrade pycowsay
+  cause: No solution found when resolving dependencies
+  cause: Because only pycowsay<=0.0.0.2 is available and you require pycowsay>=99, we can conclude that your requirements are unsatisfiable.

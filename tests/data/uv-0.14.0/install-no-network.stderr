@@ -1,0 +1,7 @@
+error: Request failed after 3 retries in 19.8s
+  cause: Failed to fetch: https://pypi.org/simple/pycowsay/
+  cause: error sending request for url (https://pypi.org/simple/pycowsay/)
+  cause: client error (Connect)
+  cause: tunnel error: failed to create underlying connection
+  cause: tcp connect error
+  cause: No connection could be made because the target machine actively refused it. (os error 10061)

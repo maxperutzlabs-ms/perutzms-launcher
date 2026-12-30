@@ -12,7 +12,8 @@ from perutzms_launcher import operations
 from perutzms_launcher.definitions import ApplicationDefinition, PackageDefinition, Source
 from perutzms_launcher.errors import ToolInUseError, UvError, UvTimeoutError
 
-RECORDINGS = Path(__file__).parents[1] / "data" / "uv-0.13.13"
+DATA = Path(__file__).parents[1] / "data"
+RECORDINGS = DATA / "uv-0.13.13"
 APPLICATIONS = {
     "gui": ApplicationDefinition(
         id="gui", name="Demo", entry_point="demo-tool", description=None, visible=True, documentation=None, icon=None
@@ -170,6 +171,7 @@ class TestRunningTool:
 
 
 class TestFailures:
+    @pytest.mark.parametrize("version", ["0.11.33", "0.13.13", "0.14.0"])
     @pytest.mark.parametrize(
         ("recording", "operation", "hint"),
         [
@@ -177,16 +179,20 @@ class TestFailures:
             ("install-git-no-credentials", lambda: operations.install(GIT_PACKAGE), "could not be reached"),
             ("install-git-repository-not-found", lambda: operations.install(GIT_PACKAGE), "could not be reached"),
             ("install-git-tag-not-found", lambda: operations.install(GIT_PACKAGE), "'tag'"),
+            ("install-git-no-network", lambda: operations.install(GIT_PACKAGE), "could not be contacted"),
             ("install-no-network", lambda: operations.install(package()), "package index"),
             ("install-exclude-newer", lambda: operations.install(package()), "exclude-newer"),
             ("install-no-matching-version", lambda: operations.install(package()), "no release"),
+            ("install-executable-exists", lambda: operations.install(package()), "pycowsay.exe already exist"),
+            ("upgrade-no-network", lambda: operations.upgrade("demo-tool", executables=()), "package index"),
+            ("upgrade-no-matching-version", lambda: operations.upgrade("demo-tool", executables=()), "no release"),
             ("uninstall-running", lambda: operations.uninstall("demo-tool", executables=()), "in use"),
         ],
     )
     def test_recognises_known_failures(
-        self, failing_uv: Callable[..., None], recording: str, operation: Callable[[], None], hint: str
+        self, failing_uv: Callable[..., None], version: str, recording: str, operation: Callable[[], None], hint: str
     ) -> None:
-        stderr = (RECORDINGS / f"{recording}.stderr").read_text(encoding="utf-8")
+        stderr = (DATA / f"uv-{version}" / f"{recording}.stderr").read_text(encoding="utf-8")
         failing_uv(stderr)
 
         with pytest.raises(UvError) as error_info:

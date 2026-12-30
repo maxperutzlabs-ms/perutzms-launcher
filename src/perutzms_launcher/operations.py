@@ -34,7 +34,10 @@ _EXECUTABLE_EXISTS = re.compile(
     r"error: Executables? already exists?: (?P<names>.+?)(?: \(use|$)", re.MULTILINE
 )
 _EXCLUDE_NEWER = "filtered by `exclude-newer`"
-_NO_SOLUTION = "error: No solution found when resolving dependencies"
+_NO_SOLUTION = re.compile(
+    r"No solution found when resolving|your requirements are unsatisfiable"
+)
+_LINE_BREAK = re.compile(r"\s*\n[\s\u2502]*")
 
 _logger = logging.getLogger(__name__)
 
@@ -242,20 +245,21 @@ def _run(
 
 
 def _failure_message(stderr: str, name: str, verb: str) -> str:
-    if message := git.failure_message(stderr, name, verb):
+    text = _unwrap(stderr)
+    if message := git.failure_message(text, name, verb):
         return message
-    if uv.index_unreachable(stderr):
+    if uv.index_unreachable(text):
         return (
             f"{name} could not be {verb}, because the package index could not be "
             "reached. Check your network connection, then try again."
         )
-    if _EXCLUDE_NEWER in stderr:
+    if _EXCLUDE_NEWER in text:
         return (
             f"{name} could not be {verb}, because a required release is held back "
             "by the exclude-newer setting in your uv settings. Try again when the "
             "release is old enough, or change that setting."
         )
-    if _NO_SOLUTION in stderr:
+    if _NO_SOLUTION.search(text):
         return (
             f"{name} could not be {verb}, because no release of it, or of a package "
             "it needs, fits. Check the package name and version in the definition "
@@ -264,9 +268,19 @@ def _failure_message(stderr: str, name: str, verb: str) -> str:
     if match := _EXECUTABLE_EXISTS.search(stderr):
         filenames = [item.strip() for item in match["names"].split(",") if item.strip()]
         return _executable_exists_message(filenames, name, verb)
-    if _FILES_IN_USE.search(stderr):
+    if _FILES_IN_USE.search(text):
         return _in_use_message(name, verb)
     return f"{name} could not be {verb}. {TRY_AGAIN}"
+
+
+def _unwrap(stderr: str) -> str:
+    """Join the lines of `uv`'s error output.
+
+    Some versions of `uv`, such as 0.11.33, wrap errors at 80 columns, also
+    within the phrases that identify a failure, and draw a line in front of the
+    wrapped text.
+    """
+    return _LINE_BREAK.sub(" ", stderr)
 
 
 def _executable_exists_message(filenames: Sequence[str], name: str, verb: str) -> str:

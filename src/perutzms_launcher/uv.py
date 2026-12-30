@@ -132,10 +132,7 @@ def index_unreachable(stderr: str) -> bool:
     Args:
         stderr: Standard error of `uv`.
     """
-    return (
-        "error: Failed to fetch:" in stderr
-        and "cause: client error (Connect)" in stderr
-    )
+    return "Failed to fetch:" in stderr and "client error (Connect)" in stderr
 
 
 @dataclass(frozen=True)

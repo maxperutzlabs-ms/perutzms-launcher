@@ -1,0 +1,5 @@
+   Updating https://github.com/maxperutzlabs-ms/made-up-repo-x7q (v1.0)
+  × Failed to download and build `made-up-tool @
+  │ git+https://github.com/maxperutzlabs-ms/made-up-repo-x7q@v1.0`
+  ├─▶ Git operation failed
+  ╰─▶ Git executable not found. Ensure that Git is installed and available.

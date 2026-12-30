@@ -56,10 +56,12 @@ class TestRunUv:
         assert error_info.value.stderr.strip() == "failed"
         assert "failed" not in str(error_info.value)
 
-    def test_recognises_unreachable_package_index_on_failure(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        stderr = (Path(__file__).parents[1] / "data" / "uv-0.13.13" / "install-no-network.stderr").read_text(
-            encoding="utf-8"
-        )
+    @pytest.mark.parametrize("version", ["0.11.33", "0.13.13", "0.14.0"])
+    def test_recognises_unreachable_package_index_on_failure(
+        self, monkeypatch: pytest.MonkeyPatch, version: str
+    ) -> None:
+        recording = Path(__file__).parents[1] / "data" / f"uv-{version}" / "tool-list-no-network.stderr"
+        stderr = recording.read_text(encoding="utf-8")
         monkeypatch.setattr(
             "perutzms_launcher.process.run",
             lambda command, **_: subprocess.CompletedProcess(command, 2, "", stderr),

@@ -1,0 +1,5 @@
+Resolved 1 package in 175ms
+Prepared 1 package in 76ms
+Installed 1 package in 45ms
+ + pycowsay==0.0.0.2
+error: Executable already exists: pycowsay.exe (use `--force` to overwrite)
