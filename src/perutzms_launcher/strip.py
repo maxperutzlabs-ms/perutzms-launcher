@@ -162,7 +162,8 @@ class StripState:
         autostart_executable: The executable to start at sign-in: the running
             launcher's. None if starting at sign-in cannot be turned on or off:
             outside Windows, if the running launcher is not the installed `uv`
-            tool, or if the installed tools are unknown.
+            tool, or if the installed tools are unknown. `autostart_problem` says
+            why.
         cooldowns: Release cooldowns from the list of tools in days, keyed by
             canonical package name.
     """
@@ -175,6 +176,23 @@ class StripState:
     uv_problem: UvNotFoundError | UvError | None
     autostart_executable: Path | None
     cooldowns: Mapping[str, int]
+
+    @property
+    def autostart_problem(self) -> str:
+        """Why starting at sign-in cannot be turned on or off, or `''` if it can."""
+        if self.autostart_executable is not None:
+            return ""
+        if not autostart_available():
+            return "Only available on Windows."
+        if self.uv_problem is not None:
+            return (
+                "Not available, because the launcher cannot check which tools are "
+                "installed."
+            )
+        return (
+            "Not available, because the running launcher is not the one that is "
+            "installed with uv."
+        )
 
 
 def refresh() -> StripState:

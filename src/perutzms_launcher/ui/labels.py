@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QGuiApplication, QPalette
+from PySide6.QtGui import QFont, QGuiApplication, QPalette
 from PySide6.QtWidgets import QLabel
 
 from perutzms_launcher.ui.colors import current_colors
+
+_HEADING_SCALE = 1.45
 
 
 class TextLabel(QLabel):
@@ -21,6 +23,21 @@ class TextLabel(QLabel):
         self.setTextFormat(Qt.TextFormat.PlainText)
         self.setText(text)
         self.setWordWrap(True)
+
+
+class HeadingLabel(TextLabel):
+    """A `TextLabel` with large, bold text, for the heading of a dialog or a page.
+
+    Args:
+        text: The text.
+    """
+
+    def __init__(self, text: str) -> None:
+        super().__init__(text)
+        font = self.font()
+        font.setPointSizeF(font.pointSizeF() * _HEADING_SCALE)
+        font.setWeight(QFont.Weight.DemiBold)
+        self.setFont(font)
 
 
 class MutedLabel(TextLabel):

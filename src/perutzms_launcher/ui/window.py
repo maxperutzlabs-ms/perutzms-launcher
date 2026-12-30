@@ -11,10 +11,9 @@ from functools import partial
 from pathlib import Path
 from typing import Any, cast
 
-from PySide6.QtCore import QEvent, QRect, QSize, Qt, QTimer, QUrl, Slot
+from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt, QTimer, QUrl, Slot
 from PySide6.QtGui import (
     QAction,
-    QActionGroup,
     QCloseEvent,
     QColor,
     QContextMenuEvent,
@@ -104,6 +103,11 @@ from perutzms_launcher.ui.messages import (
     report_unexpected_error,
     show_message,
 )
+from perutzms_launcher.ui.settings_window import (
+    GeneralPage,
+    GeneralState,
+    SettingsWindow,
+)
 from perutzms_launcher.ui.signs import Sign, sign_icon
 from perutzms_launcher.ui.worker import run_in_background
 from perutzms_launcher.updates import CHECK_INTERVAL, UpdateCheck, check_for_updates
@@ -171,11 +175,12 @@ _REMOVED_TOOLS = (
 _FIRST_START_DETAILS = (
     "Other windows can cover the strip. To bring it back, click the launcher in the "
     "taskbar or start the launcher again.\n\n"
-    "The ☰ menu at the end of the strip has more, for example:\n"
-    '- "Window behaviour" can keep the strip above other windows.\n'
-    '- "Start at sign-in" starts the launcher when you sign in to Windows.\n'
-    '- "Help & documentation" explains how to use the launcher.'
+    "In the settings, you can move the strip, keep it above other windows, and let "
+    "the launcher start when you sign in to Windows. You find them at any time in the "
+    '☰ menu at the end of the strip, together with "Help & documentation".'
 )
+
+_CHECKING_TOOLS = "Available as soon as the launcher has checked your tools."
 
 _NOT_NOW = "Not now"
 """Text of the button that cancels if a notice stays that asks again."""
@@ -209,18 +214,8 @@ _AUTO_HIDE_START_DELAY = 3000
 _AUTO_HIDE_DARK = QColor(43, 43, 43)
 _AUTO_HIDE_LIGHT = QColor(240, 240, 240)
 
-_PLACEMENT_TEXT = {
-    Placement.LEFT: "Left screen edge",
-    Placement.RIGHT: "Right screen edge",
-    Placement.BOTTOM: "Bottom screen edge",
-    Placement.WINDOW: "Window",
-}
-
-_BEHAVIOUR_TEXT = {
-    Behaviour.NORMAL: "Normal",
-    Behaviour.ON_TOP: "Always on top",
-    Behaviour.AUTO_HIDE: "Auto-hide",
-}
+_TITLE_BAR_HEIGHT = 40
+"""Height in pixels kept free for a title bar, which Qt knows only later."""
 
 _SEPARATOR_LENGTH = 40
 
@@ -284,8 +279,12 @@ class StripWindow(QWidget):
     dimmed but keeps its place. Right-clicking the strip opens the same
     menu; right-clicking an icon opens the actions of its application. The menu
     also lists the installed tools that no definition uses, and the broken ones,
-    to uninstall them, and turns starting the launcher at sign-in on and off,
-    where the last refresh says that this is possible.
+    to uninstall them.
+
+    "Settings…" in the menu opens the settings window, whose choices apply at
+    once. The strip owns the settings, and the window follows changes from outside,
+    such as a screen that is disconnected. The window does not keep an auto-hidden
+    strip open.
 
     One install, update, reinstall or uninstall runs at a time, and not while a
     refresh runs. Meanwhile the other operations and refresh are unavailable;
@@ -334,6 +333,7 @@ class StripWindow(QWidget):
     Attributes:
         launched: The launched applications that may still run. Finished ones
             are dropped at the next launch, or at the next check for failures.
+        settings_window: The settings window, hidden until it is opened.
     """
 
     def __init__(self, settings: Settings | None = None) -> None:
@@ -358,6 +358,7 @@ class StripWindow(QWidget):
         self._checked_cooldowns: Cooldowns | None = None
         self._checked_at: datetime | None = None
         self._watched_screen: QScreen | None = None
+        self._screens: list[QScreen] = []
         self._placing = False
         self._collapsed = False
         self._pointer_inside = False
@@ -417,7 +418,7 @@ class StripWindow(QWidget):
         )
 
         self.menu = QMenu(self)
-        self.menu.aboutToShow.connect(self._prepare_menu)
+        self.menu.aboutToShow.connect(self._show_check_status)
         self.menu_header = MenuHeader(self.menu, f"{TITLE} {__version__}")
         self.menu.addAction(self.menu_header)
         self.update_launcher_action = self.menu.addAction("Update launcher…")
@@ -431,47 +432,14 @@ class StripWindow(QWidget):
         self.menu.addSeparator()
         self.other_tools_menu = self.menu.addMenu("Other installed tools")
         self.other_tools_menu.setToolTipsVisible(True)
-        placement_menu = self.menu.addMenu("Show at")
-        placement_group = QActionGroup(self)
-        self.placement_actions: dict[Placement, QAction] = {}
-        for placement, text in _PLACEMENT_TEXT.items():
-            action = placement_menu.addAction(text)
-            action.setCheckable(True)
-            action.setActionGroup(placement_group)
-            action.triggered.connect(
-                lambda _checked=False, placement=placement: self.choose_placement(
-                    placement
-                )
-            )
-            self.placement_actions[placement] = action
-        self._screen_separator = placement_menu.addSeparator()
-        self.screen_menu = placement_menu.addMenu("Screen")
-        self._screen_group = QActionGroup(self)
-        self.screen_actions: list[QAction] = []
-        self.behaviour_menu = self.menu.addMenu("Window behaviour")
-        behaviour_group = QActionGroup(self)
-        self.behaviour_actions: dict[Behaviour, QAction] = {}
-        for behaviour, text in _BEHAVIOUR_TEXT.items():
-            action = self.behaviour_menu.addAction(text)
-            action.setCheckable(True)
-            action.setActionGroup(behaviour_group)
-            action.triggered.connect(
-                lambda _checked=False, behaviour=behaviour: self.choose_behaviour(
-                    behaviour
-                )
-            )
-            self.behaviour_actions[behaviour] = action
-        self.autostart_action = self.menu.addAction("Start at sign-in")
-        self.autostart_action.setCheckable(True)
-        self.autostart_action.setEnabled(False)
-        self.autostart_action.setChecked(autostart_enabled())
-        self.autostart_action.triggered.connect(self._set_autostart)
         self.configuration_action = self.menu.addAction("Tool list source…")
         self.configuration_action.triggered.connect(lambda: self._ask_for_address())
         self.cooldown_action = self.menu.addAction("Release cooldown…")
         self.cooldown_action.setEnabled(False)
         self.cooldown_action.triggered.connect(self._ask_for_cooldowns)
         self.menu.addSeparator()
+        self.settings_action = self.menu.addAction("Settings…")
+        self.settings_action.triggered.connect(self._open_settings)
         self.help_action = self.menu.addAction("Help && documentation")
         self.help_action.triggered.connect(lambda: open_web_page(self, QUrl(HELP_URL)))
         self.log_action = self.menu.addAction("Show log")
@@ -498,6 +466,15 @@ class StripWindow(QWidget):
             self._menu_button, alignment=Qt.AlignmentFlag.AlignCenter
         )
 
+        self.settings_window = SettingsWindow(
+            self,
+            GeneralPage(
+                on_placement=self.choose_placement,
+                on_screen=lambda index: self.choose_screen(self._screens[index]),
+                on_behaviour=self.choose_behaviour,
+                on_autostart=self._set_autostart,
+            ),
+        )
         self.done_notice = DoneNotice(self)
         self._done_timer = QTimer(self)
         self._done_timer.setSingleShot(True)
@@ -526,7 +503,6 @@ class StripWindow(QWidget):
         self._hide_timer.timeout.connect(self._try_collapse)
 
         self._apply_placement(screen=self._configured_screen())
-        self._update_screen_menu()
         application = cast(QGuiApplication, QGuiApplication.instance())
         application.screenAdded.connect(self._screen_added)
         application.screenRemoved.connect(self._screen_removed)
@@ -571,7 +547,7 @@ class StripWindow(QWidget):
         if changed:
             self._settings = replace(self._settings, screen=screen_id)
         self._move_to_screen(screen)
-        self._update_screen_menu()
+        self._update_settings_window()
         if changed:
             self._save_settings()
 
@@ -611,7 +587,7 @@ class StripWindow(QWidget):
         )
 
     def explain_first_start(self) -> None:
-        """Show where the strip is, how to get it back and what its menu offers.
+        """Show where the strip is, how to get it back and what the settings offer.
 
         Saves the settings, so that `is_first_start()` is False at the next start.
         """
@@ -621,6 +597,7 @@ class StripWindow(QWidget):
             "Your tools are at the left edge of the screen",
             _FIRST_START_DETAILS,
             None,
+            action=("Open settings", self._open_settings),
         )
         self._save_settings()
 
@@ -638,6 +615,8 @@ class StripWindow(QWidget):
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
         if self._operation is None or self._quit_confirmed:
+            # The launcher quits when its last window closes.
+            self.settings_window.close()
             super().closeEvent(event)
             return
         event.ignore()
@@ -736,11 +715,6 @@ class StripWindow(QWidget):
     ) -> None:
         placement = self._settings.placement
         behaviour = self._settings.behaviour
-        self.placement_actions[placement].setChecked(True)
-        self.behaviour_actions[behaviour].setChecked(True)
-        edge = placement != Placement.WINDOW
-        for action in self.behaviour_actions.values():
-            action.setEnabled(edge)
         self._place_timer.stop()
         self._refit_timer.stop()
         self._hide_timer.stop()
@@ -783,6 +757,9 @@ class StripWindow(QWidget):
         finally:
             self._placing = False
         self._watch_screen(screen)
+        self._update_settings_window()
+        if self.settings_window.isVisible():
+            self.settings_window.bring_to_front()
 
     def _auto_hides(self) -> bool:
         return (
@@ -858,33 +835,37 @@ class StripWindow(QWidget):
         finally:
             self._placing = False
 
-    def _prepare_menu(self) -> None:
-        self._show_check_status()
-        self._update_screen_menu()
+    def _open_settings(self) -> None:
+        self._update_settings_window()
+        self.settings_window.open_on(self._current_screen())
 
-    def _update_screen_menu(self, *, exclude: QScreen | None = None) -> None:
-        screens = [
+    def _update_settings_window(self, *, exclude: QScreen | None = None) -> None:
+        self._screens = [
             screen for screen in QGuiApplication.screens() if screen is not exclude
         ]
-        several = len(screens) > 1
-        self._screen_separator.setVisible(several)
-        self.screen_menu.menuAction().setVisible(several)
-        for action in self.screen_actions:
-            self._screen_group.removeAction(action)
-        self.screen_menu.clear()
-        self.screen_actions = []
-        if not several:
-            return
         current = self._watched_screen or self._current_screen()
-        for index, screen in enumerate(screens):
-            action = self.screen_menu.addAction(_screen_label(screen, index))
-            action.setCheckable(True)
-            action.setActionGroup(self._screen_group)
-            action.setChecked(screen is current)
-            action.triggered.connect(
-                lambda _checked=False, screen=screen: self.choose_screen(screen)
+        self.settings_window.general.show_state(
+            GeneralState(
+                placement=self._settings.placement,
+                behaviour=self._settings.behaviour,
+                screens=tuple(
+                    _screen_label(screen, index)
+                    for index, screen in enumerate(self._screens)
+                ),
+                screen=next(
+                    (
+                        index
+                        for index, screen in enumerate(self._screens)
+                        if screen is current
+                    ),
+                    -1,
+                ),
+                autostart=autostart_enabled(),
+                autostart_problem=_CHECKING_TOOLS
+                if self._state is None
+                else self._state.autostart_problem,
             )
-            self.screen_actions.append(action)
+        )
 
     def _watch_screen(self, screen: QScreen | None) -> None:
         if screen is self._watched_screen:
@@ -917,6 +898,7 @@ class StripWindow(QWidget):
             self._refit_timer.start()
         else:
             self._place_timer.start(0)
+        self._update_settings_window()
 
     @Slot(QScreen)
     def _screen_added(self, screen: QScreen) -> None:
@@ -925,12 +907,12 @@ class StripWindow(QWidget):
             and _screen_id(screen) == self._settings.screen
         ):
             self._move_to_screen(screen)
-        self._update_screen_menu()
+        self._update_settings_window()
 
     @Slot(QScreen)
     def _screen_removed(self, screen: QScreen) -> None:
         if screen is not self._watched_screen and screen is not self.screen():
-            self._update_screen_menu(exclude=screen)
+            self._update_settings_window(exclude=screen)
             return
         self._unwatch_screen()
         self._place_timer.stop()
@@ -961,7 +943,7 @@ class StripWindow(QWidget):
                 finally:
                     self._placing = False
                 self._place_timer.start(0)
-        self._update_screen_menu(exclude=screen)
+        self._update_settings_window(exclude=screen)
 
     @Slot()
     def _refit_window(self) -> None:
@@ -993,13 +975,24 @@ class StripWindow(QWidget):
                 top = area.top() + area.height() - self.height()
             case Placement.WINDOW:
                 if force:
-                    self.move(area.center() - self.rect().center())
+                    self.move(self._window_position(area))
                 return
         if not force and self.x() == left and self.y() == top:
             return
         # Not move(): after a change from the window with a title bar, Qt still
         # adds the old title bar's size to a moved frameless window.
         self.setGeometry(left, top, self.width(), self.height())
+
+    def _window_position(self, area: QRect) -> QPoint:
+        """Return the centre of the screen, or a place below an open settings window."""
+        position = area.center() - self.rect().center()
+        settings = self.settings_window.frameGeometry()
+        if self.settings_window.isVisible() and settings.intersects(
+            QRect(position, self.size())
+        ):
+            lowest = area.bottom() - self.height() - _TITLE_BAR_HEIGHT
+            position.setY(min(settings.bottom() + 1, lowest))
+        return position
 
     def _quit(self) -> None:
         self._quit_confirmed = True
@@ -1363,8 +1356,7 @@ class StripWindow(QWidget):
         self._show_other_tools(state)
         self.uv_notice.setVisible(state.uv_problem is not None)
         self.problems_notice.setVisible(bool(state.problems))
-        self.autostart_action.setEnabled(state.autostart_executable is not None)
-        self.autostart_action.setChecked(autostart_enabled())
+        self._update_settings_window()
         if self._pending_update_notice is not None:
             operation, self._pending_update_notice = self._pending_update_notice, None
             self._show_update_done_notice(operation, state)
@@ -1396,9 +1388,9 @@ class StripWindow(QWidget):
                     disable_autostart()
             except AutostartError as error:
                 show_message(
-                    self, TITLE, '"Start at sign-in" was not changed', str(error)
+                    self, TITLE, "The start at sign-in was not changed", str(error)
                 )
-        self.autostart_action.setChecked(autostart_enabled())
+        self._update_settings_window()
 
     def _show_other_tools(self, state: StripState) -> None:
         self.other_tools_menu.clear()
@@ -1909,6 +1901,7 @@ class StripWindow(QWidget):
             (self.update_launcher_action, Sign.UPDATE),
             (self.update_all_action, Sign.UPDATE),
             (self.refresh_action, Sign.REFRESH),
+            (self.settings_action, Sign.SETTINGS),
             (self.help_action, Sign.HELP),
             (self.log_action, Sign.LOG),
             (self.quit_action, Sign.QUIT),

@@ -234,10 +234,11 @@ class TestRefresh:
         ],
     )
     def test_uv_problem_keeps_configuration_and_problems_but_leaves_only_information(
-        self, fake_installed, user_config_directory, error
+        self, fake_installed, user_config_directory, monkeypatch, error
     ) -> None:
         (user_config_directory / "definitions" / "broken.toml").write_text("[packages\n", encoding="utf-8")
         fake_installed(error=error)
+        monkeypatch.setattr("perutzms_launcher.strip.autostart_available", lambda: True)
 
         state = refresh()
 
@@ -251,6 +252,7 @@ class TestRefresh:
         assert all(app.installed is None for app in state.applications)
         assert state.packages == ()
         assert state.autostart_executable is None
+        assert "cannot check" in state.autostart_problem
 
     def test_unreadable_list_keeps_only_applications_with_a_readable_program_startable(
         self, fake_installed, program_files
@@ -268,9 +270,12 @@ class TestRefresh:
         assert launched.executables == {"demo-tool": Path("bin/demo-tool.exe")}
         assert (state.packages, state.unreferenced, state.autostart_executable) == ((), (), None)
 
-    @pytest.mark.parametrize(("available", "running"), [(True, True), (True, False), (False, True)])
+    @pytest.mark.parametrize(
+        ("available", "running", "reason"),
+        [(True, True, ""), (True, False, "installed with uv"), (False, True, "Windows")],
+    )
     def test_autostart_is_offered_for_the_running_installed_launcher_where_available(
-        self, fake_installed, monkeypatch, available, running
+        self, fake_installed, monkeypatch, available, running, reason
     ) -> None:
         launcher = tool("perutzms-launcher", extras=())
         fake_installed(launcher)
@@ -284,6 +289,8 @@ class TestRefresh:
 
         expected = launcher.executables["perutzms-launcher"] if available and running else None
         assert state.autostart_executable == expected
+        assert bool(state.autostart_problem) is bool(reason)
+        assert reason in state.autostart_problem
 
 
 class TestWithKnownPrograms:

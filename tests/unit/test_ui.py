@@ -412,7 +412,7 @@ class TestStripWindow:
             (Placement.RIGHT, QtWidgets.QBoxLayout.Direction.TopToBottom, True),
         ],
     )
-    def test_placement_chosen_in_the_menu_is_applied_and_saved(
+    def test_placement_chosen_in_the_settings_window_is_applied_and_saved_while_it_stays_open(
         self, qt_application, fake_installed, placement, direction, frameless
     ) -> None:
         fake_installed()
@@ -422,13 +422,17 @@ class TestStripWindow:
         window.refresh()
         wait_until(qt_application, window.refresh_action.isEnabled)
         native_window = window.winId()
+        window.settings_action.trigger()
 
-        window.placement_actions[placement].trigger()
+        window.settings_window.general.placement_buttons[placement].click()
         qt_application.processEvents()
 
         area = QtGui.QGuiApplication.primaryScreen().availableGeometry()
         assert load_settings().placement == placement
         assert window.isVisible()
+        assert window.settings_window.isVisible()
+        if placement == Placement.WINDOW:
+            assert not window.settings_window.frameGeometry().contains(window.geometry())
         assert window.winId() != native_window
         assert window.layout().direction() == direction
         assert bool(window.windowFlags() & QtCore.Qt.WindowType.FramelessWindowHint) is frameless
@@ -443,7 +447,7 @@ class TestStripWindow:
             assert window.y() + window.height() == area.top() + area.height()
         shiboken6.delete(window)
 
-    def test_behaviour_chosen_in_the_menu_sets_on_top_for_edge_placements_only(
+    def test_behaviour_chosen_in_the_settings_window_sets_on_top_for_edge_placements_only(
         self, qt_application, fake_installed
     ) -> None:
         fake_installed()
@@ -453,36 +457,36 @@ class TestStripWindow:
         wait_until(qt_application, window.refresh_action.isEnabled)
         on_top_flag = QtCore.Qt.WindowType.WindowStaysOnTopHint
         assert not (window.windowFlags() & on_top_flag)
-        assert window.behaviour_actions[Behaviour.NORMAL].isChecked()
-        assert all(action.isEnabled() for action in window.behaviour_actions.values())
+        assert window.settings_window.general.behaviour_buttons[Behaviour.NORMAL].isChecked()
+        assert all(button.isEnabled() for button in window.settings_window.general.behaviour_buttons.values())
 
-        window.behaviour_actions[Behaviour.ON_TOP].trigger()
+        window.settings_window.general.behaviour_buttons[Behaviour.ON_TOP].click()
         qt_application.processEvents()
 
         assert bool(window.windowFlags() & on_top_flag)
-        assert window.behaviour_actions[Behaviour.ON_TOP].isChecked()
+        assert window.settings_window.general.behaviour_buttons[Behaviour.ON_TOP].isChecked()
         assert window.isVisible()
         assert load_settings() == Settings(placement=Placement.LEFT, behaviour=Behaviour.ON_TOP)
 
-        window.placement_actions[Placement.WINDOW].trigger()
+        window.settings_window.general.placement_buttons[Placement.WINDOW].click()
         qt_application.processEvents()
 
         assert not (window.windowFlags() & on_top_flag)
-        assert window.behaviour_actions[Behaviour.ON_TOP].isChecked()
-        assert not any(action.isEnabled() for action in window.behaviour_actions.values())
+        assert window.settings_window.general.behaviour_buttons[Behaviour.ON_TOP].isChecked()
+        assert not any(button.isEnabled() for button in window.settings_window.general.behaviour_buttons.values())
 
-        window.placement_actions[Placement.BOTTOM].trigger()
+        window.settings_window.general.placement_buttons[Placement.BOTTOM].click()
         qt_application.processEvents()
 
         assert bool(window.windowFlags() & on_top_flag)
-        assert window.behaviour_actions[Behaviour.ON_TOP].isChecked()
-        assert all(action.isEnabled() for action in window.behaviour_actions.values())
+        assert window.settings_window.general.behaviour_buttons[Behaviour.ON_TOP].isChecked()
+        assert all(button.isEnabled() for button in window.settings_window.general.behaviour_buttons.values())
 
-        window.behaviour_actions[Behaviour.NORMAL].trigger()
+        window.settings_window.general.behaviour_buttons[Behaviour.NORMAL].click()
         qt_application.processEvents()
 
         assert not (window.windowFlags() & on_top_flag)
-        assert window.behaviour_actions[Behaviour.NORMAL].isChecked()
+        assert window.settings_window.general.behaviour_buttons[Behaviour.NORMAL].isChecked()
         assert load_settings() == Settings(placement=Placement.BOTTOM, behaviour=Behaviour.NORMAL)
         shiboken6.delete(window)
 
@@ -520,21 +524,21 @@ class TestStripWindow:
         wait_until(qt_application, lambda: window.size() != old_size)
         assert window.mask().boundingRect() == edge_rect()
 
-        window.placement_actions[Placement.WINDOW].trigger()
+        window.settings_window.general.placement_buttons[Placement.WINDOW].click()
         qt_application.processEvents()
         assert window.mask().isEmpty()
         assert not (window.windowFlags() & on_top_flag)
 
-        window.placement_actions[placement].trigger()
+        window.settings_window.general.placement_buttons[placement].click()
         wait_until(qt_application, window.isActiveWindow)
         fire_hide_timer(window)
         assert not window.mask().isEmpty()
-        window.behaviour_actions[Behaviour.NORMAL].trigger()
+        window.settings_window.general.behaviour_buttons[Behaviour.NORMAL].click()
         qt_application.processEvents()
         assert window.mask().isEmpty()
         assert not (window.windowFlags() & on_top_flag)
 
-        window.behaviour_actions[Behaviour.AUTO_HIDE].trigger()
+        window.settings_window.general.behaviour_buttons[Behaviour.AUTO_HIDE].click()
         qt_application.processEvents()
         assert bool(window.windowFlags() & on_top_flag)
         assert load_settings() == Settings(placement=placement, behaviour=Behaviour.AUTO_HIDE)
@@ -665,6 +669,34 @@ class TestStripWindow:
         assert not window.mask().isEmpty()
         shiboken6.delete(window)
 
+    def test_auto_hide_collapses_while_the_settings_window_is_open(self, qt_application, manual_hide_timer) -> None:
+        window = StripWindow(Settings(placement=Placement.LEFT))
+        window.show()
+        window.settings_action.trigger()
+
+        window.settings_window.general.behaviour_buttons[Behaviour.AUTO_HIDE].click()
+        wait_until(qt_application, window.settings_window.isActiveWindow)
+        fire_hide_timer(window)
+
+        assert not window.mask().isEmpty()
+        assert window.settings_window.isVisible()
+        shiboken6.delete(window)
+
+    def test_first_start_message_opens_the_settings_window(self, window) -> None:
+        window.explain_first_start()
+
+        answer(question(window), "Open settings")
+
+        assert window.settings_window.isVisible()
+
+    def test_closing_the_strip_closes_the_settings_window(self, window) -> None:
+        window.show()
+        window.settings_action.trigger()
+
+        window.close()
+
+        assert not window.settings_window.isVisible()
+
     def test_strip_moves_back_into_place_when_the_screen_changes(self, qt_application, window) -> None:
         window.show()
         screen = QtGui.QGuiApplication.primaryScreen()
@@ -785,7 +817,7 @@ class TestStripWindow:
         assert window.x() == area.left()
         assert window.y() == area.top() + (area.height() - window.height()) // 2
 
-    def test_screen_menu_is_hidden_with_one_screen_and_lists_screens_with_several(
+    def test_screens_are_listed_in_the_settings_window_only_with_several(
         self, qt_application, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         primary = FakeScreen(QtCore.QRect(0, 0, 1920, 1080), name=r"\\.\DISPLAY1")
@@ -798,24 +830,25 @@ class TestStripWindow:
         monkeypatch.setattr(QtGui.QGuiApplication, "primaryScreen", staticmethod(lambda: primary))
 
         window = StripWindow()
-        assert not window.screen_menu.menuAction().isVisible()
+        page = window.settings_window.general
+        assert not page.screen_box.isVisibleTo(page)
 
         screens.extend([second, third])
         window._screen_added(second)
-        assert window.screen_menu.menuAction().isVisible()
-        assert [action.text() for action in window.screen_actions] == [
+        assert page.screen_box.isVisibleTo(page)
+        assert [page.screen_box.itemText(index) for index in range(page.screen_box.count())] == [
             "Screen 1 (primary)",
             "LF27T450F (1)",
             "Projector",
         ]
-        assert window.screen_actions[0].isChecked()
+        assert page.screen_box.currentIndex() == 0
 
-        window.screen_actions[1].trigger()
+        page.screen_box.activated.emit(1)
         assert window.x() == 1920
         assert load_settings().screen == "LF27T450F:SN000001"
-        assert window.screen_actions[1].isChecked()
+        assert page.screen_box.currentIndex() == 1
 
-        window.screen_actions[2].trigger()
+        page.screen_box.activated.emit(2)
         assert window.x() == 3200
         assert load_settings().screen == "Projector"
         shiboken6.delete(window)
@@ -835,7 +868,7 @@ class TestStripWindow:
         else:
             assert window.x() == 1920
 
-        window.screen_actions[0].trigger()
+        window.settings_window.general.screen_box.activated.emit(0)
         if placement == Placement.WINDOW:
             assert window.pos() == primary.availableGeometry().center() - window.rect().center()
         else:
@@ -870,7 +903,8 @@ class TestStripWindow:
         assert window.x() == 0
         assert window._settings.screen == "LF27T450F:SN000001"
         assert load_settings().screen == "LF27T450F:SN000001"
-        assert not window.screen_menu.menuAction().isVisible()
+        page = window.settings_window.general
+        assert not page.screen_box.isVisibleTo(page)
         shiboken6.delete(window)
 
 
@@ -878,8 +912,8 @@ class TestSettingsNotSaved:
     def test_changes_apply_and_the_message_is_shown_once(self, window, user_config_directory: Path) -> None:
         (user_config_directory / "settings.toml").mkdir(parents=True)
 
-        window.placement_actions[Placement.BOTTOM].trigger()
-        window.behaviour_actions[Behaviour.ON_TOP].trigger()
+        window.settings_window.general.placement_buttons[Placement.BOTTOM].click()
+        window.settings_window.general.behaviour_buttons[Behaviour.ON_TOP].click()
 
         assert window._settings == Settings(Placement.BOTTOM, behaviour=Behaviour.ON_TOP)
         assert ["settings.toml" in text for text in message_texts(window)] == [True]
@@ -1199,7 +1233,6 @@ class TestUvTimeout:
         assert fake_launch[0] == ["RawTrace QC"]
         assert "can be started" in button.toolTip().lower()
         assert image(button.icon()) == drawn("RawTrace QC", Badge.UNKNOWN)
-        assert not timed_out.autostart_action.isEnabled()
 
     def test_refreshes_once_more_and_then_waits_for_the_user_or_the_daily_check(
         self, qt_application, fake_update, timed_out
@@ -2061,38 +2094,47 @@ def fake_autostart(monkeypatch: pytest.MonkeyPatch, fake_installed):
 
 class TestAutostart:
     @pytest.mark.parametrize("enabled", [False, True])
-    def test_menu_entry_shows_and_switches_autostart(self, fake_autostart, refreshed, enabled) -> None:
+    def test_check_box_shows_and_switches_autostart(self, fake_autostart, refreshed, enabled) -> None:
         if enabled:
             fake_autostart["value"] = LAUNCHER_EXECUTABLE
-        window = refreshed()
-        action = window.autostart_action
+        box = refreshed().settings_window.general.autostart_box
 
-        assert action.isEnabled()
-        assert action.isChecked() is enabled
+        assert box.isEnabled()
+        assert box.isChecked() is enabled
 
-        action.trigger()
+        box.click()
 
-        assert action.isChecked() is not enabled
+        assert box.isChecked() is not enabled
         assert fake_autostart.get("value") == (None if enabled else LAUNCHER_EXECUTABLE)
 
-    def test_failure_shows_its_message_and_keeps_the_entry_unchanged(self, fake_autostart, refreshed) -> None:
+    def test_failure_shows_its_message_and_keeps_the_check_box_unchanged(self, fake_autostart, refreshed) -> None:
         fake_autostart["error"] = AutostartError("cannot write")
         window = refreshed()
 
-        window.autostart_action.trigger()
+        window.settings_window.general.autostart_box.click()
 
-        assert not window.autostart_action.isChecked()
+        assert not window.settings_window.general.autostart_box.isChecked()
         [message] = message_texts(window)
         assert "cannot write" in message
 
-    def test_menu_entry_is_unavailable_without_an_executable_to_start(
+    def test_check_box_is_disabled_with_a_reason_without_an_executable_to_start(
         self, fake_autostart, refreshed, monkeypatch
     ) -> None:
         monkeypatch.setattr("perutzms_launcher.strip.running_launcher", lambda installed: None)
 
         window = refreshed()
 
-        assert not window.autostart_action.isEnabled()
+        page = window.settings_window.general
+        assert not page.autostart_box.isEnabled()
+        assert window._state.autostart_problem in [label.text() for label in page.findChildren(QtWidgets.QLabel)]
+
+    def test_opening_the_settings_window_shows_a_change_from_outside(self, fake_autostart, refreshed) -> None:
+        window = refreshed()
+        fake_autostart["value"] = LAUNCHER_EXECUTABLE
+
+        window.settings_action.trigger()
+
+        assert window.settings_window.general.autostart_box.isChecked()
 
 
 class TestCooldowns:
@@ -2765,7 +2807,7 @@ class TestFirstStart:
         """Start the launcher with command line arguments and return the messages it shows."""
         messages: list[str] = []
 
-        def show_message(_parent, _title, _heading, text, _picture=None) -> None:
+        def show_message(_parent, _title, _heading, text, _picture=None, **_options) -> None:
             messages.append(text)
 
         def start(*arguments: str) -> list[str]:
@@ -2787,7 +2829,7 @@ class TestFirstStart:
     def test_explains_the_strip_only_once(self, start) -> None:
         (message,) = start()
 
-        assert "Window behaviour" in message
+        assert "In the settings" in message
         assert start() == []
 
     @pytest.mark.parametrize("content", ['placement = "bottom"\n', "placement = \n"], ids=["valid", "unreadable"])
@@ -2806,7 +2848,7 @@ class TestFirstStart:
         (hint,) = start()
 
         assert "was updated" in message
-        assert "Window behaviour" in hint
+        assert "In the settings" in hint
 
 
 class TestStartupErrors:

@@ -8,7 +8,6 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import (
     QAccessible,
     QAccessibleEvent,
-    QFont,
     QGuiApplication,
     QIcon,
     QKeyEvent,
@@ -34,7 +33,7 @@ from PySide6.QtWidgets import (
 from perutzms_launcher.ui.card import Card
 from perutzms_launcher.ui.colors import LINE_STYLE, current_colors
 from perutzms_launcher.ui.icons import ICON_SIZE
-from perutzms_launcher.ui.labels import MutedLabel, TextLabel
+from perutzms_launcher.ui.labels import HeadingLabel, MutedLabel, TextLabel
 from perutzms_launcher.ui.signs import Sign, sign_icon
 
 _WIDTH = 480
@@ -43,7 +42,6 @@ _SPACING = 12
 _SIGN_SIZE = 32
 _TITLE_BAR = 40
 """Height in pixels kept free for the title bar, which Qt knows only later."""
-_HEADING_SCALE = 1.45
 _LIST_HEIGHT = 240
 """Height in pixels from which a list or a card scrolls instead of growing."""
 
@@ -99,12 +97,7 @@ class MessageDialog(QDialog):
                 1,
                 Qt.AlignmentFlag.AlignVCenter,
             )
-        heading_label = TextLabel(heading)
-        font = heading_label.font()
-        font.setPointSizeF(font.pointSizeF() * _HEADING_SCALE)
-        font.setWeight(QFont.Weight.DemiBold)
-        heading_label.setFont(font)
-        header.addWidget(heading_label, 0, 1)
+        header.addWidget(HeadingLabel(heading), 0, 1)
         if subtitle:
             header.addWidget(MutedLabel(subtitle), 1, 1)
 

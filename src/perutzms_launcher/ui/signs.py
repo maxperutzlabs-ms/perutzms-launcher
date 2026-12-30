@@ -28,6 +28,7 @@ class Sign(Enum):
     PROBLEM = auto()
     QUIT = auto()
     REFRESH = auto()
+    SETTINGS = auto()
     START = auto()
     UNINSTALL = auto()
     UPDATE = auto()
@@ -114,6 +115,12 @@ def sign_path(sign: Sign) -> QPainterPath:
             circle = QRectF(4, 3.7, 16, 16)
             path.arcMoveTo(circle, 5)
             path.arcTo(circle, 5, 313)
+            return path
+        case Sign.SETTINGS:
+            path = lines([(4, 7), (13, 7)], [(18, 7), (20, 7)])
+            path.addEllipse(QPointF(15.5, 7), 2.5, 2.5)
+            path.addPath(lines([(4, 17), (6, 17)], [(11, 17), (20, 17)]))
+            path.addEllipse(QPointF(8.5, 17), 2.5, 2.5)
             return path
         case Sign.START:
             return lines([(7, 4), (19, 12), (7, 20), (7, 4)])

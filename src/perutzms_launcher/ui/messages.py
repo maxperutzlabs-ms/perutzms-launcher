@@ -102,8 +102,10 @@ def show_message(
         actions += _address_actions(parent, "\n".join((text, *items)))
     for label, callback in actions:
         button = dialog.add_button(label, QDialogButtonBox.ButtonRole.ActionRole)
-        button.clicked.connect(callback)
+        # Closing the dialog activates its parent, so a window that the callback opens
+        # would lose the focus if the dialog closed after it.
         button.clicked.connect(dialog.accept)
+        button.clicked.connect(callback)
     dialog.add_button("OK", QDialogButtonBox.ButtonRole.AcceptRole, default=True)
     dialog.open_centred()
     return dialog

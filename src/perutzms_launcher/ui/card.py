@@ -2,20 +2,22 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import (
+    QColor,
+    QGuiApplication,
+    QPainter,
+    QPaintEvent,
+    QPalette,
+    QPen,
+)
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
-from perutzms_launcher.ui.colors import LINE_STYLE, current_colors
+from perutzms_launcher.ui.colors import current_colors
 from perutzms_launcher.ui.labels import MutedLabel, TextLabel
 
-_STYLE = """
-Card {
-    background: palette(base);
-    border: 1px solid rgba(128, 128, 128, 70);
-    border-radius: 6px;
-}
-"""
+_CORNER_RADIUS = 6
+_LINE_COLOR = QColor(128, 128, 128, 70)
 
 
 class Tag(QLabel):
@@ -92,15 +94,18 @@ class CardRow(QWidget):
         return "\n".join(filter(None, (title, self._detail.text())))
 
 
-class Card(QFrame):
-    """A box with rows that are separated by thin lines."""
+class Card(QWidget):
+    """A box with rows that are separated by thin lines. Rows can be hidden.
+
+    It is painted, because the widgets in a box with a style sheet keep their colors
+    when the mode of Windows changes.
+    """
 
     def __init__(self) -> None:
         super().__init__()
-        self.setStyleSheet(_STYLE)
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(1, 1, 1, 1)
-        self._layout.setSpacing(0)
+        self._layout.setSpacing(1)
         self._rows: list[CardRow] = []
 
     def add_row(self, row: CardRow) -> None:
@@ -109,14 +114,23 @@ class Card(QFrame):
         Args:
             row: The row.
         """
-        if self._rows:
-            line = QFrame()
-            line.setFixedHeight(1)
-            line.setStyleSheet(LINE_STYLE)
-            self._layout.addWidget(line)
         self._layout.addWidget(row)
         self._rows.append(row)
 
     def text(self) -> str:
         """Return the texts of the rows, separated by empty lines."""
         return "\n\n".join(row.text() for row in self._rows)
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setBrush(self.palette().color(QPalette.ColorRole.Base))
+        painter.setPen(QPen(_LINE_COLOR, 1))
+        painter.drawRoundedRect(
+            QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5),
+            _CORNER_RADIUS,
+            _CORNER_RADIUS,
+        )
+        for row in [row for row in self._rows if not row.isHidden()][1:]:
+            painter.fillRect(1, row.y() - 1, self.width() - 2, 1, _LINE_COLOR)
+        painter.end()

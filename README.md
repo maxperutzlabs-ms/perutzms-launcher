@@ -50,13 +50,13 @@ The launcher runs on Windows. You do not need to install Python yourself.
 
    If uv says that the folder is already on the PATH, nothing more is needed.
 
-4. Start the launcher (see [Use the launcher](#use-the-launcher)) and choose "Start at sign-in" in the strip's menu. The launcher then starts by itself every time you sign in to Windows.
+4. Start the launcher (see [Use the launcher](#use-the-launcher)), choose "Settings…" in the strip's menu and tick "Start when I sign in to Windows". The launcher then starts by itself every time you sign in.
 
 > **Tip: release cooldown.** If your uv settings (`uv.toml`) have a cooldown, that is, uv's `exclude-newer` setting, step 2 may install an older release of the launcher, or find none. To install the newest one, add `--exclude-newer-package perutzms-launcher=false` to the command. Once installed, the launcher uses its own cooldown (see [Release cooldown](#release-cooldown)).
 
 ## Use the launcher
 
-Press `Win+R`, type `perutzms-launcher` and press Enter. The strip appears at the left edge of the screen. The first time, a message explains how to get it back when other windows cover it, and what its menu offers.
+Press `Win+R`, type `perutzms-launcher` and press Enter. The strip appears at the left edge of the screen. The first time, a message explains how to get it back when other windows cover it, and opens the [settings](#settings) if you like.
 
 | What you want to do | How |
 | --- | --- |
@@ -76,17 +76,26 @@ The strip's menu has these entries:
 | Update all tools… | Updates every tool that has a newer version; the number says how many there are |
 | Refresh | Checks again which tools are installed, reads your definition files and looks for updates |
 | Other installed tools | Uninstalls tools that uv has installed but that are neither in the list of tools nor in your definition files |
-| Show at | Moves the strip to the left, right or bottom edge or into a normal window, and to another screen |
-| Window behaviour | At a screen edge, "Always on top" keeps the strip above other windows. "Auto-hide" also collapses it to a thin line until the mouse touches it or you activate it from the taskbar. |
-| Start at sign-in | Starts the launcher when you sign in to Windows; choose it once more to turn it off |
 | Tool list source… | Uses [another list of tools](#the-list-of-tools) |
 | Release cooldown… | Sets [how old a release must be](#release-cooldown) before it is installed |
+| Settings… | Opens the [settings](#settings) |
 | Help & documentation | Opens this page in your web browser |
 | Show log, Open log folder | Opens the log file or its folder, for example to report a problem |
 | Open definitions folder | Opens the folder for [your own tools](#add-your-own-tools), and creates it if it does not exist |
 | Quit | Closes the launcher |
 
 Only one launcher runs at a time. If you start it again while its strip is open, it brings the running strip to the front instead. While it is finishing an installation or update after you quit it, or while it is updating itself, starting it again says that it is already running until that has finished.
+
+### Settings
+
+"Settings…" in the strip's menu opens a window with these settings. A change applies at once.
+
+| Setting | What it does |
+| --- | --- |
+| Position | Shows the strip at the left, right or bottom edge of the screen, or in a normal window |
+| Screen | Shows the strip on another screen; the setting appears only when several screens are connected |
+| When other windows are open | At a screen edge, "Normal" lets other windows cover the strip, and "On top" keeps it above them. "Auto-hide" also collapses it to a thin line until the mouse touches it or you activate it from the taskbar. |
+| Start when I sign in to Windows | Starts the launcher every time you sign in |
 
 ## Update
 
@@ -166,9 +175,9 @@ uv tool install --managed-python --upgrade perutzms-launcher
 
 The launcher cannot check which tools are installed. Click "Problem" with the red sign at the end of the strip to see the reason, and choose "Refresh" in the strip's menu to check again. Until the check works, you cannot install, update or uninstall tools. Tools can still be started with a click if an earlier check has worked since the launcher was started, or if uv answered but the launcher cannot read its list; their tooltip says so.
 
-### "Start at sign-in" is greyed out
+### "Start when I sign in to Windows" is greyed out
 
-The launcher cannot check which tools are installed, or the running launcher is not the one installed with uv, for example a developer's copy.
+The text below the setting says why: the launcher cannot check which tools are installed, or the running launcher is not the one installed with uv, for example a developer's copy.
 
 ### Report a problem
 
@@ -178,7 +187,7 @@ Issues are public and the log file contains your Windows user name, the names an
 
 ## Uninstall
 
-1. If "Start at sign-in" is turned on, turn it off in the strip's menu first. Otherwise Windows keeps trying to start the removed launcher every time you sign in.
+1. If "Start when I sign in to Windows" is ticked in the [settings](#settings), untick it first. Otherwise Windows keeps trying to start the removed launcher every time you sign in.
 2. Uninstall the applications that you no longer need: right-click their icons and choose "Uninstall". They stay installed otherwise, also after the launcher is removed.
 3. Quit the launcher (strip menu, "Quit") and run in PowerShell:
 
