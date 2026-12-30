@@ -24,6 +24,7 @@ QUERY_TIMEOUT = 60.0
 INSTALL_TIMEOUT = 1200.0
 """Timeout in seconds for calls that install, which may download large packages."""
 
+# Keep in sync with test-min-uv in .github/workflows/ci.yml.
 MINIMUM_VERSION = "0.11.33"
 """The oldest version of `uv` that the launcher works with."""
 

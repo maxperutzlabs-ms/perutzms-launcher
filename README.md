@@ -1,5 +1,7 @@
 # perutzms-launcher
 
+[![uv compatibility](https://github.com/maxperutzlabs-ms/perutzms-launcher/actions/workflows/uv-compat.yml/badge.svg)](https://github.com/maxperutzlabs-ms/perutzms-launcher/actions/workflows/uv-compat.yml)
+
 A small desktop launcher for the Python tools of the [mass spectrometry facility of the Max Perutz Labs](https://github.com/maxperutzlabs-ms). You use it to find, install, launch and update the facility's applications from one place.
 
 The launcher shows a strip of application icons at the edge of the screen. Click an icon to start its application, to install it if it is not installed yet, or to repair it if its installation is damaged. For a tool without a window of its own, such as XlsxPress, a click shows its information instead. Right-click an icon to update, reinstall or uninstall it, or to see its information and documentation. The strip's menu (the ☰ button, or a right-click on the strip) lets you refresh the strip, update every tool with a newer version in one go, choose where the launcher is shown, start it when you sign in, open its log file, uninstall other tools that uv has installed, and quit.

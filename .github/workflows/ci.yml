@@ -1,7 +1,9 @@
-# Lints, type-checks, and runs the test suite using the locked dependencies
-# from `uv.lock`. Windows is the target platform; Linux also runs the tests to
-# keep the core logic platform-independent. Tests marked `network` run only in
-# the `test-full` job. The Python version comes from `.python-version`.
+# Lints, type-checks, and runs the test suite. The lint and test jobs use the
+# locked dependencies from `uv.lock`; `smoke-test` installs the built wheel
+# with the newest dependencies, as users do. Windows is the target platform;
+# Linux also runs the tests to keep the core logic platform-independent. Tests
+# marked `network` run in the Windows test jobs (`test-full`, `test-min-uv`).
+# The Python version comes from `.python-version`.
 
 name: CI
 on:
@@ -91,3 +93,95 @@ jobs:
 
     - name: Run tests
       run: uv run pytest -rs --cov --cov-report=term
+
+  # Runs the integration tests against the minimum supported uv version
+  # (`uv.MINIMUM_VERSION` in src/perutzms_launcher/uv.py).
+  test-min-uv:
+    name: Integration tests with minimum uv (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+    - uses: actions/checkout@v6
+
+    - name: Install the minimum uv
+      uses: astral-sh/setup-uv@v7
+      with:
+        version: "0.11.33"
+        enable-cache: true
+        cache-suffix: min-uv
+
+    - name: Install dependencies
+      run: uv sync --locked
+
+    - name: Run integration tests
+      run: uv run pytest tests/integration -rs
+
+  # Builds the wheel, installs it as a uv tool with the newest dependencies
+  # (not `uv.lock` or `exclude-newer`, matching what users get), starts it
+  # headless, and waits until the log shows that the first `uv tool list` call
+  # succeeded while the process is still running.
+  smoke-test:
+    name: Start the built launcher (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+    - uses: actions/checkout@v6
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@v7
+
+    - name: Build wheel
+      run: uv build --wheel
+
+    - name: Install built wheel as a uv tool
+      shell: pwsh
+      run: |
+        $wheel = Get-ChildItem dist\*.whl | Select-Object -First 1 -ExpandProperty FullName
+        uv tool install --managed-python $wheel
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    - name: Start launcher and verify first uv tool list call
+      shell: pwsh
+      run: |
+        $binDir = uv tool dir --bin
+        $exe = Join-Path $binDir "perutzms-launcher.exe"
+        $logPath = Join-Path $env:LOCALAPPDATA "perutzms\perutzms-launcher\Logs\perutzms-launcher.log"
+        $proc = Start-Process -FilePath $exe -PassThru
+        try {
+          $deadline = (Get-Date).AddSeconds(60)
+          $found = $false
+          while ((Get-Date) -lt $deadline) {
+            if ($proc.HasExited) {
+              throw "Launcher exited early with code $($proc.ExitCode)."
+            }
+            if (Test-Path $logPath) {
+              $content = Get-Content $logPath -Raw -ErrorAction SilentlyContinue
+              if ($content -match "Exited with 0 after .* tool list") {
+                $found = $true
+                break
+              }
+            }
+            Start-Sleep -Milliseconds 500
+          }
+          if (-not $found) {
+            throw "The launcher did not complete ``uv tool list`` within 60 s; see the log below."
+          }
+          Start-Sleep -Seconds 1
+          if ($proc.HasExited) {
+            throw "Launcher exited after the uv tool list call with code $($proc.ExitCode)."
+          }
+          Write-Host "Launcher started successfully (PID $($proc.Id)) and completed uv tool list."
+        }
+        finally {
+          if (Test-Path $logPath) {
+            Write-Host "--- Log ---"
+            Get-Content $logPath
+          }
+          if (-not $proc.HasExited) {
+            taskkill /F /T /PID $proc.Id | Out-Null
+          }
+        }

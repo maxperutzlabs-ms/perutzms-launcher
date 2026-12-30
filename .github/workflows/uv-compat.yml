@@ -1,0 +1,18 @@
+# Runs the CI suite weekly against the newest uv release (ci.yml leaves
+# setup-uv unpinned), so that a breaking uv release is noticed early.
+# GitHub pauses scheduled workflows of public repositories after 60 days
+# without activity.
+
+name: uv compatibility
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
