@@ -13,7 +13,7 @@ from itertools import combinations
 from pathlib import Path
 
 import pytest
-from perutzms_launcher import HELP_URL, TITLE, __version__, strip
+from perutzms_launcher import HELP_URL, ISSUES_URL, PRIVATE_REPOSITORIES_URL, REPORT_URL, TITLE, __version__, strip
 from perutzms_launcher.changelog import CHANGELOG_ADDRESS, RELEASES_URL
 from perutzms_launcher.configuration import DownloadedConfiguration, accepted_default_configuration_path
 from perutzms_launcher.cooldown import Cooldowns
@@ -56,6 +56,7 @@ from perutzms_launcher.ui.messages import (
     ask_about_list,
     ask_for_text,
     install_excepthook,
+    open_web_page,
     show_message,
 )
 from perutzms_launcher.ui.window import StripWindow
@@ -2385,6 +2386,52 @@ class TestMessages:
         info = next(box for box in window.findChildren(QtWidgets.QMessageBox) if box is not plain and box.isVisible())
         assert info.textFormat() == QtCore.Qt.TextFormat.RichText
         assert bool(info.textInteractionFlags() & QtCore.Qt.TextInteractionFlag.TextBrowserInteraction)
+
+    @pytest.mark.parametrize(
+        ("text", "details", "button", "url"),
+        [
+            (TRY_AGAIN, "", "Report a problem", REPORT_URL),
+            ("Title", f"First. {TRY_AGAIN}\n\nSecond. {TRY_AGAIN}", "Report a problem", REPORT_URL),
+            (f"Report it at {ISSUES_URL} and attach", "", "Report a problem", REPORT_URL),
+            ("Title", f"described at {PRIVATE_REPOSITORIES_URL}, then", "Open instructions", PRIVATE_REPOSITORIES_URL),
+        ],
+        ids=["text", "details", "issues", "private-repositories"],
+    )
+    def test_show_message_has_a_button_for_an_address(self, window, opened_urls, text, details, button, url) -> None:
+        box = show_message(window, "Title", text, details=details)
+
+        [address_button] = [item for item in box.buttons() if item.text() != "OK"]
+        assert address_button.text() == button
+        address_button.click()
+        assert opened_urls == [url]
+
+    def test_message_about_a_page_that_cannot_be_opened_does_not_offer_it_again(self, window, monkeypatch) -> None:
+        monkeypatch.setattr(QtGui.QDesktopServices, "openUrl", lambda _: False)
+
+        open_web_page(window, QtCore.QUrl(REPORT_URL))
+
+        [box] = window.findChildren(QtWidgets.QMessageBox)
+        assert REPORT_URL in box.text()
+        assert [button.text() for button in box.buttons()] == ["OK"]
+
+    def test_ask_for_text_has_a_button_for_an_address_in_the_problem(self, window, opened_urls) -> None:
+        ask_for_text(
+            window,
+            "Title",
+            "Question?",
+            details="",
+            text="",
+            default="",
+            default_text="Default",
+            accept_text="Accept",
+            on_accept=lambda _: None,
+            problem=TRY_AGAIN,
+        )
+
+        [dialog] = window.findChildren(QtWidgets.QDialog)
+        next(b for b in dialog.findChildren(QtWidgets.QPushButton) if b.text() == "Report a problem").click()
+        assert opened_urls == [REPORT_URL]
+        assert dialog.isVisible()
 
 
 class TestSecondStart:

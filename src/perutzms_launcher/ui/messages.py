@@ -9,11 +9,12 @@ from __future__ import annotations
 import logging
 import sys
 from collections.abc import Callable, Sequence
+from functools import partial
 from types import TracebackType
 
 import shiboken6
 from PySide6.QtCore import QSize, Qt, QThread, QUrl
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -26,11 +27,17 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from perutzms_launcher import ISSUES_URL, PRIVATE_REPOSITORIES_URL, REPORT_URL
 from perutzms_launcher.errors import TRY_AGAIN
 
 _logger = logging.getLogger(__name__)
 
 _UNEXPECTED_ERROR_BOX = "unexpected-error"
+
+_ADDRESS_BUTTONS = (
+    ("Report a problem", REPORT_URL, (REPORT_URL, ISSUES_URL)),
+    ("Open instructions", PRIVATE_REPOSITORIES_URL, (PRIVATE_REPOSITORIES_URL,)),
+)
 
 _DIALOG_SIZE = QSize(560, 420)
 _SECTION_SPACE = 12
@@ -45,10 +52,14 @@ def show_message(
     details: str = "",
     rich_text: bool = False,
     action: tuple[str, Callable[[], None]] | None = None,
+    address_buttons: bool = True,
 ) -> QMessageBox:
     """Show a message in a dialog without waiting for the user to close it.
 
-    The dialog opens centred on the available area of `parent`'s screen.
+    The dialog opens centred on the available area of `parent`'s screen. If the
+    message contains the address for reporting a problem or the one of the
+    instructions for private repositories, a button opens that page, because the
+    address in a plain text can be neither clicked nor selected.
 
     Args:
         parent: The widget that the dialog belongs to.
@@ -61,6 +72,8 @@ def show_message(
             Otherwise, renders it as plain text. Defaults to False.
         action: Optional `(label, callback)` pair for an extra action button.
             Defaults to None.
+        address_buttons: If True, adds the buttons that open the addresses in the
+            message. Defaults to True.
 
     Returns:
         The dialog, which is deleted when the user closes it.
@@ -78,6 +91,11 @@ def show_message(
         box.addButton(label, QMessageBox.ButtonRole.ActionRole).clicked.connect(
             callback
         )
+    if address_buttons:
+        for label, callback in _address_actions(parent, f"{text}\n{details}"):
+            box.addButton(label, QMessageBox.ButtonRole.ActionRole).clicked.connect(
+                callback
+            )
     box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
     box.adjustSize()
     open_centred(box, parent)
@@ -238,7 +256,7 @@ def ask_for_text(
     """Ask the user for a line of text, without waiting for the answer.
 
     A button labelled `default_text` fills in the default. All texts are shown
-    as plain text.
+    as plain text. An address in `problem` gets a button, as in `show_message()`.
 
     Args:
         parent: The widget that the dialog belongs to.
@@ -261,9 +279,36 @@ def ask_for_text(
     buttons.addButton(
         default_text, QDialogButtonBox.ButtonRole.ResetRole
     ).clicked.connect(lambda: field.setText(default))
+    for label, callback in _address_actions(parent, problem or ""):
+        buttons.addButton(
+            label, QDialogButtonBox.ButtonRole.ActionRole
+        ).clicked.connect(callback)
     dialog.accepted.connect(lambda: on_accept(field.text().strip()))
     dialog.resize(_DIALOG_SIZE.width(), dialog.sizeHint().height())
     open_centred(dialog, parent)
+
+
+def open_web_page(parent: QWidget, url: QUrl) -> None:
+    """Open a page in the web browser, or show its address if that fails."""
+    open_url(parent, url, advice="Open it in your web browser.")
+
+
+def open_url(parent: QWidget, url: QUrl, *, advice: str) -> None:
+    """Open a web page, file or folder with the program that Windows uses for it.
+
+    Args:
+        parent: The widget that the message about a failure belongs to.
+        url: The address of the page, file or folder.
+        advice: What the user can do instead if it cannot be opened.
+    """
+    if not QDesktopServices.openUrl(url):
+        location = url.toLocalFile() or url.toString()
+        show_message(
+            parent,
+            "Could not open",
+            f"The launcher could not open {location}. {advice}",
+            address_buttons=False,
+        )
 
 
 def open_centred(dialog: QDialog, parent: QWidget) -> None:
@@ -362,3 +407,13 @@ def install_excepthook(parent: QWidget) -> None:
             _logger.error("Unexpected error", exc_info=error)
 
     sys.excepthook = excepthook
+
+
+def _address_actions(
+    parent: QWidget, text: str
+) -> list[tuple[str, Callable[[], None]]]:
+    return [
+        (label, partial(open_web_page, parent, QUrl(url)))
+        for label, url, addresses in _ADDRESS_BUTTONS
+        if any(address in text for address in addresses)
+    ]

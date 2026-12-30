@@ -17,7 +17,6 @@ from PySide6.QtGui import (
     QCloseEvent,
     QColor,
     QContextMenuEvent,
-    QDesktopServices,
     QEnterEvent,
     QGuiApplication,
     QPainter,
@@ -95,6 +94,8 @@ from perutzms_launcher.ui.messages import (
     ask_about_document,
     ask_about_list,
     ask_for_text,
+    open_url,
+    open_web_page,
     report_unexpected_error,
     show_message,
 )
@@ -425,7 +426,7 @@ class StripWindow(QWidget):
             self._open_definitions_folder
         )
         self.menu.addAction("Help && documentation").triggered.connect(
-            lambda: self._open_web_page(QUrl(HELP_URL))
+            lambda: open_web_page(self, QUrl(HELP_URL))
         )
         self.menu.addSeparator()
         self.menu.addAction("Quit").triggered.connect(QApplication.quit)
@@ -1122,7 +1123,7 @@ class StripWindow(QWidget):
             document="Loading what is new…",
             accept_text="Update",
             on_accept=self._start_self_update,
-            open_link=self._open_web_page,
+            open_link=partial(open_web_page, self),
         )
 
         def show_entries(entries: str) -> None:
@@ -1741,7 +1742,7 @@ class StripWindow(QWidget):
 
     def _open_documentation(self, application: StripApplication) -> None:
         if application.application.documentation is not None:
-            self._open_web_page(QUrl(application.application.documentation))
+            open_web_page(self, QUrl(application.application.documentation))
 
     def _open_definitions_folder(self) -> None:
         try:
@@ -1751,20 +1752,8 @@ class StripWindow(QWidget):
             return
         self._open_file(path)
 
-    def _open_web_page(self, url: QUrl) -> None:
-        self._open(url, "Open it in your web browser.")
-
     def _open_file(self, path: Path) -> None:
-        self._open(QUrl.fromLocalFile(str(path)), "Open it in Explorer.")
-
-    def _open(self, url: QUrl, advice: str) -> None:
-        if not QDesktopServices.openUrl(url):
-            location = url.toLocalFile() or url.toString()
-            show_message(
-                self,
-                "Could not open",
-                f"The launcher could not open {location}. {advice}",
-            )
+        open_url(self, QUrl.fromLocalFile(str(path)), advice="Open it in Explorer.")
 
     def _notice_button(
         self, pixmap: QStyle.StandardPixmap, name: str, tooltip: str

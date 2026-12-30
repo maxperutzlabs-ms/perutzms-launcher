@@ -26,11 +26,9 @@ from urllib.parse import urlsplit, urlunsplit
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
-from perutzms_launcher import git, logs, uv
+from perutzms_launcher import ISSUES_URL, git, logs, uv
 from perutzms_launcher.cooldown import Cooldowns
 from perutzms_launcher.errors import UnreadableToolListError
-
-_ISSUES_URL = "https://github.com/maxperutzlabs-ms/perutzms-launcher/issues"
 
 _TOOL_LINE = re.compile(
     r"(?P<name>\S+) v(?P<version>\S+)(?P<annotations>(?: \[[^\]]*\])*) \((?P<path>.*)\)"
@@ -280,7 +278,7 @@ def _read_tools(
             "version of the launcher may fix this: quit the launcher, then run "
             "'uv tool install --managed-python --upgrade perutzms-launcher' in "
             "PowerShell. If that does not help, please report it at "
-            f"{_ISSUES_URL} and attach the launcher's log file. Issues are public, "
+            f"{ISSUES_URL} and attach the launcher's log file. Issues are public, "
             "and the log file contains your Windows user name and the names and "
             f"addresses of your tools, so check it first. {known_version}",
             command=result.args,

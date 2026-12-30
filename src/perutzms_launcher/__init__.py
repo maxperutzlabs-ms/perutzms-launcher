@@ -19,6 +19,9 @@ HELP_URL = "https://github.com/maxperutzlabs-ms/perutzms-launcher#readme"
 REPORT_URL = "https://github.com/maxperutzlabs-ms/perutzms-launcher#report-a-problem"
 """The section of the documentation that says how to report a problem."""
 
+ISSUES_URL = "https://github.com/maxperutzlabs-ms/perutzms-launcher/issues"
+"""The web page where users report problems."""
+
 PRIVATE_REPOSITORIES_URL = (
     "https://github.com/maxperutzlabs-ms/perutzms-launcher/blob/main/docs/"
     "configuration.md#private-repositories"
@@ -33,6 +36,7 @@ except PackageNotFoundError:
 __all__ = [
     "DISTRIBUTION",
     "HELP_URL",
+    "ISSUES_URL",
     "PRIVATE_REPOSITORIES_URL",
     "REPAIR_COMMAND",
     "REPORT_URL",
