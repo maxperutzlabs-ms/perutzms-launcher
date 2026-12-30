@@ -416,19 +416,20 @@ def _ignored_settings_error(
     files: list[DefinitionFile],
     reason: str,
 ) -> DefinitionError:
-    fields_by_file = [
-        (file, [_field_name(field) for field, _ in _leaves(file.packages[package_id])])
-        for file in files
-    ]
-    fields_by_file = [(file, fields) for file, fields in fields_by_file if fields]
-    settings = ", ".join(
-        f"{file.display_name} ({', '.join(fields)})" for file, fields in fields_by_file
-    )
+    parts = []
+    for file in files:
+        fields = [_field_name(field) for field, _ in _leaves(file.packages[package_id])]
+        parts.append(
+            f"{file.display_name} ({', '.join(fields)})"
+            if fields
+            else file.display_name
+        )
+    settings = ", ".join(parts)
     return DefinitionError(
         f"The settings for the package {package_id!r} in {settings} are not "
         f"applied. {reason} The package is used without these settings until you "
         "change them.",
-        paths=[file.path for file, _ in fields_by_file],
+        paths=[file.path for file in files],
     )
 
 

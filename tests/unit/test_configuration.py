@@ -177,6 +177,29 @@ class TestDownloadDefaultConfiguration:
         assert accepted.read_bytes() == MY_TOOL.encode()
 
     @pytest.mark.parametrize(
+        ("content", "expected"),
+        [
+            (
+                b'[packages.my-tool]\ndistribution = "my-tool"\n',
+                ("'source'", "checked the file as the default configuration"),
+            ),
+            (b"<!DOCTYPE html><html></html>", ("Raw", "syntax error")),
+            (b"\xff\xfe", ("Raw", "UTF-8")),
+        ],
+        ids=["toml-problem", "html-page", "not-utf8"],
+    )
+    def test_names_the_reason_and_keeps_raw_hint_when_not_toml(
+        self, serve: Callable[..., list[str]], content: bytes, expected: tuple[str, ...]
+    ) -> None:
+        serve(content)
+
+        with pytest.raises(DefaultConfigurationError) as exc_info:
+            download_default_configuration(ADDRESS)
+
+        message = str(exc_info.value)
+        assert all(text in message for text in expected)
+
+    @pytest.mark.parametrize(
         "address",
         [
             "http://example.org/default_configuration.toml",

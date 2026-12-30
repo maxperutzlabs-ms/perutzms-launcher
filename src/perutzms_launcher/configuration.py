@@ -8,6 +8,7 @@ default configuration in use, and stored when it is accepted.
 from __future__ import annotations
 
 import logging
+import tomllib
 from dataclasses import dataclass
 from importlib.resources import as_file, files
 from pathlib import Path
@@ -157,7 +158,12 @@ def download_default_configuration(address: str) -> DownloadedConfiguration:
         _check_usable(new)
     except DefinitionError as error:
         _logger.warning("Default configuration from %s not used: %s", address, error)
-        raise _not_a_configuration_error(address) from error
+        is_toml = not isinstance(
+            error.__cause__, (UnicodeDecodeError, tomllib.TOMLDecodeError)
+        )
+        raise _not_a_configuration_error(
+            address, str(error), is_toml=is_toml
+        ) from error
 
     in_use, problem = load_default_configuration()
     changes = describe_changes(in_use, new)
@@ -279,10 +285,26 @@ def _order(file: DefinitionFile) -> list[tuple[str, list[str]]]:
     ]
 
 
-def _not_a_configuration_error(address: str) -> DefaultConfigurationError:
-    return DefaultConfigurationError(
+def _not_a_configuration_error(
+    address: str, reason: str | None = None, *, is_toml: bool = True
+) -> DefaultConfigurationError:
+    start = (
         f"The file at the address {address!r} is not a list of tools that this "
-        "version of the launcher can use. If the address is the page of a "
-        "file on GitHub, use the address of the file itself: open the page and "
-        "click 'Raw'. If the launcher offers an update, install it."
+        "version of the launcher can use."
+    )
+    if reason is None:
+        return DefaultConfigurationError(
+            f"{start} If the address is the page of a file on GitHub, use the "
+            "address of the file itself: open the page and click 'Raw'. If the "
+            "launcher offers an update, install it."
+        )
+    if is_toml:
+        return DefaultConfigurationError(
+            f"{start} The launcher checked the file as the default configuration "
+            f"and found: {reason} If the launcher offers an update, install it."
+        )
+    return DefaultConfigurationError(
+        f"{start} If the address is the page of a file on GitHub, use the "
+        f"address of the file itself: open the page and click 'Raw'. Otherwise, "
+        f"correct the file: {reason} If the launcher offers an update, install it."
     )

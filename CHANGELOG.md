@@ -22,6 +22,7 @@
 - A crash while the launcher saves its settings no longer loses them. If the settings cannot be saved, for example because the file is write-protected, the launcher now says so, once until it closes: your changes then apply only until the launcher closes. A new list of tools from another address is used only if its address can be saved.
 - When a self-update stops because the launcher did not close, another copy kept running, or the launcher could not be started again, it now shows a message instead of ending silently. If it cannot start again, the message and the README now give the repair command with `--force`, which also fixes a damaged installation.
 - If the launcher fails unexpectedly while starting, or a self-update stops unexpectedly, a message now shows the log folder (or the error details when no log file can be opened) and the repair command instead of ending silently. If only the log file cannot be opened, both continue without it, and the launcher shows a warning.
+- When settings for a package are not applied because of an empty application table, the message now names the file. When a downloaded list of tools cannot be used, the message now says why.
 
 ## [0.3.0] - 2026-12-14
 

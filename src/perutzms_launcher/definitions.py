@@ -173,8 +173,10 @@ def parse_definition_file(content: bytes, path: Path, level: Level) -> Definitio
         The package fields that the content sets.
 
     Raises:
-        DefinitionError: If the content is not UTF-8 text.
-        DefinitionError: If the content is not valid TOML.
+        DefinitionError: If the content is not UTF-8 text (chaining the
+            `UnicodeDecodeError`).
+        DefinitionError: If the content is not valid TOML (chaining the
+            `tomllib.TOMLDecodeError`).
         DefinitionError: If the content contains an unknown field, or a field with
             a value of the wrong type or form.
     """

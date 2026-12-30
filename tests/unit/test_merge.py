@@ -129,17 +129,21 @@ class TestMergeDefinitions:
         assert problem.paths == (Path("a.toml"), Path("b.toml"))
 
     @pytest.mark.parametrize(
-        ("override", "fields"),
-        [({"tag": "v1.0.0"}, "'tag'"), ({"source": "git"}, "'source'")],
-        ids=["tag-for-pypi", "git-without-url"],
+        ("override", "expected"),
+        [
+            ({"tag": "v1.0.0"}, "'tag'"),
+            ({"source": "git"}, "'source'"),
+            ({"applications": {"extra": {}}}, "'user.toml'"),
+        ],
+        ids=["tag-for-pypi", "git-without-url", "empty-application"],
     )
-    def test_ignores_override_that_contradicts_the_package(self, override: dict[str, Any], fields: str) -> None:
+    def test_ignores_override_that_contradicts_the_package(self, override: dict[str, Any], expected: str) -> None:
         configuration = merge_definitions([DEFAULT, user_file("user.toml", {"rawtrace-qc": override})])
 
         assert configuration.packages == merge_definitions([DEFAULT]).packages
         (problem,) = configuration.problems
         assert problem.paths == (Path("user.toml"),)
-        assert fields in str(problem)
+        assert expected in str(problem)
 
     @pytest.mark.parametrize(
         ("first", "second"),
