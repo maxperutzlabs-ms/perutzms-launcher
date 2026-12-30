@@ -1078,6 +1078,8 @@ class TestOperations:
         box = question(window)
         assert name in box.text()
         assert box.textFormat() == QtCore.Qt.TextFormat.PlainText
+        [default] = [button.text() for button in box.buttons() if button.isDefault()]
+        assert default == ("Cancel" if action is Action.UNINSTALL else action.capitalize())
         answer(box, action.capitalize() if accept else "Cancel")
         wait_until(qt_application, window.refresh_action.isEnabled)
 
@@ -1246,7 +1248,7 @@ class TestOtherTools:
                 ),
                 ("cowsay",),
                 "Other installed tools (3)",
-                ["ruff 1.0", "git-tool v1.0", "cowsay (broken)"],
+                ["Uninstall ruff 1.0…", "Uninstall git-tool v1.0…", "Uninstall cowsay (broken)…"],
             ),
         ],
     )
@@ -1278,6 +1280,7 @@ class TestOtherTools:
         window.other_tools_menu.actions()[index].trigger()
         box = question(window)
         assert name in box.text()
+        assert box.defaultButton().text() == "Cancel"
         answer(box, "Uninstall" if accept else "Cancel")
 
         busy = accept

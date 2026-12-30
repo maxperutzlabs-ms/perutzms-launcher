@@ -91,6 +91,8 @@ def ask(
     accept_text: str,
     on_accept: Callable[[], None],
     on_cancel: Callable[[], None] | None = None,
+    *,
+    default_cancel: bool = False,
 ) -> None:
     """Ask the user to confirm an action, without waiting for the answer.
 
@@ -105,6 +107,8 @@ def ask(
         accept_text: Text of the button that accepts, such as "Install".
         on_accept: Called when the user accepts.
         on_cancel: Called when the user cancels or closes the dialog, or None.
+        default_cancel: If True, Cancel is the default button, so pressing
+            Enter cancels instead of accepting. Defaults to False.
     """
     box = QMessageBox(
         QMessageBox.Icon.Question,
@@ -118,6 +122,8 @@ def ask(
     box.addButton(accept_text, QMessageBox.ButtonRole.AcceptRole).clicked.connect(
         on_accept
     )
+    if default_cancel:
+        box.setDefaultButton(QMessageBox.StandardButton.Cancel)
     if on_cancel is not None:
         box.rejected.connect(on_cancel)
     box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)

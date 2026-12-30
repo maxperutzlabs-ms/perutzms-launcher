@@ -10,6 +10,7 @@
 
 - **Breaking:** The launcher needs uv 0.11.33 or newer and checks this when it starts. If uv is too old, missing or does not answer, a message with the command to update or install uv appears instead of the strip, and you cannot start your tools from the launcher until uv works. To avoid this, run `uv self update` in PowerShell before you update the launcher (`winget upgrade --id astral-sh.uv` if you installed uv with WinGet).
 - "Reinstall" is now offered in the menu of every installed tool, not only after an installation change, so that you can reinstall a tool to repair it. This also installs the newest version that its definition allows.
+- Uninstalling is harder to trigger by accident: "Cancel" is now the default button when confirming an uninstall, and entries under "Other installed tools" now start with "Uninstall".
 - Log entries are easier to read: commands are written as one command line, empty output sections are left out, and multi-line output is indented. The README and the error for an unreadable `uv tool list` now warn that the log contains your Windows user name and the names and addresses of your tools.
 
 ### Fixed

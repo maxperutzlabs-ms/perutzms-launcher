@@ -1212,12 +1212,14 @@ class StripWindow(QWidget):
         for tool in state.unreferenced:
             self._add_other_tool(
                 tool.name,
-                f"{tool.name} {tool.display_version}",
+                f"Uninstall {tool.name} {tool.display_version}…",
                 broken=False,
                 executables=tuple(tool.executables.values()),
             )
         for name in state.broken:
-            self._add_other_tool(name, f"{name} (broken)", broken=True, executables=())
+            self._add_other_tool(
+                name, f"Uninstall {name} (broken)…", broken=True, executables=()
+            )
         count = len(state.unreferenced) + len(state.broken)
         self.other_tools_menu.setTitle(
             "Other installed tools"
@@ -1230,9 +1232,9 @@ class StripWindow(QWidget):
     ) -> None:
         action = self.other_tools_menu.addAction(text)
         action.setToolTip(
-            f"The installation of {name} is broken. Click to uninstall it."
+            f"The installation of {name} is broken."
             if broken
-            else f"No definition uses {name}. Click to uninstall it."
+            else f"No definition uses {name}."
         )
         action.triggered.connect(
             lambda: self._confirm_other_tool_uninstall(
@@ -1367,6 +1369,7 @@ class StripWindow(QWidget):
                 ),
                 partial(run_operation, application, action),
             ),
+            default_cancel=action is Action.UNINSTALL,
         )
 
     def _confirm_other_tool_uninstall(
@@ -1393,6 +1396,7 @@ class StripWindow(QWidget):
                 _Operation((name,), Action.UNINSTALL),
                 partial(uninstall, name, executables=executables),
             ),
+            default_cancel=True,
         )
 
     def _confirm_update_all(self) -> None:
