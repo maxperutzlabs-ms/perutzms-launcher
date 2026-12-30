@@ -5,12 +5,15 @@ from __future__ import annotations
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 from perutzms_launcher.errors import UvError, UvNotFoundError
 from perutzms_launcher.logs import configure_logging
-from perutzms_launcher.uv import run_uv, uv_version
+from perutzms_launcher.uv import INSTALL_COMMAND, MINIMUM_VERSION, QUERY_TIMEOUT, find_uv_problem, run_uv, uv_version
+
+WINDOWS_ONLY = pytest.mark.skipif(sys.platform != "win32", reason="WinGet exists only on Windows")
 
 
 @pytest.fixture
@@ -140,6 +143,80 @@ class TestRunUv:
 
         with pytest.raises(UvNotFoundError):
             run_uv(["--version"], timeout=30)
+
+
+class TestFindUvProblem:
+    @pytest.fixture
+    def answer(self, monkeypatch: pytest.MonkeyPatch) -> Callable[[str], None]:
+        def install(stdout: str) -> None:
+            monkeypatch.setattr(
+                "perutzms_launcher.process.run",
+                lambda command, **_: subprocess.CompletedProcess(command, 0, stdout, ""),
+            )
+
+        return install
+
+    @pytest.mark.usefixtures("fake_uv")
+    def test_accepts_the_minimum_version(self, answer: Callable[[str], None]) -> None:
+        answer(f"uv {MINIMUM_VERSION} (f213d1e48 2026-08-01)\n")
+
+        assert find_uv_problem() is None
+
+    @pytest.mark.parametrize(
+        ("folder", "command"),
+        [
+            ("bin", "uv self update"),
+            pytest.param("Microsoft/WinGet/Links", "winget upgrade --id astral-sh.uv", marks=WINDOWS_ONLY),
+            pytest.param("Microsoft/WinGet/Packages/uv", "winget upgrade --id astral-sh.uv", marks=WINDOWS_ONLY),
+        ],
+    )
+    def test_gives_the_command_to_update_an_old_uv(
+        self,
+        answer: Callable[[str], None],
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        folder: str,
+        command: str,
+    ) -> None:
+        monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+        monkeypatch.setattr("perutzms_launcher.system.find_uv", lambda: tmp_path / folder / "uv.exe")
+        answer("uv 0.11.32 (f213d1e48 2026-08-01)\n")
+
+        problem = find_uv_problem()
+
+        assert problem is not None
+        assert "0.11.32" in problem.message
+        assert MINIMUM_VERSION in problem.message
+        assert problem.command == command
+
+    def test_gives_the_install_command_if_uv_is_missing(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr("perutzms_launcher.system.find_uv", lambda: None)
+
+        problem = find_uv_problem()
+
+        assert problem is not None
+        assert "not found" in problem.message
+        assert problem.command == INSTALL_COMMAND
+
+    @pytest.mark.usefixtures("fake_uv")
+    @pytest.mark.parametrize("stdout", [None, "unexpected\n", "uv unknown\n"], ids=["timeout", "no-version", "invalid"])
+    def test_reports_no_answer_if_the_version_cannot_be_read(
+        self, answer: Callable[[str], None], monkeypatch: pytest.MonkeyPatch, stdout: str | None
+    ) -> None:
+        if stdout is None:
+
+            def time_out(command: list[str], *, timeout: float, **_: object) -> None:
+                assert timeout < QUERY_TIMEOUT
+                raise subprocess.TimeoutExpired(command, timeout)
+
+            monkeypatch.setattr("perutzms_launcher.process.run", time_out)
+        else:
+            answer(stdout)
+
+        problem = find_uv_problem()
+
+        assert problem is not None
+        assert "did not answer" in problem.message
 
 
 class TestUvVersion:

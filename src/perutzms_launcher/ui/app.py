@@ -14,7 +14,9 @@ from perutzms_launcher.self_update import REPAIR_COMMAND, restart_outcome
 from perutzms_launcher.settings import load_settings
 from perutzms_launcher.system import activate_window, lock_instance
 from perutzms_launcher.ui.messages import install_excepthook, show_message
+from perutzms_launcher.ui.uv_problem import ask_to_check_again
 from perutzms_launcher.ui.window import TITLE, StripWindow
+from perutzms_launcher.uv import find_uv_problem
 
 _ALREADY_RUNNING = (
     "The launcher is already running, or is finishing a task or an update. "
@@ -35,6 +37,9 @@ def main() -> int:
     Quit. After a restart by the update helper, the launcher says whether it was
     updated.
 
+    The strip opens only if `uv` can be used. Otherwise, a dialog says what to do
+    until `uv` can be used or the user quits.
+
     If the log file cannot be opened, the launcher starts without it and shows a
     warning. Unexpected errors during startup are logged and shown in a message
     box with the log folder and repair command (plus the error details if no log
@@ -42,8 +47,8 @@ def main() -> int:
     logged and shown, and the launcher keeps running.
 
     Returns:
-        The exit code of the application: 1 if startup fails, otherwise the exit
-        code from Qt.
+        The exit code of the application: 1 if startup fails, 0 if the strip was
+        not opened for another reason, otherwise the exit code from Qt.
     """
     try:
         log_file: Path | None = configure_logging()
@@ -92,6 +97,13 @@ def _run(log_file: Path | None) -> int:
         _logger.warning("Launcher %s started without a log file", __version__)
     else:
         _logger.info("Launcher %s started, log file %s", __version__, log_file)
+    outcome = restart_outcome(application.arguments())
+    notice = outcome.message if outcome is not None and outcome.updated else ""
+    while (problem := find_uv_problem()) is not None:
+        _logger.warning("The strip is not opened: %s", problem.message)
+        if not ask_to_check_again(TITLE, problem, notice=notice):
+            _logger.info("The user quit without a usable uv")
+            return 0
     window = StripWindow(load_settings())
 
     install_excepthook(window)
@@ -107,7 +119,7 @@ def _run(log_file: Path | None) -> int:
         )
     window.check_shipped_address()
     window.refresh()
-    if (outcome := restart_outcome(application.arguments())) is not None:
+    if outcome is not None:
         if outcome.updated:
             _logger.info(outcome.message)
             icon = QMessageBox.Icon.Information

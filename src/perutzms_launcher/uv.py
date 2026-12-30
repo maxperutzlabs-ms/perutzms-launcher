@@ -5,6 +5,9 @@ from __future__ import annotations
 import logging
 import subprocess
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+
+from packaging.version import InvalidVersion, Version
 
 from perutzms_launcher import process, system
 from perutzms_launcher.errors import (
@@ -21,8 +24,19 @@ QUERY_TIMEOUT = 60.0
 INSTALL_TIMEOUT = 1200.0
 """Timeout in seconds for calls that install, which may download large packages."""
 
+MINIMUM_VERSION = "0.11.33"
+"""The oldest version of `uv` that the launcher works with."""
+
+INSTALL_URL = "https://docs.astral.sh/uv/getting-started/installation/"
+"""Page that describes the ways to install and update `uv`."""
+
+INSTALL_COMMAND = (
+    'powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"'
+)
+"""Command that installs `uv` with its standalone installer, as in the README."""
+
+_CHECK_TIMEOUT = 10.0
 _GLOBAL_ARGUMENTS = ("--color", "never")
-_INSTALL_URL = "https://docs.astral.sh/uv/getting-started/installation/"
 
 _logger = logging.getLogger(__name__)
 
@@ -70,7 +84,7 @@ def run_uv(
         _logger.warning("uv was not found on the PATH or in its install folders.")
         raise UvNotFoundError(
             "The launcher needs the program uv, which was not found on this "
-            f"computer. Install uv as described at {_INSTALL_URL}, then start "
+            f"computer. Install uv as described at {INSTALL_URL}, then start "
             "the launcher again."
         )
     command = [str(executable), *arguments, *_GLOBAL_ARGUMENTS]
@@ -79,7 +93,7 @@ def run_uv(
     except OSError as error:
         raise UvError(
             f"The program uv at {executable} could not be started. Reinstall uv "
-            f"as described at {_INSTALL_URL}.",
+            f"as described at {INSTALL_URL}.",
             command=command,
             returncode=None,
             stdout="",
@@ -123,16 +137,98 @@ def index_unreachable(stderr: str) -> bool:
     )
 
 
+@dataclass(frozen=True)
+class UvProblem:
+    """A reason why the launcher cannot work with the installed `uv`."""
+
+    message: str
+    """Message for the user that says what is wrong."""
+
+    advice: str
+    """What the user can do about it. Introduces `command`."""
+
+    command: str
+    """PowerShell command that updates or installs `uv`."""
+
+
+def find_uv_problem() -> UvProblem | None:
+    """Check that `uv` is installed, answers and is not older than `MINIMUM_VERSION`.
+
+    Waits about 10 seconds for `uv`. A `uv` that cannot be started, fails,
+    exceeds the timeout or gives an unreadable version counts as not answering.
+
+    Returns:
+        The problem, or None if the launcher can work with the installed `uv`.
+    """
+    try:
+        version = _read_version(timeout=_CHECK_TIMEOUT)
+    except UvNotFoundError:
+        return UvProblem(
+            message=(
+                "The launcher needs the program uv, which was not found on this "
+                "computer."
+            ),
+            advice=(
+                "To install uv, open PowerShell and run this command, then click "
+                '"Check again":'
+            ),
+            command=INSTALL_COMMAND,
+        )
+    except UvError:
+        version = None
+    if version is None:
+        return UvProblem(
+            message=(
+                "The launcher needs the program uv, which did not answer, so the "
+                "launcher could not check its version."
+            ),
+            advice=(
+                'Click "Check again" first. If that does not help, restart the '
+                "computer. If uv still does not answer, install it again: open "
+                'PowerShell and run this command, then click "Check again":'
+            ),
+            command=INSTALL_COMMAND,
+        )
+    if version < Version(MINIMUM_VERSION):
+        return UvProblem(
+            message=(
+                f"The program uv must be updated: version {version} is installed, "
+                f"but the launcher needs version {MINIMUM_VERSION} or newer."
+            ),
+            advice=(
+                "To update uv, open PowerShell and run this command, then click "
+                '"Check again":'
+            ),
+            command=_update_command(),
+        )
+    return None
+
+
 def uv_version() -> str | None:
     """Return the version of the installed `uv`, such as `0.13.13`, or None."""
     try:
-        result = run_uv(["--version"], timeout=QUERY_TIMEOUT)
+        version = _read_version(timeout=QUERY_TIMEOUT)
     except LauncherError:
         return None
+    return None if version is None else str(version)
+
+
+def _read_version(*, timeout: float) -> Version | None:
+    result = run_uv(["--version"], timeout=timeout)
     parts = result.stdout.split()
-    if len(parts) >= 2 and parts[0] == "uv":
-        return parts[1]
-    return None
+    if len(parts) < 2 or parts[0] != "uv":
+        return None
+    try:
+        return Version(parts[1])
+    except InvalidVersion:
+        return None
+
+
+def _update_command() -> str:
+    executable = system.find_uv()
+    if executable is not None and system.is_installed_with_winget(executable):
+        return "winget upgrade --id astral-sh.uv"
+    return "uv self update"
 
 
 def _describe_duration(seconds: float) -> str:

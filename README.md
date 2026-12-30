@@ -10,13 +10,13 @@ The launcher runs on Windows.
 
 ## Install
 
-1. Install uv. Open PowerShell (search for "PowerShell" in the Start menu) and run:
+1. Install uv; the launcher needs version 0.11.33 or newer. Open PowerShell (search for "PowerShell" in the Start menu) and run:
 
    ```powershell
    powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
    ```
 
-   Close PowerShell and open it again afterwards.
+   Close PowerShell and open it again afterwards. If uv is already installed, `uv --version` shows its version, and `uv self update` updates it.
 
 2. Install the launcher:
 
@@ -69,6 +69,15 @@ If the launcher does not start any more after an update, wait a few minutes firs
 ```powershell
 uv tool install --managed-python --force perutzms-launcher
 ```
+
+### Update uv
+
+The launcher needs uv 0.11.33 or newer and checks this every time it starts. If uv is too old, a message says so instead of the strip opening, also when all your tools are already installed. Open PowerShell, run the command that the message shows, and click "Check again". Depending on how uv was installed, the command is:
+
+- `uv self update` if you installed uv as described in "Install",
+- `winget upgrade --id astral-sh.uv` if you installed it with WinGet.
+
+If you installed uv in another way, update it in that way; see [uv's installation page](https://docs.astral.sh/uv/getting-started/installation/). The launcher shows the same kind of message if uv is not installed, or if it does not answer.
 
 ## Update the tools
 

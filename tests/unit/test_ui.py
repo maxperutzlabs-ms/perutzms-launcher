@@ -39,6 +39,7 @@ from perutzms_launcher.settings import (
 )
 from perutzms_launcher.strip import Action
 from perutzms_launcher.updates import PackageUpdate, UpdateCheck
+from perutzms_launcher.uv import UvProblem
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -2053,7 +2054,65 @@ class TestSecondStart:
             assert "already running" in messages[0][2]
 
 
+class TestUvProblem:
+    @pytest.fixture
+    def start(self, qt_application, monkeypatch: pytest.MonkeyPatch):
+        """Start the launcher with an old uv, updated after the first check, and click buttons in the dialog.
+
+        Returns the exit code, the texts of the dialog and the messages shown by the strip.
+        """
+
+        def start_and_click(*buttons: str) -> tuple[int, list[str], list[str]]:
+            texts: list[str] = []
+            messages: list[str] = []
+            problems = [UvProblem(message="uv is too old", advice="Update it", command="update uv"), None]
+
+            def click() -> None:
+                dialog = qt_application.activeModalWidget()
+                assert dialog.windowTitle() == window_module.TITLE
+                texts.extend(label.text() for label in dialog.findChildren(QtWidgets.QLabel))
+                for text in buttons:
+                    assert dialog.isVisible()
+                    answer(dialog.findChild(QtWidgets.QDialogButtonBox), text)
+
+            monkeypatch.setattr(sys, "excepthook", sys.excepthook)
+            monkeypatch.setattr(app_module, "lock_instance", object)
+            monkeypatch.setattr(app_module, "QApplication", lambda _argv: qt_application)
+            monkeypatch.setattr(
+                qt_application, "arguments", lambda: ["perutzms-launcher", "--updated-from", "0.0.1"], raising=False
+            )
+            monkeypatch.setattr(qt_application, "exec", lambda: 7)
+            monkeypatch.setattr(app_module, "find_uv_problem", lambda: problems.pop(0))
+            monkeypatch.setattr(app_module, "show_message", lambda _parent, _title, text, _icon: messages.append(text))
+            monkeypatch.setattr(StripWindow, "refresh", lambda _self: None)
+            QtCore.QTimer.singleShot(0, click)
+            return app_module.main(), texts, messages
+
+        return start_and_click
+
+    def test_opens_the_strip_after_uv_was_updated(self, qt_application, start) -> None:
+        code, texts, messages = start("Copy command", "Check again")
+
+        assert code == 7
+        assert qt_application.clipboard().text() == "update uv"
+        assert "was updated" in texts[0]
+        assert texts[1:3] == ["uv is too old", "Update it"]
+        assert messages == [texts[0]]
+
+    def test_quits_without_opening_the_strip(self, start, monkeypatch: pytest.MonkeyPatch) -> None:
+        opened: list[object] = []
+        monkeypatch.setattr(app_module, "StripWindow", opened.append)
+
+        code, _, messages = start("Quit")
+
+        assert (code, opened, messages) == (0, [], [])
+
+
 class TestStartupErrors:
+    @pytest.fixture(autouse=True)
+    def usable_uv(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(app_module, "find_uv_problem", lambda: None)
+
     @pytest.mark.parametrize("log_fails", [False, True], ids=["with-log", "without-log"])
     def test_shows_message_box_and_returns_one_when_startup_fails(
         self, qt_application, monkeypatch: pytest.MonkeyPatch, message_box, user_log_directory, caplog, log_fails: bool

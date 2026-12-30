@@ -287,6 +287,19 @@ def find_uv() -> Path | None:
     return None if found is None else Path(found)
 
 
+def is_installed_with_winget(executable: Path) -> bool:
+    r"""Return whether WinGet installed a program for the current user.
+
+    This is the case if the program is below `%LOCALAPPDATA%\Microsoft\WinGet`:
+    in `Links`, or in `Packages` where WinGet could not create a link.
+
+    Args:
+        executable: The program file.
+    """
+    directory = _winget_directory()
+    return directory is not None and executable.is_relative_to(directory)
+
+
 def is_in_use(path: Path) -> bool:
     """Return whether a program file is in use, because the program is running.
 
@@ -395,6 +408,12 @@ def _uv_install_directories() -> list[Path]:
         directories.append(Path(value).parent / "bin")
     home = Path.home()
     directories += [home / ".local" / "bin", home / ".cargo" / "bin"]
-    if sys.platform == "win32" and (local_app_data := os.environ.get("LOCALAPPDATA")):
-        directories.append(Path(local_app_data) / "Microsoft" / "WinGet" / "Links")
+    if (winget := _winget_directory()) is not None:
+        directories.append(winget / "Links")
     return directories
+
+
+def _winget_directory() -> Path | None:
+    if sys.platform == "win32" and (local_app_data := os.environ.get("LOCALAPPDATA")):
+        return Path(local_app_data) / "Microsoft" / "WinGet"
+    return None

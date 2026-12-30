@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from packaging.version import Version
 from perutzms_launcher.installed import read_installed_tools
-from perutzms_launcher.uv import QUERY_TIMEOUT, run_uv, uv_version
+from perutzms_launcher.uv import QUERY_TIMEOUT, find_uv_problem, run_uv, uv_version
 
 
 class TestRealUv:
@@ -17,6 +17,7 @@ class TestRealUv:
 
         assert version is not None
         Version(version)
+        assert find_uv_problem() is None
 
     def test_uses_the_isolated_tool_folder(self) -> None:
         result = run_uv(["tool", "dir"], timeout=QUERY_TIMEOUT)
