@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import textwrap
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -40,3 +41,25 @@ def configure_logging() -> Path:
 def log_file() -> Path:
     """Return the path of the launcher's log file, which may not exist yet."""
     return system.user_log_directory() / LOG_FILE_NAME
+
+
+def format_entry(headline: str, *sections: tuple[str, str]) -> str:
+    """Format a log entry with optional labelled, indented multi-line sections.
+
+    Sections whose text is empty or whitespace only are left out. Trailing
+    whitespace is removed from each kept section. Each label is indented by two
+    spaces and each line of its text by four spaces, so that continuation lines
+    are easy to tell apart from new log entries.
+
+    Args:
+        headline: First line of the log entry.
+        *sections: Pairs of `(label, text)`, such as `('stdout', output)`.
+
+    Returns:
+        The formatted entry, without a trailing newline.
+    """
+    lines = [headline]
+    for label, text in sections:
+        if text.strip():
+            lines.append(f"  {label}:\n{textwrap.indent(text.rstrip(), '    ')}")
+    return "\n".join(lines)

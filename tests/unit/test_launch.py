@@ -52,9 +52,10 @@ class TestLaunch:
             launch(application(None), tool({}))
 
     def test_raises_launch_error_with_output_if_the_application_fails_at_once(
-        self, python_app: InstalledTool, tmp_path: Path
+        self, python_app: InstalledTool, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         (tmp_path / "sitecustomize.py").write_text("import os\nprint('it broke', flush=True)\nos._exit(3)\n")
+        caplog.set_level("WARNING", logger="perutzms_launcher.launch")
 
         with pytest.raises(LaunchError) as error_info:
             launch(application(), python_app, early_exit_timeout=20)
@@ -62,6 +63,7 @@ class TestLaunch:
         output_path = error_info.value.output_path
         assert output_path is not None
         assert "it broke" in output_path.read_text(encoding="utf-8")
+        assert "  last output:\n    it broke" in caplog.records[-1].getMessage()
 
     def test_returns_an_application_that_keeps_running(self, python_app: InstalledTool, tmp_path: Path) -> None:
         (tmp_path / "sitecustomize.py").write_text("import time\ntime.sleep(10)\n")

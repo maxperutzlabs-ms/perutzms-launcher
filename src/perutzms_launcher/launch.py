@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from perutzms_launcher import system
+from perutzms_launcher import logs, system
 from perutzms_launcher.definitions import ApplicationDefinition
 from perutzms_launcher.errors import TRY_AGAIN, LaunchError
 from perutzms_launcher.installed import InstalledTool
@@ -102,10 +102,11 @@ def launch(
         return process
     if returncode != 0:
         _logger.warning(
-            "%s stopped with exit code %s. Its last output:\n%s",
-            application.entry_point,
-            returncode,
-            _read_tail(output_path),
+            "%s",
+            logs.format_entry(
+                f"{application.entry_point} stopped with exit code {returncode}",
+                ("last output", _read_tail(output_path)),
+            ),
         )
         raise LaunchError(
             f"{application.name} stopped with an error right after it started. "

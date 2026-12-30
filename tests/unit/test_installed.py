@@ -151,15 +151,17 @@ class TestReadInstalledTools:
         [("uv 0.99.0 (abc 2027-01-01)\n", "0.99.0"), ("", "unknown")],
     )
     def test_raises_uv_error_naming_the_uv_version_on_unreadable_output(
-        self, fake_uv, line, version_output, expected_version
+        self, fake_uv, line, version_output, expected_version, caplog: pytest.LogCaptureFixture
     ) -> None:
         fake_uv(line + "\n", version=version_output)
+        caplog.set_level("ERROR", logger="perutzms_launcher.installed")
 
         with pytest.raises(UvError, match=expected_version) as error_info:
             read_installed_tools()
 
         assert "github.com/maxperutzlabs-ms/perutzms-launcher/issues" in str(error_info.value)
         assert error_info.value.stdout == line + "\n"
+        assert f"  stdout:\n    {line}" in caplog.records[-1].getMessage()
 
 
 class TestInstalledTool:

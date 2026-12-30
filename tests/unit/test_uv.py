@@ -88,8 +88,44 @@ class TestRunUv:
         run_uv(python_code("sys.stderr.write('logged' + '-stderr')"), timeout=30)
 
         log = log_file.read_text(encoding="utf-8")
-        assert "exited with 0" in log
-        assert "logged-stderr" in log.split("stderr:")[-1]
+        assert "Exited with 0 after " in log
+        assert "stdout:" not in log
+        assert "  stderr:\n    logged-stderr" in log
+
+    def test_logs_multiline_output_indented_and_quotes_arguments_with_spaces(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        caplog.set_level("INFO", logger="perutzms_launcher.process")
+
+        run_uv(python_code("print('first'); print('second'); print(sys.argv[1])") + ["two words"], timeout=30)
+
+        message = caplog.records[-1].getMessage()
+        lines = message.splitlines()
+        assert lines[0].startswith("Exited with 0 after ")
+        assert '"two words"' in lines[0]
+        assert lines[1:] == ["  stdout:", "    first", "    second", "    two words"]
+
+    def test_logs_call_without_output_without_empty_sections(self, caplog: pytest.LogCaptureFixture) -> None:
+        caplog.set_level("INFO", logger="perutzms_launcher.process")
+
+        run_uv(python_code("pass"), timeout=30)
+
+        message = caplog.records[-1].getMessage()
+        assert "stdout:" not in message
+        assert "stderr:" not in message
+
+    def test_logs_timeout_as_warning(self, caplog: pytest.LogCaptureFixture) -> None:
+        caplog.set_level("INFO", logger="perutzms_launcher.process")
+
+        with pytest.raises(UvError):
+            run_uv(python_code("print('before timeout', flush=True); time.sleep(10)"), timeout=2)
+
+        record = caplog.records[-1]
+        message = record.getMessage()
+        assert record.levelname == "WARNING"
+        assert message.startswith("Timed out after ")
+        assert "  stdout:\n    before timeout" in message
+        assert "stderr:" not in message
 
     def test_raises_uv_error_if_uv_cannot_start(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr("perutzms_launcher.system.find_uv", lambda: tmp_path)

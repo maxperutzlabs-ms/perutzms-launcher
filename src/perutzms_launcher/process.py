@@ -8,7 +8,7 @@ import subprocess
 import time
 from collections.abc import Mapping, Sequence
 
-from perutzms_launcher import system
+from perutzms_launcher import logs, system
 
 _NO_GIT_PROMPTS = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
 _OUTPUT_AFTER_KILL_TIMEOUT = 5.0
@@ -61,7 +61,9 @@ def run(
             **system.process_tree_options(),
         )
     except OSError as error:
-        _logger.warning("Call %r could not be started: %s", command, error)
+        _logger.warning(
+            "Could not be started (%s): %s", error, subprocess.list2cmdline(command)
+        )
         raise
 
     with process:
@@ -73,7 +75,7 @@ def run(
                 stdout, stderr = process.communicate(timeout=_OUTPUT_AFTER_KILL_TIMEOUT)
             except subprocess.TimeoutExpired:
                 _logger.warning(
-                    "A process started by %r still holds its output.", command[0]
+                    "A process started by %s still holds its output.", command[0]
                 )
                 stdout, stderr = "", ""
             _log_call(command, None, time.monotonic() - start, stdout, stderr)
@@ -90,13 +92,10 @@ def _log_call(
     stdout: str,
     stderr: str,
 ) -> None:
-    outcome = "timed out" if returncode is None else f"exited with {returncode}"
+    outcome = "Timed out" if returncode is None else f"Exited with {returncode}"
+    headline = f"{outcome} after {duration:.1f} s: {subprocess.list2cmdline(command)}"
     _logger.log(
         logging.INFO if returncode == 0 else logging.WARNING,
-        "Call %r %s after %.1f s\nstdout:\n%s\nstderr:\n%s",
-        command,
-        outcome,
-        duration,
-        stdout,
-        stderr,
+        "%s",
+        logs.format_entry(headline, ("stdout", stdout), ("stderr", stderr)),
     )

@@ -26,7 +26,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
-from perutzms_launcher import git, uv
+from perutzms_launcher import git, logs, uv
 from perutzms_launcher.errors import UvError
 
 _ISSUES_URL = "https://github.com/maxperutzlabs-ms/perutzms-launcher/issues"
@@ -187,10 +187,12 @@ def read_installed_tools(*, outdated: bool = False) -> InstalledTools:
     except ValueError as error:
         version = uv.uv_version()
         _logger.error(
-            "Cannot read the output of uv tool list (uv %s): %s\nstdout:\n%s",
-            version or "unknown",
-            error,
-            result.stdout,
+            "%s",
+            logs.format_entry(
+                f"Cannot read the output of uv tool list (uv {version or 'unknown'}): "
+                f"{error}",
+                ("stdout", result.stdout),
+            ),
         )
         known_version = (
             f"Your uv version is {version}."
@@ -199,8 +201,10 @@ def read_installed_tools(*, outdated: bool = False) -> InstalledTools:
         )
         raise UvError(
             "The launcher could not read the list of installed tools from uv. This is "
-            f"unexpected: please report it at {_ISSUES_URL} and attach the "
-            f"launcher's log file. {known_version}",
+            "unexpected: please send the launcher's log file to the facility, or "
+            f"report it at {_ISSUES_URL}. Issues are public, and the log file "
+            "contains your Windows user name and the names and addresses of your "
+            f"tools, so check it before attaching it there. {known_version}",
             command=result.args,
             returncode=result.returncode,
             stdout=result.stdout,

@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Log entries are easier to read: commands are written as one command line, empty output sections are left out, and multi-line output is indented. The README and the error for an unreadable `uv tool list` now warn that the log contains your Windows user name and the names and addresses of your tools.
+
 ## [0.3.0] - 2026-12-14
 
 ### Added
