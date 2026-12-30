@@ -531,15 +531,17 @@ class StripWindow(QWidget):
             self,
             TITLE,
             "Switch to the launcher's new address of the facility's list of tools?",
-            "This version of the launcher downloads the facility's list of tools "
-            "from a new address:\n"
-            f"{DEFAULT_CONFIGURATION_ADDRESS}\n\n"
-            "The launcher uses an address that you chose:\n"
-            f"{self._settings.default_configuration_address}\n\n"
-            "Switch to use the new address, or cancel to keep yours. You can "
-            'change the address later with "Tool list source…" in the menu.',
-            "Switch",
-            partial(self._answer_address_question, switch=True),
+            details=(
+                "This version of the launcher downloads the facility's list of tools "
+                "from a new address:\n"
+                f"{DEFAULT_CONFIGURATION_ADDRESS}\n\n"
+                "The launcher uses an address that you chose:\n"
+                f"{self._settings.default_configuration_address}\n\n"
+                "Switch to use the new address, or cancel to keep yours. You can "
+                'change the address later with "Tool list source…" in the menu.'
+            ),
+            accept_text="Switch",
+            on_accept=partial(self._answer_address_question, switch=True),
             on_cancel=partial(self._answer_address_question, switch=False),
         )
 
@@ -564,13 +566,15 @@ class StripWindow(QWidget):
             self,
             TITLE,
             "Quit the launcher?",
-            f"{self._operation.subject} still being "
-            f"{_PARTICIPLE[self._operation.action]}. If you quit now, the launcher "
-            "closes, but the work goes on in the background until it has finished. "
-            "The launcher cannot tell you then whether it worked. Wait a few minutes "
-            "before you start the launcher again.",
-            "Quit",
-            self._quit,
+            details=(
+                f"{self._operation.subject} still being "
+                f"{_PARTICIPLE[self._operation.action]}. If you quit now, the launcher "
+                "closes, but the work goes on in the background until it has finished. "
+                "The launcher cannot tell you then whether it worked. Wait a few "
+                "minutes before you start the launcher again."
+            ),
+            accept_text="Quit",
+            on_accept=self._quit,
         )
 
     def contextMenuEvent(self, event: QContextMenuEvent) -> None:  # noqa: N802
@@ -1085,15 +1089,17 @@ class StripWindow(QWidget):
             self,
             TITLE,
             f"Update the launcher to version {update.latest}?",
-            "The launcher closes, updates itself and starts again. This may take a "
-            "few minutes, and you see nothing of it meanwhile. Do not start the "
-            "launcher yourself in that time. Applications that you started from "
-            "the launcher keep running.",
-            "Changelog: the changes that this update brings",
-            "Loading what is new…",
-            "Update",
-            self._start_self_update,
-            self._open_web_page,
+            details=(
+                "The launcher closes, updates itself and starts again. This may take a "
+                "few minutes, and you see nothing of it meanwhile. Do not start the "
+                "launcher yourself in that time. Applications that you started from "
+                "the launcher keep running."
+            ),
+            heading="Changelog: the changes that this update brings",
+            document="Loading what is new…",
+            accept_text="Update",
+            on_accept=self._start_self_update,
+            open_link=self._open_web_page,
         )
 
         def show_entries(entries: str) -> None:
@@ -1137,13 +1143,15 @@ class StripWindow(QWidget):
             self,
             TITLE,
             "Accept the changed list of tools?",
-            f"The list of tools at {download.address} has changed. The changes "
-            "listed below need your confirmation. They apply, together with any "
-            "other changes of the list, only when you accept them; until then, "
-            f"the launcher keeps the list of tools in use. {_NOTHING_INSTALLED}",
-            download.changes.descriptions,
-            "Accept",
-            partial(self._accept_configuration, download),
+            details=(
+                f"The list of tools at {download.address} has changed. The changes "
+                "listed below need your confirmation. They apply, together with any "
+                "other changes of the list, only when you accept them; until then, "
+                f"the launcher keeps the list of tools in use. {_NOTHING_INSTALLED}"
+            ),
+            items=download.changes.descriptions,
+            accept_text="Accept",
+            on_accept=partial(self._accept_configuration, download),
         )
 
     def _accept_configuration(self, download: DownloadedConfiguration) -> None:
@@ -1179,25 +1187,27 @@ class StripWindow(QWidget):
             self,
             TITLE,
             "Which list of tools should the launcher use?",
-            "The launcher shows the tools of a list that it downloads from this "
-            "address and keeps up to date. By default, this is the facility's "
-            "list. To use another list, for example one that "
-            "your group maintains, enter the address of its file. The address "
-            "must start with https://, and anyone must be able to download the "
-            "file without signing in. For a file on GitHub, use the address of "
-            'its "Raw" view. "Facility address" fills in the address of the '
-            "facility's list.\n\n"
-            "The launcher shows how the list differs from the one in use, and "
-            "changes nothing until you accept. Your own definition files apply "
-            "on top of either list.",
-            self._settings.default_configuration_address_in_use
+            details=(
+                "The launcher shows the tools of a list that it downloads from this "
+                "address and keeps up to date. By default, this is the facility's "
+                "list. To use another list, for example one that "
+                "your group maintains, enter the address of its file. The address "
+                "must start with https://, and anyone must be able to download the "
+                "file without signing in. For a file on GitHub, use the address of "
+                'its "Raw" view. "Facility address" fills in the address of the '
+                "facility's list.\n\n"
+                "The launcher shows how the list differs from the one in use, and "
+                "changes nothing until you accept. Your own definition files apply "
+                "on top of either list."
+            ),
+            text=self._settings.default_configuration_address_in_use
             if address is None
             else address,
-            DEFAULT_CONFIGURATION_ADDRESS,
-            "Facility address",
-            "Download",
-            self._download_configuration,
-            problem,
+            default=DEFAULT_CONFIGURATION_ADDRESS,
+            default_text="Facility address",
+            accept_text="Download",
+            on_accept=self._download_configuration,
+            problem=problem,
         )
 
     def _answer_address_question(self, *, switch: bool) -> None:
@@ -1244,10 +1254,10 @@ class StripWindow(QWidget):
             self,
             TITLE,
             "Use this list of tools?",
-            details,
-            download.changes.descriptions or ("No changes to the tools.",),
-            "Accept",
-            partial(self._accept_configuration, download),
+            details=details,
+            items=download.changes.descriptions or ("No changes to the tools.",),
+            accept_text="Accept",
+            on_accept=partial(self._accept_configuration, download),
         )
 
     def _configuration_download_failed(self, address: str, error: Exception) -> None:
@@ -1470,9 +1480,9 @@ class StripWindow(QWidget):
             self,
             name,
             question,
-            details,
-            _ACTION_TEXT[action],
-            partial(
+            details=details,
+            accept_text=_ACTION_TEXT[action],
+            on_accept=partial(
                 self._start_operation,
                 _Operation(
                     (name,),
@@ -1504,9 +1514,9 @@ class StripWindow(QWidget):
             self,
             name,
             f"Uninstall {name}?",
-            details,
-            _ACTION_TEXT[Action.UNINSTALL],
-            partial(
+            details=details,
+            accept_text=_ACTION_TEXT[Action.UNINSTALL],
+            on_accept=partial(
                 self._start_operation,
                 _Operation((name,), Action.UNINSTALL),
                 partial(uninstall, name, executables=executables),
@@ -1535,9 +1545,11 @@ class StripWindow(QWidget):
             self,
             TITLE,
             question,
-            details,
-            _ACTION_TEXT[Action.UPDATE] if len(applications) == 1 else "Update all",
-            partial(
+            details=details,
+            accept_text=_ACTION_TEXT[Action.UPDATE]
+            if len(applications) == 1
+            else "Update all",
+            on_accept=partial(
                 self._start_operation,
                 _Operation(
                     tuple(application.application.name for application in applications),

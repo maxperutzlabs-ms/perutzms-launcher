@@ -590,7 +590,15 @@ class TestStripWindow:
                 icon_menu.popup(window.pos())
                 widget = icon_menu
             else:
-                ask_about_list(window, "Title", "Question?", "Details", ("Item",), "Accept", lambda: None)
+                ask_about_list(
+                    window,
+                    "Title",
+                    "Question?",
+                    details="Details",
+                    items=("Item",),
+                    accept_text="Accept",
+                    on_accept=lambda: None,
+                )
                 widget = changes_dialog(window)
             QtWidgets.QApplication.sendEvent(window, QtCore.QEvent(QtCore.QEvent.Type.Leave))
 
@@ -2322,14 +2330,37 @@ class TestMessages:
         if kind == "message":
             dialog: QtWidgets.QDialog = show_message(window, "Title", "Short", details="A long informative text. " * 20)
         elif kind == "ask":
-            ask(window, "Title", "Question?", "Long details. " * 20, "Accept", lambda: None)
+            ask(
+                window,
+                "Title",
+                "Question?",
+                details="Long details. " * 20,
+                accept_text="Accept",
+                on_accept=lambda: None,
+            )
             dialog = question(window)
         elif kind == "list":
-            ask_about_list(window, "Title", "Question?", "Details", ("Item 1", "Item 2"), "Accept", lambda: None)
+            ask_about_list(
+                window,
+                "Title",
+                "Question?",
+                details="Details",
+                items=("Item 1", "Item 2"),
+                accept_text="Accept",
+                on_accept=lambda: None,
+            )
             dialog = changes_dialog(window)
         else:
             ask_for_text(
-                window, "Title", "Question?", "Details", "value", "default", "Default", "Accept", lambda _text: None
+                window,
+                "Title",
+                "Question?",
+                details="Details",
+                text="value",
+                default="default",
+                default_text="Default",
+                accept_text="Accept",
+                on_accept=lambda _text: None,
             )
             dialog = address_dialog(window)
         qt_application.processEvents()
