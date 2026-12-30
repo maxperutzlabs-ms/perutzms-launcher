@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import ctypes
+import os
+import shutil
 import subprocess
 import sys
 import time
@@ -18,6 +20,7 @@ from perutzms_launcher.system import (
     disable_autostart,
     enable_autostart,
     find_uv,
+    is_in_use,
     lock_instance,
 )
 
@@ -123,6 +126,26 @@ def read_autostart_value(key_name: str) -> str:
 
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_name) as key:
         return winreg.QueryValueEx(key, "perutzms-launcher")[0]
+
+
+class TestIsInUse:
+    @pytest.mark.skipif(sys.platform != "win32", reason="a running program's file is locked only on Windows")
+    def test_tells_whether_the_program_runs(self, tmp_path: Path) -> None:
+        program = tmp_path / "program.exe"
+        assert not is_in_use(program)
+        shutil.copy(Path(os.environ["SystemRoot"], "System32", "PING.EXE"), program)
+        assert not is_in_use(program)
+
+        with subprocess.Popen([str(program), "-n", "30", "127.0.0.1"], stdout=subprocess.DEVNULL) as process:
+            try:
+                assert is_in_use(program)
+            finally:
+                process.kill()
+
+    def test_returns_false_outside_windows(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(sys, "platform", "linux")
+
+        assert not is_in_use(Path(sys.executable))
 
 
 class TestAutostart:

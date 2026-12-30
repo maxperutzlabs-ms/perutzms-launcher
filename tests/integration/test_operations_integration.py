@@ -39,9 +39,9 @@ class TestPackageLifecycle:
         operations.install(pycowsay())
         assert "pycowsay" in read_installed_tools().tools["pycowsay"].executables
 
-        operations.reinstall(pycowsay(extras=("gui",)))
+        operations.reinstall(pycowsay(extras=("gui",)), executables=())
         assert read_installed_tools().tools["pycowsay"].extras == ("gui",)
 
-        operations.upgrade("pycowsay")
-        operations.uninstall("pycowsay")
+        operations.upgrade("pycowsay", executables=())
+        operations.uninstall("pycowsay", executables=())
         assert "pycowsay" not in read_installed_tools().tools

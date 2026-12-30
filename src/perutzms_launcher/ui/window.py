@@ -1119,10 +1119,13 @@ class StripWindow(QWidget):
         self.other_tools_menu.clear()
         for tool in state.unreferenced:
             self._add_other_tool(
-                tool.name, f"{tool.name} {tool.display_version}", broken=False
+                tool.name,
+                f"{tool.name} {tool.display_version}",
+                broken=False,
+                executables=tuple(tool.executables.values()),
             )
         for name in state.broken:
-            self._add_other_tool(name, f"{name} (broken)", broken=True)
+            self._add_other_tool(name, f"{name} (broken)", broken=True, executables=())
         count = len(state.unreferenced) + len(state.broken)
         self.other_tools_menu.setTitle(
             "Other installed tools"
@@ -1130,7 +1133,9 @@ class StripWindow(QWidget):
             else f"Other installed tools ({count})"
         )
 
-    def _add_other_tool(self, name: str, text: str, *, broken: bool) -> None:
+    def _add_other_tool(
+        self, name: str, text: str, *, broken: bool, executables: tuple[Path, ...]
+    ) -> None:
         action = self.other_tools_menu.addAction(text)
         action.setToolTip(
             f"The installation of {name} is broken. Click to uninstall it."
@@ -1138,7 +1143,9 @@ class StripWindow(QWidget):
             else f"No definition uses {name}. Click to uninstall it."
         )
         action.triggered.connect(
-            lambda: self._confirm_other_tool_uninstall(name, broken=broken)
+            lambda: self._confirm_other_tool_uninstall(
+                name, broken=broken, executables=executables
+            )
         )
 
     def _refresh_failed(self, error: Exception) -> None:
@@ -1267,7 +1274,9 @@ class StripWindow(QWidget):
             ),
         )
 
-    def _confirm_other_tool_uninstall(self, name: str, *, broken: bool) -> None:
+    def _confirm_other_tool_uninstall(
+        self, name: str, *, broken: bool, executables: tuple[Path, ...]
+    ) -> None:
         details = (
             f"The installation of {name} is broken, so it cannot be used, and no "
             "definition of the launcher uses it. Uninstall it to remove it from this "
@@ -1287,7 +1296,7 @@ class StripWindow(QWidget):
             partial(
                 self._start_operation,
                 _Operation((name,), Action.UNINSTALL),
-                partial(uninstall, name),
+                partial(uninstall, name, executables=executables),
             ),
         )
 

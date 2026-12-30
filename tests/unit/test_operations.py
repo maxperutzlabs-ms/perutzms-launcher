@@ -10,7 +10,7 @@ import pytest
 from packaging.specifiers import SpecifierSet
 from perutzms_launcher import operations
 from perutzms_launcher.definitions import ApplicationDefinition, PackageDefinition, Source
-from perutzms_launcher.errors import UvError, UvTimeoutError
+from perutzms_launcher.errors import ToolInUseError, UvError, UvTimeoutError
 
 RECORDINGS = Path(__file__).parents[1] / "data" / "uv-0.13.13"
 APPLICATIONS = {
@@ -94,7 +94,7 @@ class TestCommands:
         self, uv_calls: list[list[str]], definition: PackageDefinition, requirement: str
     ) -> None:
         operations.install(definition)
-        operations.reinstall(definition)
+        operations.reinstall(definition, executables=())
 
         assert uv_calls == [
             ["tool", "install", "--managed-python", requirement],
@@ -108,7 +108,7 @@ class TestCommands:
         definition = package(Source.GIT, url=GIT_URL, version="<2")
 
         operations.install(definition)
-        operations.reinstall(definition)
+        operations.reinstall(definition, executables=())
 
         requirement = f"demo-tool @ git+{GIT_URL}@v1.1"
         assert uv_calls == [
@@ -125,16 +125,46 @@ class TestCommands:
     ) -> None:
         fake_tags("v1.0", "v1.1")
 
-        operations.update_to_newest_tag(package(Source.GIT, url=GIT_URL), installed_tag)
+        operations.update_to_newest_tag(package(Source.GIT, url=GIT_URL), installed_tag, executables=())
 
         reinstall = ["tool", "install", "--managed-python", "--reinstall", f"demo-tool @ git+{GIT_URL}@v1.1"]
         assert uv_calls == ([reinstall] if expected else [])
 
     def test_uninstall_and_upgrade_use_the_tool_name(self, uv_calls: list[list[str]]) -> None:
-        operations.uninstall("pycowsay")
-        operations.upgrade("pycowsay")
+        operations.uninstall("pycowsay", executables=())
+        operations.upgrade("pycowsay", executables=())
 
         assert uv_calls == [["tool", "uninstall", "pycowsay"], ["tool", "upgrade", "pycowsay"]]
+
+
+class TestRunningTool:
+    @pytest.mark.parametrize(
+        "operation",
+        [
+            lambda executables: operations.reinstall(package(), executables=executables),
+            lambda executables: operations.uninstall("demo-tool", executables=executables),
+            lambda executables: operations.upgrade("demo-tool", executables=executables),
+            lambda executables: operations.update_to_newest_tag(
+                package(Source.GIT, url=GIT_URL), "v1.0", executables=executables
+            ),
+        ],
+        ids=["reinstall", "uninstall", "upgrade", "update-to-newest-tag"],
+    )
+    def test_is_not_changed(
+        self,
+        uv_calls: list[list[str]],
+        fake_tags: Callable[..., None],
+        monkeypatch: pytest.MonkeyPatch,
+        operation: Callable[[list[Path]], None],
+    ) -> None:
+        fake_tags("v1.1")
+        running = Path("demo-tool.exe")
+        monkeypatch.setattr("perutzms_launcher.system.is_in_use", lambda path: path == running)
+
+        with pytest.raises(ToolInUseError, match="Close demo-tool"):
+            operation([Path("demo-cli.exe"), running])
+
+        assert uv_calls == []
 
 
 class TestFailures:
@@ -146,7 +176,7 @@ class TestFailures:
             ("install-git-repository-not-found", lambda: operations.install(GIT_PACKAGE), "could not be reached"),
             ("install-git-tag-not-found", lambda: operations.install(GIT_PACKAGE), "'tag'"),
             ("install-no-network", lambda: operations.install(package()), "package index"),
-            ("uninstall-running", lambda: operations.uninstall("demo-tool"), "in use"),
+            ("uninstall-running", lambda: operations.uninstall("demo-tool", executables=()), "in use"),
         ],
     )
     def test_recognises_known_failures(
@@ -170,7 +200,7 @@ class TestFailures:
         failing_uv("error: something unexpected", error_class, returncode)
 
         with pytest.raises(error_class) as error_info:
-            operations.upgrade("demo-tool")
+            operations.upgrade("demo-tool", executables=())
 
         assert "demo-tool" in str(error_info.value)
         assert hint in str(error_info.value)

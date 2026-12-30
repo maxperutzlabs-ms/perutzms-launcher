@@ -183,7 +183,7 @@ def apply_update(
     only when all of the launcher's processes have exited, and until the
     launcher's lock is free. Holds the lock during the upgrade, so that a
     launcher started meanwhile does not show its strip; it still holds its
-    executable until it has exited, which can make the upgrade fail. The
+    executable until it has exited, and then nothing is upgraded. The
     launcher is started again also when the upgrade fails, with
     `UPDATED_FROM_OPTION` and `version`, so that it can tell whether it was
     updated. If the launcher does not exit within
@@ -195,7 +195,7 @@ def apply_update(
         timeout: Seconds to wait for the launcher to exit and its lock to be free.
     """
     deadline = time.monotonic() + timeout
-    while _in_use(executable):
+    while system.is_in_use(executable):
         if time.monotonic() >= deadline:
             _logger.warning(
                 "The launcher did not exit within %g s, not updated", timeout
@@ -211,7 +211,7 @@ def apply_update(
         time.sleep(_RETRY_INTERVAL)
     try:
         _logger.info("Updating the launcher from %s", version)
-        operations.upgrade(DISTRIBUTION)
+        operations.upgrade(DISTRIBUTION, executables=[executable])
     except LauncherError as error:
         _logger.warning("The launcher could not be updated: %s", error)
     except Exception:
@@ -249,16 +249,6 @@ def main(arguments: list[str] | None = None) -> int:
         _logger.exception("The launcher update stopped with an unexpected error")
         return 1
     return 0
-
-
-def _in_use(path: Path) -> bool:
-    try:
-        with path.open("r+b"):
-            return False
-    except FileNotFoundError:
-        return False
-    except PermissionError:
-        return True
 
 
 def _runs_in(environment: Path) -> bool:

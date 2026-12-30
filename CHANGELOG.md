@@ -6,6 +6,10 @@
 
 - Log entries are easier to read: commands are written as one command line, empty output sections are left out, and multi-line output is indented. The README and the error for an unreadable `uv tool list` now warn that the log contains your Windows user name and the names and addresses of your tools.
 
+### Fixed
+
+- Updating, reinstalling or uninstalling a tool while it is running no longer breaks it: the launcher changes nothing and asks you to close the tool first. "Update all" still updates the other tools.
+
 ## [0.3.0] - 2026-12-14
 
 ### Added

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from perutzms_launcher.configuration import DownloadedConfiguration
 from perutzms_launcher.definitions import Source
-from perutzms_launcher.errors import UvError, UvNotFoundError
+from perutzms_launcher.errors import ToolInUseError, UvError, UvNotFoundError
 from perutzms_launcher.installed import GitRequirement, InstalledTool, InstalledTools, Requirement
 from perutzms_launcher.merge import ConfigurationChanges
 from perutzms_launcher.reconcile import PackageState
@@ -328,32 +328,45 @@ class TestRunOperation:
     ) -> None:
         calls = []
         for name in ("install", "reinstall", "upgrade", "uninstall"):
-            monkeypatch.setattr(f"perutzms_launcher.strip.{name}", lambda arg, name=name: calls.append((name, arg)))
+            monkeypatch.setattr(
+                f"perutzms_launcher.strip.{name}", lambda arg, name=name, **options: calls.append((name, arg, options))
+            )
         fake_installed(tool("demo-tool"))
         application = next(app for app in refresh().applications if app.package.id == "demo")
 
         run_operation(application, action)
 
         expected = application.package if argument == "package" else argument
-        assert calls == [(function, expected)]
+        options = {} if action is Action.INSTALL else {"executables": (Path("bin") / "demo-tool.exe",)}
+        assert calls == [(function, expected, options)]
 
     @pytest.mark.parametrize(("revision", "installed_tag"), [("v1.0", "v1.0"), ("main", None)])
     def test_update_of_a_git_package_following_tags_reinstalls_at_the_newest_tag(
         self, fake_installed, git_definition, monkeypatch, revision, installed_tag
     ) -> None:
         calls = []
-        monkeypatch.setattr("perutzms_launcher.strip.update_to_newest_tag", lambda *args: calls.append(args))
+        monkeypatch.setattr(
+            "perutzms_launcher.strip.update_to_newest_tag",
+            lambda *args, executables: calls.append((*args, executables)),
+        )
         git_definition(None)
         fake_installed(tool("demo-tool", requirement=GitRequirement(GIT_URL, revision)))
         application = next(app for app in refresh().applications if app.package.id == "demo")
 
         run_operation(application, Action.UPDATE)
 
-        assert calls == [(application.package, installed_tag)]
+        assert calls == [(application.package, installed_tag, (Path("bin") / "demo-tool.exe",))]
 
 
-def test_update_packages_goes_on_after_a_failure(fake_installed, monkeypatch) -> None:
-    error = UvError("demo-tool could not be updated.", command=["uv"], returncode=1, stdout="", stderr="")
+@pytest.mark.parametrize(
+    "error",
+    [
+        UvError("demo-tool could not be updated.", command=["uv"], returncode=1, stdout="", stderr=""),
+        ToolInUseError("Close demo-tool."),
+    ],
+    ids=["uv-error", "running-tool"],
+)
+def test_update_packages_goes_on_after_a_failure(fake_installed, monkeypatch, error) -> None:
     calls = []
 
     def run(application, action) -> None:

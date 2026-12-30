@@ -244,6 +244,28 @@ def find_uv() -> Path | None:
     return None if found is None else Path(found)
 
 
+def is_in_use(path: Path) -> bool:
+    """Return whether a program file is in use, because the program is running.
+
+    Windows does not allow writing to the file of a running program, so the file
+    is opened for writing, without changing it. A file that does not exist is not
+    in use. Always False outside Windows, where the files of a running program
+    can be replaced.
+
+    Args:
+        path: The program file.
+    """
+    if sys.platform != "win32":
+        return False
+    try:
+        with path.open("r+b"):
+            return False
+    except FileNotFoundError:
+        return False
+    except PermissionError:
+        return True
+
+
 def hidden_process_flags() -> int:
     """Return the process creation flags that start a program without a console window.
 

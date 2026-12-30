@@ -302,24 +302,32 @@ def run_operation(application: StripApplication, action: Action) -> None:
         action: One of `OPERATIONS`.
 
     Raises:
-        ValueError: If the action is not an operation, or updates or uninstalls
-            a package that is not installed.
+        ValueError: If the action is not an operation, or updates, reinstalls or
+            uninstalls a package that is not installed.
+        ToolInUseError: If the installed tool is running. Nothing is changed.
         UvNotFoundError: If `uv` is not installed.
         UvError: If the operation fails.
     """
-    match action:
-        case Action.INSTALL:
-            install(application.package)
-        case Action.REINSTALL:
-            reinstall(application.package)
-        case Action.UPDATE if application.package.follows_tags:
-            update_to_newest_tag(application.package, _installed_tag(application))
-        case Action.UPDATE:
-            upgrade(_tool_name(application))
-        case Action.UNINSTALL:
-            uninstall(_tool_name(application))
-        case _:
-            raise ValueError(f"{action} is not an operation.")
+    if action not in OPERATIONS:
+        raise ValueError(f"{action} is not an operation.")
+    package = application.package
+    if action is Action.INSTALL:
+        install(package)
+        return
+    tool = application.installed
+    if tool is None:
+        raise ValueError(f"{package.id} is not installed.")
+    executables = tuple(tool.executables.values())
+    if action is Action.REINSTALL:
+        reinstall(package, executables=executables)
+    elif action is Action.UNINSTALL:
+        uninstall(tool.name, executables=executables)
+    elif package.follows_tags:
+        update_to_newest_tag(
+            package, _installed_tag(application.state, tool), executables=executables
+        )
+    else:
+        upgrade(tool.name, executables=executables)
 
 
 def _update(
@@ -335,21 +343,12 @@ def _update(
     return update
 
 
-def _tool_name(application: StripApplication) -> str:
-    if application.installed is None:
-        raise ValueError(f"{application.package.id} is not installed.")
-    return application.installed.name
-
-
-def _installed_tag(application: StripApplication) -> str | None:
-    if application.installed is None:
-        raise ValueError(f"{application.package.id} is not installed.")
-    requirement = application.installed.requirement
-    if application.state is not PackageState.INSTALLED or not isinstance(
-        requirement, GitRequirement
+def _installed_tag(state: PackageState | None, tool: InstalledTool) -> str | None:
+    if state is not PackageState.INSTALLED or not isinstance(
+        tool.requirement, GitRequirement
     ):
         return None
-    return requirement.revision
+    return tool.requirement.revision
 
 
 def _applications(

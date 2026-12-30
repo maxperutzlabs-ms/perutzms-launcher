@@ -89,6 +89,10 @@ class UvTimeoutError(UvError):
     """Raise when a call of `uv` or git does not finish in time and is stopped."""
 
 
+class ToolInUseError(LauncherError):
+    """Raise when a tool is not changed because one of its programs is running."""
+
+
 class AutostartError(LauncherError):
     """Raise when starting the launcher at sign-in cannot be turned on or off."""
 

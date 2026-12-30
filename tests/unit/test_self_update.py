@@ -70,8 +70,8 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple]:
             lock.release()
         return lock is not None
 
-    def upgrade(tool_name: str) -> None:
-        calls.append(("upgrade", tool_name, lock_is_free()))
+    def upgrade(tool_name: str, *, executables: list[Path]) -> None:
+        calls.append(("upgrade", tool_name, executables, lock_is_free()))
 
     def popen(command: list[str], **kwargs) -> None:
         calls.append(("start", command, lock_is_free()))
@@ -155,7 +155,7 @@ class TestApplyUpdate:
         apply_update(executable, "0.2.0")
 
         assert calls == [
-            ("upgrade", "perutzms-launcher", False),
+            ("upgrade", "perutzms-launcher", [executable], False),
             ("start", [str(executable), UPDATED_FROM_OPTION, "0.2.0"], True),
         ]
 
@@ -165,7 +165,7 @@ class TestApplyUpdate:
         ids=["uv-error", "unexpected-error"],
     )
     def test_starts_launcher_after_failed_upgrade(self, executable, calls, monkeypatch, error) -> None:
-        def upgrade(tool_name: str) -> None:
+        def upgrade(tool_name: str, *, executables: list[Path]) -> None:
             raise error
 
         monkeypatch.setattr("perutzms_launcher.operations.upgrade", upgrade)

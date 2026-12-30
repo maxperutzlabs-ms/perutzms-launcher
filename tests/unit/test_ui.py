@@ -922,7 +922,9 @@ def fake_operation(monkeypatch: pytest.MonkeyPatch):
             f"perutzms_launcher.{module}.run_operation",
             lambda application, action: run(application.application.name, action),
         )
-    monkeypatch.setattr("perutzms_launcher.ui.window.uninstall", lambda name: run(name, Action.UNINSTALL))
+    monkeypatch.setattr(
+        "perutzms_launcher.ui.window.uninstall", lambda name, *, executables: run(name, Action.UNINSTALL)
+    )
     return calls, outcome
 
 
@@ -1170,6 +1172,22 @@ class TestOtherTools:
         wait_until(qt_application, window.refresh_action.isEnabled)
         assert calls == ([(name, Action.UNINSTALL)] if accept else [])
         assert window.done_notice.isVisible() is accept
+
+    def test_running_tool_is_not_uninstalled(self, qt_application, fake_installed, refreshed, monkeypatch) -> None:
+        ruff = replace(tool("ruff"), executables={"ruff": Path("bin") / "ruff.exe"})
+        fake_installed(ruff)
+        uv_calls = []
+        monkeypatch.setattr("perutzms_launcher.uv.run_uv", lambda *args, **_: uv_calls.append(args))
+        monkeypatch.setattr("perutzms_launcher.system.is_in_use", lambda path: path in ruff.executables.values())
+        window = refreshed()
+
+        window.other_tools_menu.actions()[0].trigger()
+        answer(question(window), "Uninstall")
+        wait_until(qt_application, window.refresh_action.isEnabled)
+
+        assert uv_calls == []
+        (box,) = window.findChildren(QtWidgets.QMessageBox)
+        assert "Close ruff" in box.informativeText()
 
 
 def launcher_update() -> InstalledTool:
