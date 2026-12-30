@@ -118,7 +118,7 @@ class TestRefresh:
                 PackageState.INSTALLED,
                 Action.LAUNCH,
                 Action.INFORMATION,
-                (Action.UPDATE, Action.UNINSTALL),
+                (Action.UPDATE, Action.REINSTALL, Action.UNINSTALL),
             ),
             (
                 tool("demo-tool", extras=()),
@@ -144,7 +144,11 @@ class TestRefresh:
         assert all(app.installed is installed for app in result.applications if app.package.id == "demo")
 
     @pytest.mark.parametrize(
-        ("tag", "operations"), [("v1.0", (Action.UNINSTALL,)), (None, (Action.UPDATE, Action.UNINSTALL))]
+        ("tag", "operations"),
+        [
+            ("v1.0", (Action.REINSTALL, Action.UNINSTALL)),
+            (None, (Action.UPDATE, Action.REINSTALL, Action.UNINSTALL)),
+        ],
     )
     def test_git_package_offers_update_only_if_it_follows_release_tags(
         self, fake_installed, git_definition, tag, operations

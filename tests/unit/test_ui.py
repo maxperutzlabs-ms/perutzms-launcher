@@ -1011,6 +1011,20 @@ class TestOperations:
         wait_until(qt_application, window.refresh_action.isEnabled)
         assert fake_operation[0] == [("RawTrace QC", Action.REINSTALL)]
 
+    @pytest.mark.parametrize(
+        ("extras", "expected"),
+        [(("gui",), "newest version"), ((), "differently from its definition")],
+    )
+    def test_reinstall_confirmation_explains_the_state(
+        self, fake_installed, fake_operation, refreshed, extras, expected
+    ) -> None:
+        fake_installed(tool("rawtrace-qc", extras))
+        window = refreshed()
+
+        menu_action(window.application_buttons[0], "Reinstall").trigger()
+
+        assert expected in question(window).informativeText()
+
     def test_uninstall_lists_every_application_of_the_package(
         self, fake_installed, fake_operation, refreshed, demo_definition
     ) -> None:

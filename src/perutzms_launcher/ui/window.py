@@ -1595,10 +1595,16 @@ def _confirmation(application: StripApplication, action: Action) -> tuple[str, s
                 "To repair it, the launcher installs it again as its definition "
                 f"says. {wait}"
             )
-        case Action.REINSTALL:
+        case Action.REINSTALL if application.state is PackageState.INSTALLATION_CHANGE:
             details = (
                 f"{name} is installed differently from its definition. A reinstall "
                 f"installs it again as the definition says. {wait}"
+            )
+        case Action.REINSTALL:
+            details = (
+                f"The launcher installs {name} again as its definition says, for "
+                "example to repair it. This also installs the newest version that "
+                f"the definition allows. {wait}"
             )
         case _:
             names = [app.name for app in application.package.applications.values()]

@@ -44,7 +44,7 @@ def install(package: PackageDefinition) -> None:
 
 
 def reinstall(package: PackageDefinition, *, executables: Iterable[Path]) -> None:
-    """Install a package again, to apply an installation change.
+    """Install a package again, for example to apply a change or repair it.
 
     The installed tool is replaced by one from the configured source, with the
     configured extras and version constraint. A git package without a `tag` is

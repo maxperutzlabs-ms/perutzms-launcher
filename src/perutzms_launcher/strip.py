@@ -59,8 +59,9 @@ class Action(StrEnum):
     git package with a fixed `tag` has no update. A changed configuration is
     applied by a reinstall, not by an update."""
     REINSTALL = "reinstall"
-    """Install the package again, to apply an installation change or to repair a
-    broken tool."""
+    """Install the package again, for example to apply an installation change or
+    to repair a tool. Also installs the newest version that the definition
+    allows."""
     UNINSTALL = "uninstall"
 
 
@@ -408,8 +409,7 @@ def _actions(
     elif state is not None:
         if package.source != Source.GIT or package.follows_tags:
             actions.append(Action.UPDATE)
-        if state is PackageState.INSTALLATION_CHANGE:
-            actions.append(Action.REINSTALL)
+        actions.append(Action.REINSTALL)
         actions.append(Action.UNINSTALL)
     return tuple(actions)
 

@@ -4,6 +4,7 @@
 
 ### Changed
 
+- "Reinstall" is now offered in the menu of every installed tool, not only after an installation change, so that you can reinstall a tool to repair it. This also installs the newest version that its definition allows.
 - Log entries are easier to read: commands are written as one command line, empty output sections are left out, and multi-line output is indented. The README and the error for an unreadable `uv tool list` now warn that the log contains your Windows user name and the names and addresses of your tools.
 
 ### Fixed
