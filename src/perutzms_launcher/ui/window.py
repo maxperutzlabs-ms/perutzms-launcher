@@ -55,6 +55,7 @@ from perutzms_launcher.errors import (
     DefaultConfigurationError,
     LauncherError,
     LaunchError,
+    UvTimeoutError,
 )
 from perutzms_launcher.installed import InstalledTool
 from perutzms_launcher.launch import launch
@@ -103,6 +104,11 @@ _STATE_TEXT = {
     None: "Unknown: the launcher could not check which tools are installed",
 }
 
+_STARTABLE_TEXT = (
+    "Can be started, but its state is unknown: the launcher could not check which "
+    "tools are installed"
+)
+
 _ACTION_TEXT = {
     Action.INFORMATION: "Information",
     Action.DOCUMENTATION: "Documentation",
@@ -128,6 +134,9 @@ _NOTHING_INSTALLED = (
 
 _DONE_DISPLAY_TIME = 5000
 """How long the notice of a finished operation is shown, in milliseconds."""
+
+_RETRY_DELAY = 60_000
+"""Delay before the one automatic refresh after `uv` timed out, in milliseconds."""
 
 _REFIT_DELAY = 50
 """Delay in milliseconds before refitting the normal window after a screen change."""
@@ -224,6 +233,12 @@ class StripWindow(QWidget):
     refreshes after a check that applied one directly, and after the user
     accepted one.
 
+    If a refresh cannot read the installed tools, the applications whose programs
+    are known can still be started. After a timeout of `uv`, for example because
+    another `uv` keeps its tool folder locked, the strip refreshes once more
+    after `_RETRY_DELAY`. The check for updates needs the same folder, so it
+    waits for a refresh without a timeout.
+
     "Tool list source…" in the menu downloads the default configuration, the
     list of tools, from an address that the user enters and shows its changes
     against the one in use. Only accepting them changes the address and the
@@ -248,6 +263,7 @@ class StripWindow(QWidget):
         self.application_buttons: list[QToolButton] = []
         self.processes: list[subprocess.Popen[Any]] = []
         self._refreshing = False
+        self._retrying = False
         self._starting: set[tuple[str, str]] = set()
         self._operation: _Operation | None = None
         self._pending_update_notice: _Operation | None = None
@@ -394,6 +410,10 @@ class StripWindow(QWidget):
         self._check_timer.setInterval(CHECK_INTERVAL * 1000)
         self._check_timer.timeout.connect(self._check_for_update)
         self._check_timer.start()
+        self._retry_timer = QTimer(self)
+        self._retry_timer.setSingleShot(True)
+        self._retry_timer.setInterval(_RETRY_DELAY)
+        self._retry_timer.timeout.connect(self._retry_refresh)
         self._place_timer = QTimer(self)
         self._place_timer.setSingleShot(True)
         self._place_timer.timeout.connect(self._keep_in_place)
@@ -486,6 +506,7 @@ class StripWindow(QWidget):
         """
         if self._busy():
             return
+        self._retry_timer.stop()
         self._refreshing = True
         self._update_availability()
         run_in_background(self, strip.refresh, self._show_state, self._refresh_failed)
@@ -867,10 +888,30 @@ class StripWindow(QWidget):
 
     def _check_for_update(self) -> None:
         self._check_due = True
-        self._start_due_check()
+        if self._uv_timed_out():
+            self._retry_refresh()
+        else:
+            self._start_due_check()
+
+    def _retry_refresh(self) -> None:
+        if self._busy():
+            self._retry_timer.start()
+            return
+        self._retrying = True
+        self.refresh()
+
+    def _uv_timed_out(self) -> bool:
+        return self._state is not None and isinstance(
+            self._state.uv_problem, UvTimeoutError
+        )
 
     def _start_due_check(self) -> None:
-        if not self._check_due or self._asking_for_address or self._busy():
+        if (
+            not self._check_due
+            or self._asking_for_address
+            or self._uv_timed_out()
+            or self._busy()
+        ):
             return
         self._check_due = False
         self._checking = True
@@ -1081,6 +1122,7 @@ class StripWindow(QWidget):
         self._start_due_check()
 
     def _show_state(self, state: StripState) -> None:
+        state = strip.with_known_programs(self._state, state)
         self._show_applications(state)
         self._show_other_tools(state)
         self.uv_notice.setVisible(state.uv_problem is not None)
@@ -1090,6 +1132,8 @@ class StripWindow(QWidget):
         if self._pending_update_notice is not None:
             operation, self._pending_update_notice = self._pending_update_notice, None
             self._show_update_done_notice(operation, state)
+        if self._uv_timed_out() and not self._retrying:
+            self._retry_timer.start()
         self._refresh_finished()
 
     def _show_applications(self, state: StripState) -> None:
@@ -1158,6 +1202,7 @@ class StripWindow(QWidget):
 
     def _refresh_finished(self) -> None:
         self._refreshing = False
+        self._retrying = False
         self._update_availability()
         self._start_due_check()
 
@@ -1214,14 +1259,16 @@ class StripWindow(QWidget):
 
     def _launch(self, application: StripApplication) -> None:
         key = _key(application)
-        tool = application.installed
-        if tool is None:
-            return
         self._starting.add(key)
         self._update_availability()
         run_in_background(
             self,
-            partial(launch, application.application, tool),
+            partial(
+                launch,
+                application.application,
+                application.package.distribution,
+                application.executables,
+            ),
             partial(self._launched, key),
             partial(self._launch_failed, application, key),
         )
@@ -1551,11 +1598,17 @@ def _action_text(application: StripApplication, action: Action) -> str:
     return _ACTION_TEXT[action]
 
 
+def _state_text(application: StripApplication) -> str:
+    if application.state is None and application.click is Action.LAUNCH:
+        return _STARTABLE_TEXT
+    return _STATE_TEXT[application.state]
+
+
 def _tooltip(application: StripApplication, running: Action | None) -> str:
     lines = [
         application.application.name,
         application.application.description,
-        _STATE_TEXT[application.state]
+        _state_text(application)
         if running is None
         else f"Being {_PARTICIPLE[running]}, please wait",
     ]
@@ -1633,7 +1686,7 @@ def _confirmation(application: StripApplication, action: Action) -> tuple[str, s
 def _information_text(application: StripApplication) -> str:
     definition = application.application
     package = application.package
-    rows = [("State", _STATE_TEXT[application.state])]
+    rows = [("State", _state_text(application))]
     if application.installed is not None:
         rows.append(("Installed version", application.installed.display_version))
     if application.update is not None:

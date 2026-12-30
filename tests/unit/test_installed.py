@@ -8,12 +8,13 @@ from pathlib import Path
 
 import pytest
 from packaging.specifiers import SpecifierSet
-from perutzms_launcher.errors import UvError
+from perutzms_launcher.errors import UnreadableToolListError
 from perutzms_launcher.installed import (
     GitRequirement,
     InstalledTool,
     Requirement,
     UrlRequirement,
+    find_programs,
     read_installed_tools,
 )
 
@@ -158,18 +159,39 @@ class TestReadInstalledTools:
         ("version_output", "expected_version"),
         [("uv 0.99.0 (abc 2027-01-01)\n", "0.99.0"), ("", "unknown")],
     )
-    def test_raises_uv_error_naming_the_uv_version_on_unreadable_output(
+    def test_raises_error_naming_the_uv_version_on_unreadable_output(
         self, fake_uv, line, version_output, expected_version, caplog: pytest.LogCaptureFixture
     ) -> None:
         fake_uv(line + "\n", version=version_output)
         caplog.set_level("ERROR", logger="perutzms_launcher.installed")
 
-        with pytest.raises(UvError, match=expected_version) as error_info:
+        with pytest.raises(UnreadableToolListError, match=expected_version) as error_info:
             read_installed_tools()
 
         assert "github.com/maxperutzlabs-ms/perutzms-launcher/issues" in str(error_info.value)
+        assert "uv tool upgrade perutzms-launcher" in str(error_info.value)
         assert error_info.value.stdout == line + "\n"
         assert f"  stdout:\n    {line}" in caplog.records[-1].getMessage()
+
+
+class TestFindPrograms:
+    def test_reads_names_and_programs_and_skips_everything_else(self) -> None:
+        output = (
+            "2 tools installed\n"
+            "- stray (C:\\bin\\stray.exe) [new]\n"
+            "demo-tool@1.0 {new format}\n"
+            "- other (C:\\bin\\other.exe)\n"
+            "pycowsay 0.0.0.2 {new format}\n"
+            "  python 3.15\n"
+            "- pycowsay-gui (C:\\bin\\pycowsay-gui.exe) [new]\n"
+            "- pycowsay (C:\\Users\\A (Lab)\\bin\\pycowsay.exe)\n"
+            "library v1.0\n"
+        )
+
+        assert find_programs(output) == {
+            "demo-tool@1.0": {"other": Path(r"C:\bin\other.exe")},
+            "pycowsay": {"pycowsay": Path(r"C:\Users\A (Lab)\bin\pycowsay.exe")},
+        }
 
 
 class TestInstalledTool:

@@ -7,10 +7,12 @@ them. The launcher does a refresh at start, on request and after every operation
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
+
+from packaging.utils import canonicalize_name
 
 from perutzms_launcher import DISTRIBUTION
 from perutzms_launcher.configuration import load_configuration
@@ -22,6 +24,7 @@ from perutzms_launcher.definitions import (
 from perutzms_launcher.errors import (
     DefinitionError,
     LauncherError,
+    UnreadableToolListError,
     UvError,
     UvNotFoundError,
 )
@@ -29,6 +32,7 @@ from perutzms_launcher.installed import (
     GitRequirement,
     InstalledTool,
     InstalledTools,
+    find_programs,
     read_installed_tools,
 )
 from perutzms_launcher.operations import (
@@ -87,6 +91,9 @@ class StripApplication:
         update: The newer version or tag of the package that the last check
             found, or None if none is known. Update may install a newer one.
             Set by `with_updates()`.
+        executables: Paths of the package's executables, keyed by entry point
+            name, only for starting the application. May be known while the state
+            is unknown.
     """
 
     application: ApplicationDefinition
@@ -96,6 +103,7 @@ class StripApplication:
     click: Action
     actions: tuple[Action, ...]
     update: PackageUpdate | None = None
+    executables: Mapping[str, Path] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -135,7 +143,9 @@ def refresh() -> StripState:
 
     Hidden applications are left out of the strip, but their package is still
     reconciled. If `uv` is missing or fails, the configuration is still shown,
-    and only the information and documentation actions are available.
+    and only the information and documentation actions are available. If only the
+    format of `uv`'s list is unknown, the applications whose program can be found
+    in it can also be launched.
 
     Returns:
         What the strip shows.
@@ -144,11 +154,24 @@ def refresh() -> StripState:
     try:
         installed = read_installed_tools()
     except (UvNotFoundError, UvError) as error:
-        statuses = [
-            (package, None, None) for package in configuration.packages.values()
-        ]
+        programs = (
+            {
+                canonicalize_name(name): executables
+                for name, executables in find_programs(error.stdout).items()
+            }
+            if isinstance(error, UnreadableToolListError)
+            else {}
+        )
         return StripState(
-            applications=_applications(statuses),
+            applications=_applications(
+                (
+                    package,
+                    None,
+                    None,
+                    programs.get(canonicalize_name(package.distribution), {}),
+                )
+                for package in configuration.packages.values()
+            ),
             packages=(),
             problems=configuration.problems,
             unreferenced=(),
@@ -159,7 +182,12 @@ def refresh() -> StripState:
     reconciliation = reconcile(configuration, installed)
     return StripState(
         applications=_applications(
-            (status.package, status.state, status.installed)
+            (
+                status.package,
+                status.state,
+                status.installed,
+                {} if status.installed is None else status.installed.executables,
+            )
             for status in reconciliation.packages.values()
         ),
         packages=tuple(
@@ -173,6 +201,41 @@ def refresh() -> StripState:
         uv_problem=None,
         autostart_executable=_autostart_executable(installed),
     )
+
+
+def with_known_programs(previous: StripState | None, state: StripState) -> StripState:
+    """Keep applications startable after a refresh that could not ask `uv`.
+
+    An application whose programs are unknown gets those of its package from the
+    strip before the refresh, only for starting it. Its state stays unknown.
+
+    Args:
+        previous: The strip before the refresh, or None at the first refresh.
+        state: The strip after the refresh.
+
+    Returns:
+        The strip with `StripApplication.executables` and `click` set, or `state`
+        itself if the installed tools are known.
+    """
+    if previous is None or state.uv_problem is None:
+        return state
+    known = {
+        canonicalize_name(application.package.distribution): application.executables
+        for application in previous.applications
+    }
+    applications = []
+    for application in state.applications:
+        executables = application.executables or known.get(
+            canonicalize_name(application.package.distribution), {}
+        )
+        applications.append(
+            replace(
+                application,
+                executables=executables,
+                click=_click(application.application, application.state, executables),
+            )
+        )
+    return replace(state, applications=tuple(applications))
 
 
 def known_updates(previous: UpdateCheck | None, check: UpdateCheck) -> UpdateCheck:
@@ -366,7 +429,12 @@ def _installed_tag(state: PackageState | None, tool: InstalledTool) -> str | Non
 
 def _applications(
     statuses: Iterable[
-        tuple[PackageDefinition, PackageState | None, InstalledTool | None]
+        tuple[
+            PackageDefinition,
+            PackageState | None,
+            InstalledTool | None,
+            Mapping[str, Path],
+        ]
     ],
 ) -> tuple[StripApplication, ...]:
     return tuple(
@@ -375,21 +443,28 @@ def _applications(
             package=package,
             state=state,
             installed=tool,
-            click=_click(application, state),
+            click=_click(application, state, executables),
             actions=_actions(application, package, state),
+            executables=executables,
         )
-        for package, state, tool in statuses
+        for package, state, tool, executables in statuses
         for application in package.applications.values()
         if application.visible
     )
 
 
-def _click(application: ApplicationDefinition, state: PackageState | None) -> Action:
+def _click(
+    application: ApplicationDefinition,
+    state: PackageState | None,
+    executables: Mapping[str, Path],
+) -> Action:
     if state is PackageState.NOT_INSTALLED:
         return Action.INSTALL
     if state is PackageState.BROKEN:
         return Action.REINSTALL
-    if state is None or application.entry_point is None:
+    if application.entry_point is None:
+        return Action.INFORMATION
+    if state is None and application.entry_point not in executables:
         return Action.INFORMATION
     return Action.LAUNCH
 

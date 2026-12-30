@@ -23,6 +23,7 @@ from perutzms_launcher.errors import (
     LaunchError,
     UvError,
     UvNotFoundError,
+    UvTimeoutError,
 )
 from perutzms_launcher.installed import GitRequirement, InstalledTool, InstalledTools
 from perutzms_launcher.merge import ConfigurationChanges
@@ -57,6 +58,7 @@ from perutzms_launcher.ui.worker import run_in_background
 from PySide6 import QtCore, QtGui, QtWidgets
 
 UV_PROBLEM = UvNotFoundError("uv is missing")
+UV_TIMEOUT = UvTimeoutError("uv timed out", command=["uv"], returncode=None, stdout="", stderr="")
 
 
 def tool(name: str, extras: tuple[str, ...] = (), version: str = "1.0") -> InstalledTool:
@@ -222,7 +224,7 @@ def fake_launch(monkeypatch: pytest.MonkeyPatch):
     calls: list[str] = []
     outcome: dict[str, object] = {}
 
-    def launch(application, tool):
+    def launch(application, tool_name, executables):
         calls.append(application.name)
         if "wait" in outcome:
             outcome["wait"].wait(5)
@@ -961,6 +963,78 @@ def question(window: StripWindow) -> QtWidgets.QMessageBox:
 
 def answer(box: QtWidgets.QMessageBox | QtWidgets.QDialogButtonBox, text: str) -> None:
     next(button for button in box.buttons() if button.text() == text).click()
+
+
+class TestUvTimeout:
+    @pytest.fixture
+    def timed_out(self, fake_installed, refreshed) -> StripWindow:
+        installed = replace(tool("rawtrace-qc", ("gui",)), executables={"rawtrace-qc-gui": Path("rawtrace-qc-gui.exe")})
+        fake_installed(installed)
+        refreshed()
+        fake_installed(error=UV_TIMEOUT)
+        return refreshed()
+
+    def test_known_tool_can_be_started_while_its_state_is_unknown(self, qt_application, fake_launch, timed_out) -> None:
+        button = timed_out.application_buttons[0]
+
+        button.click()
+        wait_until(qt_application, button.isEnabled)
+
+        assert fake_launch[0] == ["RawTrace QC"]
+        assert "can be started" in button.toolTip().lower()
+        assert image(button.icon()) == image(application_icon("RawTrace QC", None))
+        assert not timed_out.autostart_action.isEnabled()
+
+    def test_refreshes_once_more_and_then_waits_for_the_user_or_the_daily_check(
+        self, qt_application, fake_update, timed_out
+    ) -> None:
+        assert timed_out._retry_timer.isActive()
+
+        timed_out._retry_timer.timeout.emit()
+        assert timed_out._refreshing
+        wait_until(qt_application, timed_out.refresh_action.isEnabled)
+
+        assert not timed_out._retry_timer.isActive()
+        timed_out._check_timer.timeout.emit()
+        assert timed_out._refreshing
+        wait_until(qt_application, timed_out.refresh_action.isEnabled)
+        assert not timed_out._retry_timer.isActive()
+        assert len(fake_update[0]) == 1
+
+    def test_due_check_runs_after_the_retry(self, qt_application, fake_installed, fake_update, refreshed) -> None:
+        fake_installed(error=UV_TIMEOUT)
+        window = refreshed()
+        assert fake_update[0] == []
+
+        fake_installed(tool("rawtrace-qc", ("gui",)))
+        window._retry_timer.timeout.emit()
+        wait_until(qt_application, window.refresh_action.isEnabled)
+
+        assert fake_update[0] == [["rawtrace-qc", "xlsxpress"]]
+        assert not window.uv_notice.isVisibleTo(window)
+        assert "Update" in [action.text() for action in window.application_buttons[0].actions()]
+
+    def test_retry_waits_while_the_strip_is_busy(
+        self, qt_application, fake_installed, fake_update, monkeypatch, timed_out
+    ) -> None:
+        release = threading.Event()
+
+        def download(address: str) -> DownloadedConfiguration:
+            release.wait(5)
+            raise DefaultConfigurationError("no network")
+
+        monkeypatch.setattr(window_module, "download_default_configuration", download)
+        timed_out._download_configuration("https://example.org/tools.toml")
+        timed_out._retry_timer.stop()
+
+        timed_out._retry_timer.timeout.emit()
+
+        assert not timed_out._refreshing
+        assert timed_out._retry_timer.isActive()
+        release.set()
+        wait_until(qt_application, timed_out.refresh_action.isEnabled)
+        for dialog in timed_out.findChildren(QtWidgets.QDialog):
+            dialog.close()
 
 
 class TestOperations:

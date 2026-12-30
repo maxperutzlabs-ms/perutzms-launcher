@@ -27,7 +27,7 @@ from urllib.parse import urlsplit, urlunsplit
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
 from perutzms_launcher import git, logs, uv
-from perutzms_launcher.errors import UvError
+from perutzms_launcher.errors import UnreadableToolListError
 
 _ISSUES_URL = "https://github.com/maxperutzlabs-ms/perutzms-launcher/issues"
 _NO_RETRIES = {"UV_HTTP_RETRIES": "0"}
@@ -36,6 +36,7 @@ _TOOL_LINE = re.compile(
     r"(?P<name>\S+) v(?P<version>\S+)(?P<annotations>(?: \[[^\]]*\])*) \((?P<path>.*)\)"
 )
 _ANNOTATION = re.compile(r" \[(?P<key>[a-z-]+): *(?P<value>[^\]]*)\]")
+_NAME_AT_LINE_START = re.compile(r"(?P<name>[^-\s]\S*)")
 _EXECUTABLE_LINE = re.compile(r"- (?P<name>\S+) \((?P<path>.*)\)")
 _BROKEN_TOOL_WARNINGS = (
     re.compile(r"warning: Ignoring malformed tool `(?P<name>[^`]+)`"),
@@ -168,7 +169,8 @@ def read_installed_tools(*, outdated: bool = False) -> InstalledTools:
 
     Raises:
         UvNotFoundError: If `uv` is not installed.
-        UvError: If `uv tool list` fails, or its output cannot be read.
+        UvError: If `uv tool list` fails.
+        UnreadableToolListError: If the output of `uv tool list` cannot be read.
     """
     result = uv.run_uv(
         ["tool", "list", "--show-version-specifiers", "--show-extras", "--show-paths"]
@@ -201,9 +203,11 @@ def read_installed_tools(*, outdated: bool = False) -> InstalledTools:
             if version
             else "Your uv version is unknown."
         )
-        raise UvError(
-            "The launcher could not read the list of installed tools from uv. This is "
-            "unexpected: please send the launcher's log file to the facility, or "
+        raise UnreadableToolListError(
+            "The launcher could not read the list of installed tools from uv. A newer "
+            "version of the launcher may fix this: quit the launcher, then run "
+            "'uv tool upgrade perutzms-launcher' in PowerShell. If that does not "
+            "help, please send the launcher's log file to the facility, or "
             f"report it at {_ISSUES_URL}. Issues are public, and the log file "
             "contains your Windows user name and the names and addresses of your "
             f"tools, so check it before attaching it there. {known_version}",
@@ -213,6 +217,31 @@ def read_installed_tools(*, outdated: bool = False) -> InstalledTools:
             stderr=result.stderr,
         ) from error
     return InstalledTools(tools=tools, broken=broken)
+
+
+def find_programs(output: str) -> dict[str, dict[str, Path]]:
+    """Find the programs of the tools in a tool list that cannot be read completely.
+
+    Reads only the name at the start of each tool's line and the lines of its
+    programs, and skips everything else. Use the result only to start programs:
+    it does not tell which version of a tool is installed, or from where.
+
+    Args:
+        output: Standard output of `uv tool list --show-paths`.
+
+    Returns:
+        The paths of the programs by entry point name, keyed by tool name. Tools
+        without a readable program are left out.
+    """
+    programs: dict[str, dict[str, Path]] = {}
+    tool_name: str | None = None
+    for line in output.splitlines():
+        if match := _EXECUTABLE_LINE.fullmatch(line):
+            if tool_name is not None:
+                programs.setdefault(tool_name, {})[match["name"]] = Path(match["path"])
+        elif match := _NAME_AT_LINE_START.match(line):
+            tool_name = match["name"]
+    return programs
 
 
 def _parse_tool_list(output: str) -> dict[str, InstalledTool]:

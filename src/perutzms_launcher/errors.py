@@ -89,6 +89,14 @@ class UvTimeoutError(UvError):
     """Raise when a call of `uv` or git does not finish in time and is stopped."""
 
 
+class UnreadableToolListError(UvError):
+    """Raise when `uv tool list` succeeds, but its output cannot be read.
+
+    The output in `stdout` may still name the programs of the tools; see
+    `installed.find_programs()`.
+    """
+
+
 class ToolInUseError(LauncherError):
     """Raise when a tool is not changed because one of its programs is running."""
 

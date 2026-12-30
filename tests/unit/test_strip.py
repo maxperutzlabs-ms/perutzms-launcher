@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from perutzms_launcher.configuration import DownloadedConfiguration
 from perutzms_launcher.definitions import Source
-from perutzms_launcher.errors import ToolInUseError, UvError, UvNotFoundError
+from perutzms_launcher.errors import ToolInUseError, UnreadableToolListError, UvError, UvNotFoundError
 from perutzms_launcher.installed import GitRequirement, InstalledTool, InstalledTools, Requirement
 from perutzms_launcher.merge import ConfigurationChanges
 from perutzms_launcher.reconcile import PackageState
@@ -20,6 +20,7 @@ from perutzms_launcher.strip import (
     refresh,
     run_operation,
     update_packages,
+    with_known_programs,
     with_updates,
 )
 from perutzms_launcher.updates import PackageUpdate, UpdateCheck
@@ -207,6 +208,20 @@ class TestRefresh:
         assert state.packages == ()
         assert state.autostart_executable is None
 
+    def test_unreadable_list_keeps_only_applications_with_a_readable_program_startable(self, fake_installed) -> None:
+        stdout = "Demo_Tool 1.0 {new format}\n- demo-tool (bin/demo-tool.exe)\n"
+        fake_installed(error=UnreadableToolListError("?", command=["uv"], returncode=0, stdout=stdout, stderr=""))
+
+        state = refresh()
+
+        assert demo_applications(state) == {
+            "gui": (None, Action.LAUNCH, (Action.INFORMATION, Action.DOCUMENTATION)),
+            "cli": (None, Action.INFORMATION, (Action.INFORMATION,)),
+        }
+        launched = next(app for app in state.applications if app.click is Action.LAUNCH)
+        assert launched.executables == {"demo-tool": Path("bin/demo-tool.exe")}
+        assert (state.packages, state.unreferenced, state.autostart_executable) == ((), (), None)
+
     @pytest.mark.parametrize(("available", "running"), [(True, True), (True, False), (False, True)])
     def test_autostart_is_offered_for_the_running_installed_launcher_where_available(
         self, fake_installed, monkeypatch, available, running
@@ -223,6 +238,36 @@ class TestRefresh:
 
         expected = launcher.executables["perutzms-launcher"] if available and running else None
         assert state.autostart_executable == expected
+
+
+class TestWithKnownPrograms:
+    def test_failed_refreshes_keep_programs_until_a_good_refresh(self, fake_installed) -> None:
+        fake_installed(tool("demo-tool"))
+        good = refresh()
+        fake_installed(error=UvNotFoundError("uv is missing"))
+
+        failed = with_known_programs(with_known_programs(good, refresh()), refresh())
+
+        assert demo_applications(failed) == {
+            "gui": (None, Action.LAUNCH, (Action.INFORMATION, Action.DOCUMENTATION)),
+            "cli": (None, Action.INFORMATION, (Action.INFORMATION,)),
+        }
+        assert all(app.installed is None for app in failed.applications)
+        assert failed.packages == ()
+        fake_installed()
+        assert demo_applications(with_known_programs(failed, refresh()))["gui"][1] is Action.INSTALL
+
+    def test_programs_of_an_unreadable_list_go_before_the_known_ones(self, fake_installed) -> None:
+        fake_installed(tool("demo-tool"), tool("rawtrace-qc"))
+        good = refresh()
+        stdout = "demo-tool 2.0 {new format}\n- demo-tool (new/demo-tool.exe)\n"
+        fake_installed(error=UnreadableToolListError("?", command=["uv"], returncode=0, stdout=stdout, stderr=""))
+
+        state = with_known_programs(good, refresh())
+
+        executables = {app.package.id: app.executables for app in state.applications}
+        assert executables["demo"] == {"demo-tool": Path("new/demo-tool.exe")}
+        assert executables["rawtrace-qc"] == {"rawtrace-qc": Path("bin/rawtrace-qc.exe")}
 
 
 class TestUpdates:
