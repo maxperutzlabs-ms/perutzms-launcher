@@ -57,7 +57,7 @@ When a newer version of the launcher is available, an arrow appears at the end o
 To update the launcher by hand, quit it (strip menu, "Quit"), then run in PowerShell:
 
 ```powershell
-uv tool upgrade perutzms-launcher
+uv tool install --managed-python --upgrade perutzms-launcher
 ```
 
 If the installation of the launcher is damaged, for example because an update was interrupted, a message says so and shows the command below. If the launcher does not start any more after an update and shows no such message, wait a few minutes first: while it is still updating, starting it only says that it is already running. If it still does not start, close every message of the launcher, quit the launcher if its strip is shown (strip menu, "Quit"), and install it again in PowerShell:

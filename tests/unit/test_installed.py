@@ -170,7 +170,8 @@ class TestReadInstalledTools:
             read_installed_tools()
 
         assert "github.com/maxperutzlabs-ms/perutzms-launcher/issues" in str(error_info.value)
-        assert "uv tool upgrade perutzms-launcher" in str(error_info.value)
+        command = "uv tool install --managed-python --upgrade perutzms-launcher"
+        assert command in str(error_info.value)
         assert error_info.value.stdout == line + "\n"
         assert f"  stdout:\n    {line}" in caplog.records[-1].getMessage()
 
