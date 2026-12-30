@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import html
-import subprocess
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -61,7 +60,7 @@ from perutzms_launcher.errors import (
     UvTimeoutError,
 )
 from perutzms_launcher.installed import InstalledTool
-from perutzms_launcher.launch import launch
+from perutzms_launcher.launch import LaunchedApplication, launch
 from perutzms_launcher.logs import log_file
 from perutzms_launcher.operations import uninstall
 from perutzms_launcher.reconcile import PackageState
@@ -143,6 +142,9 @@ _DONE_DISPLAY_TIME = 5000
 
 _RETRY_DELAY = 60_000
 """Delay before the one automatic refresh after `uv` timed out, in milliseconds."""
+
+_WATCH_INTERVAL = 2000
+"""Time between two checks of recently launched applications, in milliseconds."""
 
 _REFIT_DELAY = 50
 """Delay in milliseconds before refitting the normal window after a screen change."""
@@ -239,6 +241,10 @@ class StripWindow(QWidget):
     refreshes after it accepted one that needs no confirmation, and after the
     user accepted one.
 
+    A launched application that stops with an error shows a message. The strip
+    checks for this every `_WATCH_INTERVAL` milliseconds while an application is
+    watched, see `LaunchedApplication.is_watched`.
+
     If a refresh cannot read the installed tools, the applications whose programs
     are known can still be started. After a timeout of `uv`, for example because
     another `uv` keeps its tool folder locked, the strip refreshes once more
@@ -262,8 +268,8 @@ class StripWindow(QWidget):
             are taken from them.
 
     Attributes:
-        processes: The launched applications that may still run. Finished ones
-            are dropped at the next launch.
+        launched: The launched applications that may still run. Finished ones
+            are dropped at the next launch, or at the next check for failures.
     """
 
     def __init__(self, settings: Settings | None = None) -> None:
@@ -273,7 +279,7 @@ class StripWindow(QWidget):
         self._settings_problem_shown = False
         self._state: StripState | None = None
         self.application_buttons: list[QToolButton] = []
-        self.processes: list[subprocess.Popen[Any]] = []
+        self.launched: list[LaunchedApplication] = []
         self._refreshing = False
         self._retrying = False
         self._starting: set[tuple[str, str]] = set()
@@ -430,6 +436,9 @@ class StripWindow(QWidget):
         self._retry_timer.setSingleShot(True)
         self._retry_timer.setInterval(_RETRY_DELAY)
         self._retry_timer.timeout.connect(self._retry_refresh)
+        self._watch_timer = QTimer(self)
+        self._watch_timer.setInterval(_WATCH_INTERVAL)
+        self._watch_timer.timeout.connect(self._check_launched)
         self._place_timer = QTimer(self)
         self._place_timer.setSingleShot(True)
         self._place_timer.timeout.connect(self._keep_in_place)
@@ -1396,11 +1405,25 @@ class StripWindow(QWidget):
             partial(self._launch_failed, application, key),
         )
 
-    def _launched(self, key: tuple[str, str], process: subprocess.Popen[Any]) -> None:
+    def _launched(self, key: tuple[str, str], launched: LaunchedApplication) -> None:
         self._launch_finished(key)
-        self.processes = [
-            running for running in [*self.processes, process] if running.poll() is None
-        ]
+        self.launched.append(launched)
+        self._check_launched()
+
+    def _check_launched(self) -> None:
+        running: list[LaunchedApplication] = []
+        finished: list[LaunchedApplication] = []
+        for launched in self.launched:
+            still_runs = launched.process.poll() is None
+            (running if still_runs else finished).append(launched)
+        self.launched = running
+        if not any(launched.is_watched for launched in running):
+            self._watch_timer.stop()
+        elif not self._watch_timer.isActive():
+            self._watch_timer.start()
+        for launched in finished:
+            if (error := launched.find_failure()) is not None:
+                self._show_launch_error(launched.application.name, error)
 
     def _launch_failed(
         self, application: StripApplication, key: tuple[str, str], error: Exception
@@ -1409,12 +1432,15 @@ class StripWindow(QWidget):
         if not isinstance(error, LaunchError):
             report_unexpected_error(self, error)
             return
+        self._show_launch_error(application.application.name, error)
+
+    def _show_launch_error(self, name: str, error: LaunchError) -> None:
         action = (
             ("Show output", lambda: self._open_file(output_path))
             if (output_path := error.output_path) is not None
             else None
         )
-        show_message(self, application.application.name, str(error), action=action)
+        show_message(self, name, str(error), action=action)
 
     def _launch_finished(self, key: tuple[str, str]) -> None:
         self._starting.discard(key)

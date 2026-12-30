@@ -140,7 +140,7 @@ class AutostartError(LauncherError):
 
 
 class LaunchError(LauncherError):
-    """Raise when an application cannot be started, or stops with an error at once.
+    """Raise when an application cannot be started, or stops with an error soon after.
 
     Args:
         message: Message for the user.

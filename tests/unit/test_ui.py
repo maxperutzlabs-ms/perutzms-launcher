@@ -28,6 +28,7 @@ from perutzms_launcher.errors import (
     UvTimeoutError,
 )
 from perutzms_launcher.installed import GitRequirement, InstalledTool, InstalledTools
+from perutzms_launcher.launch import LaunchedApplication
 from perutzms_launcher.merge import ConfigurationChanges
 from perutzms_launcher.reconcile import PackageState, PackageStatus
 from perutzms_launcher.settings import (
@@ -236,7 +237,8 @@ def fake_launch(monkeypatch: pytest.MonkeyPatch):
             outcome["wait"].wait(5)
         if "error" in outcome:
             raise outcome["error"]
-        return outcome.get("process") or FakeProcess()
+        process = outcome.get("process") or FakeProcess()
+        return LaunchedApplication(application, process, outcome.get("output_path"), time.monotonic())
 
     monkeypatch.setattr("perutzms_launcher.ui.window.launch", launch)
     return calls, outcome
@@ -879,7 +881,49 @@ class TestApplicationActions:
         wait_until(qt_application, button.isEnabled)
 
         assert len(calls) == 2
-        assert window.processes == [running]
+        assert [launched.process for launched in window.launched] == [running]
+
+    def test_late_failure_of_one_of_two_applications_shows_one_message(
+        self, qt_application, fake_installed, fake_launch, opened_urls, refreshed, tmp_path
+    ) -> None:
+        fake_installed(tool("rawtrace-qc", ("gui",)))
+        _, outcome = fake_launch
+        window = refreshed()
+        button = window.application_buttons[0]
+        failing, running = FakeProcess(), FakeProcess()
+        failing_output, running_output = tmp_path / "failing.log", tmp_path / "running.log"
+        failing_output.write_text("it broke")
+        for process, output_path in ((failing, failing_output), (running, running_output)):
+            outcome.update(process=process, output_path=output_path)
+            button.click()
+            wait_until(qt_application, button.isEnabled)
+        assert window._watch_timer.isActive()
+
+        failing.returncode = 1
+        window._watch_timer.timeout.emit()
+        window._watch_timer.timeout.emit()
+
+        [box] = window.findChildren(QtWidgets.QMessageBox)
+        assert "RawTrace QC" in box.text()
+        next(b for b in box.buttons() if b.text() == "Show output").click()
+        assert [Path(url) for url in opened_urls] == [failing_output]
+        assert [launched.process for launched in window.launched] == [running]
+        assert window._watch_timer.isActive()
+
+    def test_applications_are_no_longer_checked_after_the_watch_time(
+        self, qt_application, fake_installed, fake_launch, refreshed, monkeypatch
+    ) -> None:
+        fake_installed(tool("rawtrace-qc", ("gui",)))
+        window = refreshed()
+        button = window.application_buttons[0]
+        button.click()
+        wait_until(qt_application, button.isEnabled)
+
+        monkeypatch.setattr("perutzms_launcher.launch.WATCH_TIME", 0)
+        window._watch_timer.timeout.emit()
+
+        assert not window._watch_timer.isActive()
+        assert len(window.launched) == 1
 
     @pytest.mark.parametrize("output_path", [None, Path("rawtrace-qc-gui.log")])
     def test_launch_error_shows_its_message_and_output(

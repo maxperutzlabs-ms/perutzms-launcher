@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
 from perutzms_launcher.definitions import ApplicationDefinition
 from perutzms_launcher.errors import LaunchError
-from perutzms_launcher.launch import launch
+from perutzms_launcher.launch import WATCH_TIME, LaunchedApplication, launch
 
 
 def application(entry_point: str | None = "demo-app") -> ApplicationDefinition:
@@ -70,7 +72,7 @@ class TestLaunch:
         else:
             (user_log_directory / "applications" / "demo-app.log").mkdir(parents=True)
 
-        with pytest.raises(LaunchError, match="right after it started") as error_info:
+        with pytest.raises(LaunchError, match="stopped with an error") as error_info:
             launch(application(), "demo-tool", python_app, early_exit_timeout=20)
 
         assert error_info.value.output_path is None
@@ -78,10 +80,40 @@ class TestLaunch:
     def test_returns_an_application_that_keeps_running(self, python_app: dict[str, Path], tmp_path: Path) -> None:
         (tmp_path / "sitecustomize.py").write_text("import time\ntime.sleep(10)\n")
 
-        process = launch(application(), "demo-tool", python_app, early_exit_timeout=0.5)
+        process = launch(application(), "demo-tool", python_app, early_exit_timeout=0.5).process
 
         try:
             assert process.poll() is None
         finally:
             process.kill()
             process.wait()
+
+
+class TestLaunchedApplication:
+    @pytest.mark.parametrize(
+        ("exit_code", "age", "failed"),
+        [(3, WATCH_TIME - 10, True), (3, WATCH_TIME + 1, False), (0, WATCH_TIME - 10, False)],
+        ids=["error within the watch time", "error after the watch time", "normal end"],
+    )
+    def test_find_failure_reports_only_an_error_within_the_watch_time(
+        self, tmp_path: Path, exit_code: int, age: float, failed: bool
+    ) -> None:
+        output_path = tmp_path / "demo-app.log"
+        output_path.write_text("it broke")
+        process = subprocess.Popen([sys.executable, "-c", f"raise SystemExit({exit_code})"])
+        process.wait()
+        launched = LaunchedApplication(application(), process, output_path, time.monotonic() - age)
+
+        error = launched.find_failure()
+
+        assert (error is not None) == failed
+        if error is not None:
+            assert error.output_path == output_path
+
+    def test_find_failure_reports_an_error_without_a_readable_output_file(self, tmp_path: Path) -> None:
+        process = subprocess.Popen([sys.executable, "-c", "raise SystemExit(3)"])
+        process.wait()
+
+        launched = LaunchedApplication(application(), process, tmp_path / "missing.log", time.monotonic())
+
+        assert launched.find_failure() is not None
