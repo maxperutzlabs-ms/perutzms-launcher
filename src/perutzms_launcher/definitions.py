@@ -264,6 +264,17 @@ def canonical_extras(extras: Iterable[str]) -> frozenset[str]:
     return frozenset(canonicalize_name(extra) for extra in extras)
 
 
+def is_valid_name(value: Any) -> bool:
+    """Return whether a value is a valid name of a Python package or an extra."""
+    if not isinstance(value, str):
+        return False
+    try:
+        canonicalize_name(value, validate=True)
+    except InvalidName:
+        return False
+    return True
+
+
 def is_url(value: Any, schemes: set[str]) -> bool:
     """Return whether a value is a web address with one of the schemes and a host."""
     if not isinstance(value, str) or _has_space(value):
@@ -382,7 +393,7 @@ _BARE_NAME_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 
 def _check_distribution(value: Any) -> str | None:
-    if not _is_valid_name(value):
+    if not is_valid_name(value):
         return (
             f"must be a package name, such as 'rawtrace-qc', not {value!r}. "
             "Use only letters, digits, '.', '_' and '-', and start and end with a "
@@ -427,7 +438,7 @@ def _check_tag(value: Any) -> str | None:
 
 
 def _check_extras(value: Any) -> str | None:
-    if not isinstance(value, list) or not all(_is_valid_name(e) for e in value):
+    if not isinstance(value, list) or not all(is_valid_name(e) for e in value):
         return (
             f'must be a list of extra names, such as ["gui"], not {value!r}. '
             "Use only letters, digits, '.', '_' and '-' in the names, and start "
@@ -496,16 +507,6 @@ def _check_documentation(value: Any) -> str | None:
             f"not {value!r}."
         )
     return None
-
-
-def _is_valid_name(value: Any) -> bool:
-    if not isinstance(value, str):
-        return False
-    try:
-        canonicalize_name(value, validate=True)
-    except InvalidName:
-        return False
-    return True
 
 
 def _has_space(value: str) -> bool:

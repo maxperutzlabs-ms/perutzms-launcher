@@ -10,19 +10,24 @@ from __future__ import annotations
 
 import logging
 import tomllib
-from dataclasses import dataclass, replace
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 import tomli_w
+from packaging.utils import canonicalize_name
 
 from perutzms_launcher import system
-from perutzms_launcher.definitions import is_url
+from perutzms_launcher.cooldown import DEFAULT_COOLDOWN, is_valid_cooldown
+from perutzms_launcher.definitions import is_url, is_valid_name
 from perutzms_launcher.errors import SettingsError
 from perutzms_launcher.files import replace_file
 
 _FILE_NAME = "settings.toml"
+_COOLDOWN_NOT_SET = "not set"
 
 # Released launchers keep downloading from this address for years. If the file
 # moves, keep a copy at this address, too.
@@ -76,6 +81,11 @@ class Settings:
             the primary screen.
         behaviour: How the strip behaves relative to other windows at a screen
             edge. Ignored in the `'window'` placement.
+        cooldown: The general release cooldown in days, or None for "not set":
+            the launcher passes no general cooldown, and `uv` uses its own
+            settings.
+        package_cooldowns: The release cooldowns of single packages in days, keyed
+            by canonical package name. Holds only what the user has set.
     """
 
     placement: Placement = Placement.LEFT
@@ -83,6 +93,8 @@ class Settings:
     shipped_configuration_address: str | None = None
     screen: str | None = None
     behaviour: Behaviour = Behaviour.NORMAL
+    cooldown: int | None = DEFAULT_COOLDOWN
+    package_cooldowns: Mapping[str, int] = field(default_factory=dict)
 
     @property
     def default_configuration_address_in_use(self) -> str:
@@ -166,12 +178,25 @@ def load_settings() -> Settings:
             Behaviour.NORMAL.value,
         )
         behaviour = Behaviour.NORMAL
+    cooldown = data.get("cooldown", DEFAULT_COOLDOWN)
+    if cooldown == _COOLDOWN_NOT_SET:
+        cooldown = None
+    elif not is_valid_cooldown(cooldown):
+        _logger.warning(
+            "Invalid cooldown %r in settings file %s, using %d days",
+            cooldown,
+            path,
+            DEFAULT_COOLDOWN,
+        )
+        cooldown = DEFAULT_COOLDOWN
     return Settings(
         placement=placement,
         default_configuration_address=address,
         shipped_configuration_address=shipped,
         screen=screen,
         behaviour=behaviour,
+        cooldown=cooldown,
+        package_cooldowns=_read_package_cooldowns(data, path),
     )
 
 
@@ -189,7 +214,7 @@ def save_settings(settings: Settings) -> None:
             is.
     """
     path = _settings_path()
-    data = {
+    data: dict[str, Any] = {
         "placement": settings.placement.value,
         "behaviour": settings.behaviour.value,
     }
@@ -199,6 +224,12 @@ def save_settings(settings: Settings) -> None:
         data["shipped_configuration_address"] = settings.shipped_configuration_address
     if settings.screen is not None:
         data["screen"] = settings.screen
+    if settings.cooldown is None:
+        data["cooldown"] = _COOLDOWN_NOT_SET
+    elif settings.cooldown != DEFAULT_COOLDOWN:
+        data["cooldown"] = settings.cooldown
+    if settings.package_cooldowns:
+        data["package_cooldowns"] = dict(settings.package_cooldowns)
     try:
         replace_file(path, tomli_w.dumps(data).encode("utf-8"))
     except OSError as error:
@@ -280,6 +311,25 @@ def find_address_problem(address: str) -> str | None:
             "launcher can only download public files, without a sign-in."
         )
     return None
+
+
+def _read_package_cooldowns(data: Mapping[str, Any], path: Path) -> dict[str, int]:
+    table = data.get("package_cooldowns", {})
+    if not isinstance(table, dict):
+        _logger.warning("Invalid package cooldowns in settings file %s, ignored", path)
+        return {}
+    cooldowns: dict[str, int] = {}
+    for name, days in table.items():
+        if is_valid_name(name) and is_valid_cooldown(days):
+            cooldowns[canonicalize_name(name)] = days
+        else:
+            _logger.warning(
+                "Invalid cooldown %r of the package %r in settings file %s, ignored",
+                days,
+                name,
+                path,
+            )
+    return cooldowns
 
 
 def _has_valid_port(address: str) -> bool:

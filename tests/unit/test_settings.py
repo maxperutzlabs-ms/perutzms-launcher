@@ -41,6 +41,11 @@ class TestLoadSettings:
             b'screen = ""\n',
             b'behaviour = "floating"\n',
             b"behaviour = 3\n",
+            b"cooldown = -1\n",
+            b"cooldown = true\n",
+            b"package_cooldowns = 3\n",
+            b'package_cooldowns = {"no name" = 3}\n',
+            b"package_cooldowns = {xlsxpress = 1.5}\n",
         ],
         ids=[
             "invalid-toml",
@@ -53,6 +58,11 @@ class TestLoadSettings:
             "empty-screen",
             "unknown-behaviour",
             "wrong-behaviour-type",
+            "negative-cooldown",
+            "wrong-cooldown-type",
+            "wrong-package-cooldowns-type",
+            "invalid-package-name",
+            "wrong-package-cooldown-type",
         ],
     )
     def test_unreadable_file_or_invalid_value_gives_defaults_and_is_logged(
@@ -66,6 +76,12 @@ class TestLoadSettings:
 
         assert settings == Settings()
         assert [record.levelno for record in caplog.records] == [logging.WARNING]
+
+    def test_invalid_package_cooldown_keeps_the_others(self, settings_file: Path) -> None:
+        settings_file.parent.mkdir(parents=True)
+        settings_file.write_text("[package_cooldowns]\nxlsxpress = -1\nRawTrace_QC = 3\n", encoding="utf-8")
+
+        assert load_settings().package_cooldowns == {"rawtrace-qc": 3}
 
 
 class TestSaveSettings:
@@ -82,6 +98,14 @@ class TestSaveSettings:
         save_settings(settings)
 
         assert settings_file.is_file()
+        assert load_settings() == settings
+
+    @pytest.mark.parametrize("cooldown", [None, 0, 3])
+    def test_cooldowns_round_trip(self, settings_file: Path, cooldown: int | None) -> None:
+        settings = Settings(cooldown=cooldown, package_cooldowns={"xlsxpress": 0, "profasta": 2})
+
+        save_settings(settings)
+
         assert load_settings() == settings
 
     def test_drops_unknown_keys(self, settings_file: Path) -> None:
