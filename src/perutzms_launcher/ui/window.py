@@ -34,12 +34,9 @@ from PySide6.QtWidgets import (
     QBoxLayout,
     QDialog,
     QFrame,
-    QLabel,
     QLayout,
     QMenu,
-    QMessageBox,
     QToolButton,
-    QToolTip,
     QWidget,
 )
 
@@ -90,8 +87,9 @@ from perutzms_launcher.system import (
     enable_autostart,
 )
 from perutzms_launcher.ui.application_button import Activity, ApplicationButton
-from perutzms_launcher.ui.colors import current_colors
+from perutzms_launcher.ui.colors import LINE_STYLE, current_colors
 from perutzms_launcher.ui.cooldowns import ask_for_cooldowns
+from perutzms_launcher.ui.done_notice import DoneNotice
 from perutzms_launcher.ui.icons import ICON_SIZE, application_icon, initials_picture
 from perutzms_launcher.ui.menu_header import MenuHeader
 from perutzms_launcher.ui.messages import (
@@ -150,6 +148,7 @@ _ACTION_TEXT = {
     Action.REINSTALL: "Reinstall",
     Action.UNINSTALL: "Uninstall",
 }
+_REPAIR_TEXT = "Repair"
 
 _PARTICIPLE = {
     Action.INSTALL: "installed",
@@ -159,10 +158,9 @@ _PARTICIPLE = {
 }
 
 _NOTHING_INSTALLED = (
-    "Accepting does not install, update or remove any tool: a new tool is shown "
-    "as not installed, and an installed tool that is no longer in the list or "
-    'in your own definition files appears under "Other installed tools" in the '
-    "menu."
+    "Accepting does not install, update or remove any tool. New tools appear in the "
+    "strip, ready to install. An installed tool that is neither in the list nor in "
+    'your own definition files moves to "Other installed tools" in the menu.'
 )
 
 _FIRST_START_DETAILS = (
@@ -173,6 +171,9 @@ _FIRST_START_DETAILS = (
     '- "Start at sign-in" starts the launcher when you sign in to Windows.\n'
     '- "Help & documentation" explains how to use the launcher.'
 )
+
+_NOT_NOW = "Not now"
+"""Text of the button that cancels if a notice stays that asks again."""
 
 _SEE_RELEASES = f"See the [releases page on GitHub]({RELEASES_URL}) for what is new."
 
@@ -217,8 +218,6 @@ _BEHAVIOUR_TEXT = {
 }
 
 _SEPARATOR_LENGTH = 40
-_SEPARATOR_STYLE = "background: rgba(128, 128, 128, 70);"
-"""A half-transparent grey, which fits the light and the dark mode."""
 
 _MENU_SIGN_SIZE = 16
 _NOTICE_SIGN_SIZE = 22
@@ -238,12 +237,14 @@ class _Operation:
             tool.
         previous_version: Installed display version before a single-package
             update, or None.
+        repairs: If True, this is the reinstall of a damaged tool.
     """
 
     names: tuple[str, ...]
     action: Action
     packages: frozenset[str] = frozenset()
     previous_version: str | None = None
+    repairs: bool = False
 
     @property
     def name(self) -> str:
@@ -254,6 +255,11 @@ class _Operation:
     def subject(self) -> str:
         """The names with the verb, such as "A is" or "A and B are"."""
         return f"{self.name} {'are' if len(self.names) > 1 else 'is'}"
+
+    @property
+    def participle(self) -> str:
+        """What happens to the tools, such as "installed"."""
+        return "repaired" if self.repairs else _PARTICIPLE[self.action]
 
 
 class StripWindow(QWidget):
@@ -370,7 +376,7 @@ class StripWindow(QWidget):
         self._layout.addLayout(self._application_layout)
 
         self._separator = QFrame(self)
-        self._separator.setStyleSheet(_SEPARATOR_STYLE)
+        self._separator.setStyleSheet(LINE_STYLE)
         self._separator.setVisible(False)
         self._layout.addWidget(self._separator, alignment=Qt.AlignmentFlag.AlignCenter)
 
@@ -487,11 +493,7 @@ class StripWindow(QWidget):
             self._menu_button, alignment=Qt.AlignmentFlag.AlignCenter
         )
 
-        self.done_notice = QLabel(self, Qt.WindowType.ToolTip)
-        self.done_notice.setPalette(QToolTip.palette())
-        self.done_notice.setAutoFillBackground(True)
-        self.done_notice.setFrameStyle(QFrame.Shape.Box | QFrame.Shadow.Plain)
-        self.done_notice.setMargin(4)
+        self.done_notice = DoneNotice(self)
         self._done_timer = QTimer(self)
         self._done_timer.setSingleShot(True)
         self._done_timer.setInterval(_DONE_DISPLAY_TIME)
@@ -587,15 +589,16 @@ class StripWindow(QWidget):
         ask(
             self,
             TITLE,
-            "Switch to the launcher's new address of the facility's list of tools?",
+            "Switch to the new address of the facility's list of tools?",
             details=(
-                "This version of the launcher downloads the facility's list of tools "
-                "from a new address:\n"
+                "This version of the launcher downloads the list from a new address:\n"
                 f"{DEFAULT_CONFIGURATION_ADDRESS}\n\n"
-                "The launcher uses an address that you chose:\n"
-                f"{self._settings.default_configuration_address}\n\n"
-                "Switch to use the new address, or cancel to keep yours. You can "
-                'change the address later with "Tool list source…" in the menu.'
+                "You chose another address:\n"
+                f"{self._settings.default_configuration_address}"
+            ),
+            note=(
+                "Cancel keeps your address. You can change it later with "
+                '"Tool list source…" in the menu.'
             ),
             accept_text="Switch",
             on_accept=partial(self._answer_address_question, switch=True),
@@ -610,9 +613,9 @@ class StripWindow(QWidget):
         show_message(
             self,
             TITLE,
-            "Your tools are in the strip at the left edge of the screen.",
-            QMessageBox.Icon.Information,
-            details=_FIRST_START_DETAILS,
+            "Your tools are at the left edge of the screen",
+            _FIRST_START_DETAILS,
+            None,
         )
         self._save_settings()
 
@@ -639,10 +642,9 @@ class StripWindow(QWidget):
             "Quit the launcher?",
             details=(
                 f"{self._operation.subject} still being "
-                f"{_PARTICIPLE[self._operation.action]}. If you quit now, the launcher "
-                "closes, but the work goes on in the background until it has finished. "
-                "The launcher cannot tell you then whether it worked. Wait a few "
-                "minutes before you start the launcher again."
+                f"{self._operation.participle}. This goes on in the background after "
+                "you quit, but the launcher cannot tell you whether it worked. Wait a "
+                "few minutes before you start the launcher again."
             ),
             accept_text="Quit",
             on_accept=self._quit,
@@ -1008,6 +1010,7 @@ class StripWindow(QWidget):
             show_message(
                 self,
                 TITLE,
+                "Your settings could not be saved",
                 f"{error} Your changes apply only until the launcher closes.",
             )
 
@@ -1167,16 +1170,16 @@ class StripWindow(QWidget):
         changes = ask_about_document(
             self,
             TITLE,
-            f"Update the launcher to version {update.upgrade_version}?",
-            details=(
-                "The launcher closes, updates itself and starts again. This may take a "
-                "few minutes, and you see nothing of it meanwhile. Do not start the "
-                "launcher yourself in that time. Applications that you started from "
-                "the launcher keep running."
-            ),
-            heading="Changelog: the changes that this update brings",
+            f"Update the launcher to {update.upgrade_version}?",
+            subtitle=f"You have {update.version}",
             document="Loading what is new…",
-            accept_text="Update",
+            document_name="Changelog",
+            details=(
+                "The launcher closes and comes back by itself within a few minutes. "
+                "Please do not start it in that time. Your open tools keep running."
+            ),
+            accept_text="Update now",
+            cancel_text=_NOT_NOW,
             on_accept=self._start_self_update,
             open_link=partial(open_web_page, self),
         )
@@ -1210,7 +1213,7 @@ class StripWindow(QWidget):
         try:
             start_update(update)
         except LaunchError as error:
-            show_message(self, TITLE, str(error))
+            show_message(self, TITLE, "The launcher was not updated", str(error))
             return
         QApplication.quit()
 
@@ -1221,15 +1224,16 @@ class StripWindow(QWidget):
         ask_about_list(
             self,
             TITLE,
-            "Accept the changed list of tools?",
+            "The list of tools has changed",
             details=(
-                f"The list of tools at {download.address} has changed. The changes "
-                "listed below need your confirmation. They apply, together with any "
-                "other changes of the list, only when you accept them; until then, "
-                f"the launcher keeps the list of tools in use. {_NOTHING_INSTALLED}"
+                f"These changes of the list at {download.address} need your "
+                "confirmation. Until you accept them, the launcher keeps the list in "
+                "use."
             ),
             items=download.changes.descriptions,
-            accept_text="Accept",
+            note=_NOTHING_INSTALLED,
+            accept_text="Accept changes",
+            cancel_text=_NOT_NOW,
             on_accept=partial(self._accept_configuration, download),
         )
 
@@ -1245,7 +1249,7 @@ class StripWindow(QWidget):
                 self._settings = self._settings.with_default_configuration_address(
                     download.address
                 )
-            show_message(self, TITLE, str(error))
+            show_message(self, TITLE, "The list of tools was not changed", str(error))
             return
         known = None if self._known is None else self._known.configuration
         if self._known is not None and known is not None:
@@ -1315,26 +1319,18 @@ class StripWindow(QWidget):
         self, download: DownloadedConfiguration
     ) -> None:
         self._download_finished()
-        if download.changes.descriptions:
-            details = (
-                f"If you accept, the strip shows the tools of the list at "
-                f"{download.address}, with the changes listed below, instead of "
-                "the list in use. From then on, the launcher keeps the list up to "
-                "date from this address, until you choose another one. "
-                f"{_NOTHING_INSTALLED}"
-            )
-        else:
-            details = (
-                f"The list at {download.address} has the same tools as the list "
-                "in use. If you accept, the launcher keeps the list up to date "
-                "from this address, until you choose another one."
-            )
         ask_about_list(
             self,
             TITLE,
             "Use this list of tools?",
-            details=details,
-            items=download.changes.descriptions or ("No changes to the tools.",),
+            details=(
+                f"If you accept, the launcher uses the list at {download.address} "
+                "instead of the one in use, and keeps it up to date from there. This "
+                "is what changes:"
+            ),
+            items=download.changes.descriptions
+            or ("Nothing: it has the same tools as the list in use.",),
+            note=_NOTHING_INSTALLED if download.changes.descriptions else "",
             accept_text="Accept",
             on_accept=partial(self._accept_configuration, download),
         )
@@ -1391,7 +1387,9 @@ class StripWindow(QWidget):
                 else:
                     disable_autostart()
             except AutostartError as error:
-                show_message(self, TITLE, str(error))
+                show_message(
+                    self, TITLE, '"Start at sign-in" was not changed', str(error)
+                )
         self.autostart_action.setChecked(autostart_enabled())
 
     def _show_other_tools(self, state: StripState) -> None:
@@ -1432,7 +1430,7 @@ class StripWindow(QWidget):
     def _refresh_failed(self, error: Exception) -> None:
         if self._pending_update_notice is not None:
             operation, self._pending_update_notice = self._pending_update_notice, None
-            self._show_done_notice(f"{operation.subject} up to date.")
+            self._show_done_notice(f"{operation.subject} up to date")
         self._refresh_finished()
         report_unexpected_error(self, error)
 
@@ -1484,7 +1482,7 @@ class StripWindow(QWidget):
 
     def _activity_text(self, activity: Activity | None) -> str | None:
         if activity is Activity.CHANGING and self._operation is not None:
-            return f"Being {_PARTICIPLE[self._operation.action]}, please wait"
+            return f"Being {self._operation.participle}, please wait"
         return "Starting…" if activity is Activity.STARTING else None
 
     def _application_button(self, application: StripApplication) -> ApplicationButton:
@@ -1506,7 +1504,7 @@ class StripWindow(QWidget):
                 button,
                 application.application.name,
                 _header_text(application),
-                application_icon(initials_picture(application.application.name), None),
+                _picture(application.application.name),
             )
         )
         group = None
@@ -1585,7 +1583,7 @@ class StripWindow(QWidget):
             if (output_path := error.output_path) is not None
             else None
         )
-        show_message(self, name, str(error), action=action)
+        show_message(self, name, f"Problem with {name}", str(error), action=action)
 
     def _launch_finished(self, key: tuple[str, str]) -> None:
         del self._starting[key]
@@ -1595,13 +1593,15 @@ class StripWindow(QWidget):
         name = application.application.name
         if self._refuse_while_busy(name):
             return
-        question, details = _confirmation(application, action)
+        question, details, note = _confirmation(application, action)
         ask(
             self,
             name,
             question,
             details=details,
-            accept_text=_ACTION_TEXT[action],
+            note=note,
+            picture=_picture(name),
+            accept_text=_action_text(application, action),
             on_accept=partial(
                 self._start_operation,
                 _Operation(
@@ -1611,6 +1611,7 @@ class StripWindow(QWidget):
                     application.installed.display_version
                     if action is Action.UPDATE and application.installed is not None
                     else None,
+                    repairs=_repairs(application, action),
                 ),
                 partial(run_operation, application, action, self._cooldowns()),
             ),
@@ -1620,21 +1621,20 @@ class StripWindow(QWidget):
     def _confirm_other_tool_uninstall(
         self, name: str, *, broken: bool, executables: tuple[Path, ...]
     ) -> None:
+        unknown = "it is in no list or definition file of the launcher"
         details = (
-            f"The installation of {name} is broken, so it cannot be used, and no "
-            "definition of the launcher uses it. Uninstall it to remove it from this "
-            "computer."
+            f"Its installation is damaged, and {unknown}, so the launcher cannot "
+            "repair it."
             if broken
-            else f"{name} is installed on this computer, but no definition of the "
-            "launcher uses it. It may have been installed by hand or for a "
-            "definition that was removed. If you do not need it, uninstalling "
-            "removes it from this computer."
+            else f"It was installed with uv, but {unknown}, so the launcher cannot "
+            "install it again."
         )
         ask(
             self,
             name,
             f"Uninstall {name}?",
             details=details,
+            picture=_picture(name),
             accept_text=_ACTION_TEXT[Action.UNINSTALL],
             on_accept=partial(
                 self._start_operation,
@@ -1648,8 +1648,10 @@ class StripWindow(QWidget):
         applications = () if self._state is None else strip.updatable(self._state)
         if not applications or self._refuse_while_busy(TITLE):
             return
+        note, picture = "", None
         if len(applications) == 1:
-            question, details = _confirmation(applications[0], Action.UPDATE)
+            question, details, note = _confirmation(applications[0], Action.UPDATE)
+            picture = _picture(applications[0].application.name)
         else:
             updates = "\n".join(
                 f"{application.application.name} to {application.update.version}"
@@ -1658,14 +1660,16 @@ class StripWindow(QWidget):
             )
             question = f"Update {len(applications)} tools?"
             details = (
-                "The launcher updates these tools, one after another:"
-                f"\n\n{updates}\n\nThis may take a few minutes."
+                f"{updates}\n\nThe launcher updates them one after another. This may "
+                "take a few minutes."
             )
         ask(
             self,
             TITLE,
             question,
             details=details,
+            note=note,
+            picture=picture,
             accept_text=_ACTION_TEXT[Action.UPDATE]
             if len(applications) == 1
             else "Update all",
@@ -1690,10 +1694,11 @@ class StripWindow(QWidget):
         show_message(
             self,
             title,
-            "The launcher is busy with another installation, update or "
-            "uninstall, or is checking which tools are installed or whether "
-            "updates are available. Try again when it has finished.",
-            QMessageBox.Icon.Information,
+            "The launcher is busy",
+            "It is installing, updating or uninstalling a tool, or it is checking "
+            "which tools are installed or whether there are updates. Try again when "
+            "it has finished.",
+            None,
         )
         return True
 
@@ -1722,11 +1727,9 @@ class StripWindow(QWidget):
         if operation.action is Action.UPDATE and len(operation.packages) == 1:
             self._pending_update_notice = operation
         elif operation.action is Action.UPDATE:
-            self._show_done_notice(f"{operation.name} were updated.")
+            self._show_done_notice(f"{operation.name} were updated")
         else:
-            self._show_done_notice(
-                f"{operation.subject} {_PARTICIPLE[operation.action]}."
-            )
+            self._show_done_notice(f"{operation.subject} {operation.participle}")
         self.refresh()
 
     def _show_update_done_notice(
@@ -1746,10 +1749,10 @@ class StripWindow(QWidget):
             and installed.display_version != operation.previous_version
         ):
             self._show_done_notice(
-                f"{operation.name} was updated to {installed.display_version}."
+                f"{operation.name} is now version {installed.display_version}"
             )
         else:
-            self._show_done_notice(f"{operation.subject} up to date.")
+            self._show_done_notice(f"{operation.subject} up to date")
 
     def _updates_finished(
         self,
@@ -1761,21 +1764,20 @@ class StripWindow(QWidget):
             return
         self._operation = None
         names = _join([application.application.name for application, _ in failures])
-        text = f"{names} could not be updated."
-        if len(failures) < len(operation.names):
-            text += " The other tools were updated."
         show_message(
             self,
             TITLE,
-            text,
-            details="\n\n".join(str(error) for _, error in failures),
+            f"{names} could not be updated",
+            "The other tools were updated."
+            if len(failures) < len(operation.names)
+            else "",
+            items=[str(error) for _, error in failures],
             action=("Show log", lambda: self._open_file(log_file())),
         )
         self.refresh()
 
     def _show_done_notice(self, text: str) -> None:
-        self.done_notice.setText(text)
-        self.done_notice.adjustSize()
+        self.done_notice.set_text(text)
         frame = self.frameGeometry()
         if self._settings.placement == Placement.LEFT:
             left = (
@@ -1819,8 +1821,8 @@ class StripWindow(QWidget):
             show_message(
                 self,
                 operation.name,
-                operation.name,
-                details=str(error),
+                f"{operation.name} could not be {operation.participle}",
+                str(error),
                 action=("Show log", lambda: self._open_file(log_file())),
             )
         else:
@@ -1831,8 +1833,9 @@ class StripWindow(QWidget):
         show_message(
             self,
             application.application.name,
+            application.application.name,
             _information_text(application),
-            QMessageBox.Icon.Information,
+            _picture(application.application.name),
             rich_text=True,
         )
 
@@ -1844,7 +1847,7 @@ class StripWindow(QWidget):
         try:
             path = create_user_definitions_directory()
         except DefinitionError as error:
-            show_message(self, "Could not open", str(error))
+            show_message(self, TITLE, "The folder could not be opened", str(error))
             return
         self._open_file(path)
 
@@ -1892,15 +1895,22 @@ class StripWindow(QWidget):
 
     def _show_uv_problem(self) -> None:
         if self._state is not None and self._state.uv_problem is not None:
-            show_message(self, "Installed tools unknown", str(self._state.uv_problem))
+            show_message(
+                self,
+                TITLE,
+                "The installed tools are unknown",
+                str(self._state.uv_problem),
+                Sign.PROBLEM,
+            )
 
     def _show_problems(self) -> None:
         if self._state is not None and self._state.problems:
-            problems = "\n\n".join(str(problem) for problem in self._state.problems)
             show_message(
                 self,
-                "Problems with definition files",
-                f"Some definition files have problems:\n\n{problems}",
+                TITLE,
+                "Some definition files have problems",
+                "",
+                items=[str(problem) for problem in self._state.problems],
             )
 
 
@@ -1911,6 +1921,10 @@ def _join(names: Sequence[str]) -> str:
 
 def _key(application: StripApplication) -> tuple[str, str]:
     return application.package.id, application.application.id
+
+
+def _picture(name: str) -> QIcon:
+    return application_icon(initials_picture(name), None)
 
 
 def _icon(application: StripApplication, activity: Activity | None) -> QIcon:
@@ -1933,8 +1947,8 @@ def _emphasized(font: QFont) -> QFont:
 def _menu_text(application: StripApplication, action: Action) -> str:
     if action is Action.UPDATE and application.update is not None:
         return f"Update to {application.update.version}…"
-    if action is Action.REINSTALL and application.state is PackageState.BROKEN:
-        return "Repair…"
+    if _repairs(application, action):
+        return f"{_REPAIR_TEXT}…"
     text, _ = _MENU_ENTRY[action]
     return text
 
@@ -1984,75 +1998,75 @@ def _state_and_click(application: StripApplication) -> list[str]:
     return [f"Version {version} is installed", click]
 
 
-def _confirmation(application: StripApplication, action: Action) -> tuple[str, str]:
+def _repairs(application: StripApplication, action: Action) -> bool:
+    return action is Action.REINSTALL and application.state is PackageState.BROKEN
+
+
+def _action_text(application: StripApplication, action: Action) -> str:
+    return _REPAIR_TEXT if _repairs(application, action) else _ACTION_TEXT[action]
+
+
+def _confirmation(
+    application: StripApplication, action: Action
+) -> tuple[str, str, str]:
+    """Return the question, what happens on accepting, and a less important note."""
     name = application.application.name
+    changed = application.state is PackageState.INSTALLATION_CHANGE
     wait = "This may take a few minutes."
+    different = "It is installed differently from its definition."
+    note = ""
     match action:
         case Action.INSTALL:
-            details = f"The launcher downloads {name} and everything it needs. {wait}"
+            details = f"The launcher downloads it and everything it needs. {wait}"
         case Action.UPDATE if application.update is not None:
+            details = wait
+            if application.installed is not None:
+                details = f"You have {application.installed.display_version}. {wait}"
+        case Action.UPDATE if application.package.follows_tags and changed:
             details = (
-                f"The launcher updates {name} to {application.update.version}. {wait}"
+                f"{different} The launcher installs it again as defined, at the newest "
+                f"release that the definition allows. {wait}"
             )
         case Action.UPDATE if application.package.follows_tags:
-            if application.state is PackageState.INSTALLATION_CHANGE:
-                details = (
-                    f"{name} is installed differently from its definition. The "
-                    "launcher installs it again as the definition says, at the "
-                    f"newest release that the definition allows. {wait}"
-                )
-            else:
-                details = (
-                    f"The launcher downloads the newest release of {name} that its "
-                    f"definition allows, if it is newer than the installed one. {wait}"
-                )
+            details = (
+                "The launcher installs the newest release that its definition allows, "
+                f"if you do not have it yet. {wait}"
+            )
         case Action.UPDATE:
             details = (
-                f"The launcher downloads the newest version of {name} that its "
-                f"installation allows, if there is one. {wait}"
+                "The launcher installs the newest version that its installation "
+                f"allows, if you do not have it yet. {wait}"
             )
-            if application.state is PackageState.INSTALLATION_CHANGE:
-                details += (
-                    f" {name} is installed differently from its definition: to "
-                    "apply the definition, use Reinstall instead."
-                )
-        case Action.REINSTALL if application.state is PackageState.BROKEN:
+            if changed:
+                note = f'{different} To apply the definition, use "Reinstall" instead.'
+        case Action.REINSTALL if _repairs(application, action):
             details = (
-                f"The installation of {name} is damaged, so {name} cannot be used. "
-                "To repair it, the launcher installs it again as its definition "
-                f"says. {wait}"
+                "Its installation is damaged. The launcher installs it again, which "
+                "may take a few minutes."
             )
-        case Action.REINSTALL if application.state is PackageState.INSTALLATION_CHANGE:
-            details = (
-                f"{name} is installed differently from its definition. A reinstall "
-                f"installs it again as the definition says. {wait}"
-            )
+        case Action.REINSTALL if changed:
+            details = f"{different} The launcher installs it again as defined. {wait}"
         case Action.REINSTALL:
             details = (
-                f"The launcher installs {name} again as its definition says, for "
-                "example to repair it. This also installs the newest version that "
-                f"the definition allows. {wait}"
+                "The launcher installs it again, at the newest version that its "
+                f"definition allows. This can repair it. {wait}"
             )
         case _:
             names = [app.name for app in application.package.applications.values()]
-            if len(names) == 1:
+            details = "You can install it again at any time."
+            if len(names) > 1:
                 details = (
-                    f"This removes {name} from this computer. You can install it "
-                    "again later."
-                )
-            else:
-                details = (
-                    "This removes these applications from this computer: "
-                    f"{', '.join(names)}. You can install them again later."
+                    f"This uninstalls {_join(names)}, which belong together. You can "
+                    "install them again at any time."
                 )
     if action is Action.REINSTALL and application.package.source is Source.PYPI:
-        details += (
-            " The launcher's release cooldown applies: it leaves out releases that "
-            "are too new, so this can bring back an older version."
+        note = (
+            "You may get a slightly older version, because very new releases are left "
+            "out."
         )
     if action is Action.UPDATE and application.update is not None:
-        return f"Update {name} to {application.update.version}?", details
-    return f"{_ACTION_TEXT[action]} {name}?", details
+        return f"Update {name} to {application.update.version}?", details, note
+    return f"{_action_text(application, action)} {name}?", details, note
 
 
 def _information_text(application: StripApplication) -> str:
@@ -2083,10 +2097,9 @@ def _information_text(application: StripApplication) -> str:
         f"<tr><td>{html.escape(label)}:</td><td>{html.escape(value)}</td></tr>"
         for label, value in rows
     )
-    lines = [f"<b>{html.escape(definition.name)}</b>"]
+    text = f"<table>{cells}</table>"
     if definition.description:
-        lines.append(html.escape(definition.description))
-    text = f"<p>{'<br>'.join(lines)}</p><table>{cells}</table>"
+        text = f"<p>{html.escape(definition.description)}</p>{text}"
     if definition.documentation is not None:
         url = html.escape(definition.documentation)
         text += f'<p>Documentation: <a href="{url}">{url}</a></p>'

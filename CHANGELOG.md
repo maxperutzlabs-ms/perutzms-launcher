@@ -15,6 +15,7 @@
 - A thin line separates the tools in the strip from the notices at its end, and every notice has a word under its sign: "New list" for a changed list of tools, "Update" for a new version of the launcher, and "Problem", with a red sign if the launcher cannot check which tools are installed and an amber one for problems with your definition files.
 - The menus start with what you need most. The menu of a tool names the tool and its installed version and begins with the new entry "Start" (or "Install…" or "Repair…"), followed by the update; "Information" is now called "Details". The strip's menu begins with "Update launcher…", which is new and appears only when there is a newer version, and "Update all tools…". The entries for these actions have a small sign, and "…" marks those that open a question or a window first.
 - The tooltip of a tool now also says which version is installed and what a click does.
+- All questions and messages have the same clear layout: the icon of the tool or a warning sign, a title that says what it is about, a short text, and buttons that name the action. A damaged tool is now repaired with "Repair" instead of "Reinstall". "Not now" replaces "Cancel" where the launcher keeps offering something, such as its own update or a changed list of tools, whose button is now "Accept changes".
 
 ### Fixed
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from functools import partial
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QWheelEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -30,9 +30,9 @@ from perutzms_launcher.cooldown import (
     list_package_cooldowns,
 )
 from perutzms_launcher.definitions import is_valid_name
-from perutzms_launcher.ui.messages import open_centred, question_dialog
+from perutzms_launcher.ui.message_dialog import MessageDialog
 
-_DIALOG_SIZE = QSize(600, 620)
+_WIDTH = 600
 _NEW_PACKAGE_DAYS = 1
 
 _DETAILS = (
@@ -76,23 +76,19 @@ def ask_for_cooldowns(
             packages when the user saves. Nothing is called on cancel.
     """
     form = _CooldownForm(general, listed, chosen)
-    dialog, buttons = question_dialog(
+    dialog = MessageDialog(
         parent,
         title,
-        ("How old must a release be before the launcher installs it?", _DETAILS),
-        form,
-        "Save",
+        "How old must a release be before the launcher installs it?",
+        width=_WIDTH,
     )
-    [save] = [
-        button
-        for button in buttons.buttons()
-        if isinstance(button, QPushButton)
-        and buttons.buttonRole(button) == QDialogButtonBox.ButtonRole.AcceptRole
-    ]
+    dialog.add_text(_DETAILS)
+    dialog.add_widget(form)
+    save = dialog.add_button("Save", QDialogButtonBox.ButtonRole.AcceptRole)
+    dialog.add_button("Cancel", QDialogButtonBox.ButtonRole.RejectRole)
     form.connect_save_button(save)
     dialog.accepted.connect(lambda: on_accept(form.general(), form.chosen()))
-    dialog.resize(_DIALOG_SIZE)
-    open_centred(dialog, parent)
+    dialog.open_centred()
 
 
 class _DaysBox(QSpinBox):

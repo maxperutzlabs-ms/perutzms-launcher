@@ -7,6 +7,9 @@ from dataclasses import dataclass, replace
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QGuiApplication
 
+LINE_STYLE = "background: rgba(128, 128, 128, 70);"
+"""Style sheet of a dividing line: a half-transparent grey, which fits both modes."""
+
 
 @dataclass(frozen=True)
 class Colors:

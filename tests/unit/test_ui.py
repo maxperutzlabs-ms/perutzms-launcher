@@ -60,6 +60,7 @@ from perutzms_launcher.ui.messages import (
     ask_for_text,
     install_excepthook,
     open_web_page,
+    report_unexpected_error,
     show_message,
 )
 from perutzms_launcher.ui.window import StripWindow
@@ -169,8 +170,8 @@ def fake_update(monkeypatch: pytest.MonkeyPatch):
 def window(qt_application, monkeypatch: pytest.MonkeyPatch) -> Iterator[StripWindow]:
     window = StripWindow()
     yield window
-    for box in window.findChildren(QtWidgets.QMessageBox):
-        box.close()
+    for dialog in window.findChildren(QtWidgets.QDialog):
+        dialog.close()
     # Undo patches of the window first: undoing them after the delete crashes.
     monkeypatch.undo()
     shiboken6.delete(window)
@@ -188,7 +189,26 @@ def refreshed(qt_application, window: StripWindow) -> Callable[[], StripWindow]:
 
 
 def message_texts(window: StripWindow) -> list[str]:
-    return [box.text() for box in window.findChildren(QtWidgets.QMessageBox)]
+    return [dialog_text(dialog) for dialog in window.findChildren(QtWidgets.QDialog) if dialog.isVisible()]
+
+
+def dialog_text(dialog: QtWidgets.QDialog) -> str:
+    texts = [label.text() for label in dialog.findChildren(QtWidgets.QLabel)]
+    texts += [listing.toPlainText() for listing in dialog.findChildren(QtWidgets.QTextEdit)]
+    return "\n".join(texts)
+
+
+def dialog_buttons(dialog: QtWidgets.QDialog) -> dict[str, QtWidgets.QPushButton]:
+    return {button.text(): button for button in dialog.findChild(QtWidgets.QDialogButtonBox).buttons()}
+
+
+def question(window: StripWindow) -> QtWidgets.QDialog:
+    [dialog] = [dialog for dialog in window.findChildren(QtWidgets.QDialog) if dialog.isVisible()]
+    return dialog
+
+
+def answer(dialog: QtWidgets.QDialog, text: str) -> None:
+    dialog_buttons(dialog)[text].click()
 
 
 class FakeProcess:
@@ -599,7 +619,7 @@ class TestStripWindow:
         window = StripWindow(Settings(placement=Placement.LEFT, behaviour=Behaviour.AUTO_HIDE))
         window.show()
         if blocker == "startup-message":
-            widget: QtWidgets.QWidget = show_message(window, "Title", "Hello")
+            widget: QtWidgets.QWidget = show_message(window, "Title", "Hello", "Text")
             window.refresh()
             wait_until(qt_application, window.refresh_action.isEnabled)
         else:
@@ -623,10 +643,11 @@ class TestStripWindow:
                     "Question?",
                     details="Details",
                     items=("Item",),
+                    note="",
                     accept_text="Accept",
                     on_accept=lambda: None,
                 )
-                widget = changes_dialog(window)
+                widget = question(window)
             QtWidgets.QApplication.sendEvent(window, QtCore.QEvent(QtCore.QEvent.Type.Leave))
 
         fire_hide_timer(window)
@@ -965,9 +986,9 @@ class TestApplicationActions:
         window._watch_timer.timeout.emit()
         window._watch_timer.timeout.emit()
 
-        [box] = window.findChildren(QtWidgets.QMessageBox)
-        assert "RawTrace QC" in box.text()
-        next(b for b in box.buttons() if b.text() == "Show output").click()
+        [box] = window.findChildren(QtWidgets.QDialog)
+        assert "RawTrace QC" in dialog_text(box)
+        answer(box, "Show output")
         assert [Path(url) for url in opened_urls] == [failing_output]
         assert [launched.process for launched in window.launched] == [running]
         assert window._watch_timer.isActive()
@@ -1000,12 +1021,11 @@ class TestApplicationActions:
         button.click()
         wait_until(qt_application, lambda: button.activity is None)
 
-        [box] = window.findChildren(QtWidgets.QMessageBox)
-        assert box.text() == "RawTrace QC stopped."
-        buttons = [b for b in box.buttons() if b.text() == "Show output"]
-        assert len(buttons) == (output_path is not None)
-        if buttons:
-            buttons[0].click()
+        [box] = window.findChildren(QtWidgets.QDialog)
+        assert "RawTrace QC stopped." in dialog_text(box)
+        assert ("Show output" in dialog_buttons(box)) is (output_path is not None)
+        if output_path is not None:
+            answer(box, "Show output")
             assert [Path(url) for url in opened_urls] == [output_path]
 
     @pytest.mark.parametrize(
@@ -1152,15 +1172,6 @@ def demo_definition(user_config_directory: Path) -> None:
     (definitions / "demo.toml").write_text(DEMO_DEFINITION, encoding="utf-8")
 
 
-def question(window: StripWindow) -> QtWidgets.QMessageBox:
-    [box] = [box for box in window.findChildren(QtWidgets.QMessageBox) if box.isVisible()]
-    return box
-
-
-def answer(box: QtWidgets.QMessageBox | QtWidgets.QDialogButtonBox, text: str) -> None:
-    next(button for button in box.buttons() if button.text() == text).click()
-
-
 class TestUvTimeout:
     @pytest.fixture
     def timed_out(self, fake_installed, refreshed, tmp_path) -> StripWindow:
@@ -1261,9 +1272,8 @@ class TestOperations:
         else:
             menu_action(button, trigger).trigger()
         box = question(window)
-        assert name in box.text()
-        assert box.textFormat() == QtCore.Qt.TextFormat.PlainText
-        [default] = [button.text() for button in box.buttons() if button.isDefault()]
+        assert name in dialog_text(box)
+        [default] = [text for text, button in dialog_buttons(box).items() if button.isDefault()]
         assert default == ("Cancel" if action is Action.UNINSTALL else action.capitalize())
         answer(box, action.capitalize() if accept else "Cancel")
         wait_until(qt_application, window.refresh_action.isEnabled)
@@ -1298,10 +1308,11 @@ class TestOperations:
         button.click()
 
         assert "damaged" in button.toolTip()
-        assert "damaged" in question(window).informativeText()
-        answer(question(window), "Reinstall")
+        assert "damaged" in dialog_text(question(window))
+        answer(question(window), "Repair")
         wait_until(qt_application, window.refresh_action.isEnabled)
         assert fake_operation[0] == [("RawTrace QC", Action.REINSTALL)]
+        assert window.done_notice.text() == "RawTrace QC is repaired"
 
     @pytest.mark.parametrize(
         ("extras", "expected"),
@@ -1315,7 +1326,7 @@ class TestOperations:
 
         menu_action(window.application_buttons[0], "Reinstall…").trigger()
 
-        details = question(window).informativeText()
+        details = dialog_text(question(window))
         assert expected in details
         assert "older version" in details
 
@@ -1327,7 +1338,7 @@ class TestOperations:
 
         menu_action(window.application_buttons[2], "Uninstall…").trigger()
 
-        details = question(window).informativeText()
+        details = dialog_text(question(window))
         assert all(name in details for name in ("Demo", "Demo CLI", "Demo Hidden"))
 
     @pytest.mark.parametrize(
@@ -1361,7 +1372,7 @@ class TestOperations:
         answer(question(window), "Install")
 
         xlsxpress.click()
-        assert not [box for box in window.findChildren(QtWidgets.QMessageBox) if box.isVisible()]
+        assert not [box for box in window.findChildren(QtWidgets.QDialog) if box.isVisible()]
         assert xlsxpress.activity is Activity.CHANGING
         assert "installed, please wait" in xlsxpress.toolTip()
         assert menu_action(xlsxpress, "Details").isEnabled()
@@ -1374,7 +1385,7 @@ class TestOperations:
         assert fake_launch[0] == ["RawTrace QC"]
         demo.click()
         busy = question(window)
-        assert "busy" in busy.text()
+        assert "busy" in dialog_text(busy)
         busy.close()
 
         refreshes = []
@@ -1388,17 +1399,18 @@ class TestOperations:
         assert len(refreshes) == 1
         assert not any(button.activity for button in window.application_buttons)
         assert menu_action(window.application_buttons[0], "Uninstall…").isEnabled()
-        boxes = [box for box in window.findChildren(QtWidgets.QMessageBox) if box.isVisible()]
+        boxes = [box for box in window.findChildren(QtWidgets.QDialog) if box.isVisible()]
         assert window.done_notice.isVisible() is (error is None)
         if error is None:
             assert boxes == []
-            assert window.done_notice.text() == "XlsxPress is installed."
+            assert window.done_notice.text() == "XlsxPress is installed"
         elif isinstance(error, UvError):
             [box] = boxes
-            assert (box.windowTitle(), box.text(), box.informativeText()) == ("XlsxPress", "XlsxPress", str(error))
-            assert "Show log" in [button.text() for button in box.buttons()]
+            assert box.windowTitle() == "XlsxPress"
+            assert str(error) in dialog_text(box)
+            assert "Show log" in dialog_buttons(box)
         else:
-            assert [TRY_AGAIN in box.text() for box in boxes] == [True]
+            assert [TRY_AGAIN in dialog_text(box) for box in boxes] == [True]
 
     def test_operation_accepted_while_a_check_started_is_refused(
         self, qt_application, fake_installed, fake_operation, fake_update, refreshed
@@ -1416,7 +1428,7 @@ class TestOperations:
 
         answer(confirmation, "Install")
 
-        assert "busy" in question(window).text()
+        assert "busy" in dialog_text(question(window))
         release.set()
         wait_until(qt_application, window.refresh_action.isEnabled)
         assert calls == []
@@ -1489,8 +1501,8 @@ class TestOtherTools:
 
         window.other_tools_menu.actions()[index].trigger()
         box = question(window)
-        assert name in box.text()
-        assert box.defaultButton().text() == "Cancel"
+        assert name in dialog_text(box)
+        assert dialog_buttons(box)["Cancel"].isDefault()
         answer(box, "Uninstall" if accept else "Cancel")
 
         busy = accept
@@ -1518,8 +1530,8 @@ class TestOtherTools:
         wait_until(qt_application, window.refresh_action.isEnabled)
 
         assert uv_calls == []
-        (box,) = window.findChildren(QtWidgets.QMessageBox)
-        assert "Close ruff" in box.informativeText()
+        (box,) = window.findChildren(QtWidgets.QDialog)
+        assert "Close ruff" in dialog_text(box)
 
 
 CHANGELOG = b"""# Changelog
@@ -1588,13 +1600,13 @@ class TestSelfUpdate:
         window = refreshed()
 
         window.update_notice.click()
-        dialog = changes_dialog(window)
+        dialog = question(window)
         assert "2.0" in dialog_text(dialog)
-        answer(dialog.findChild(QtWidgets.QDialogButtonBox), "Update")
+        answer(dialog, "Update now")
 
         assert started == [outcome["launcher"]]
         assert quits == ([True] if error is None else [])
-        assert ("could not start" in message_texts(window)) is (error is not None)
+        assert any("could not start" in text for text in message_texts(window)) is (error is not None)
 
     def test_update_accepted_while_a_check_started_is_refused(
         self, qt_application, fake_installed, fake_update, refreshed, monkeypatch
@@ -1607,15 +1619,15 @@ class TestSelfUpdate:
         monkeypatch.setattr("perutzms_launcher.ui.window.download_new_entries", lambda _running, _offered: "")
         window = refreshed()
         window.update_notice.click()
-        confirmation = changes_dialog(window).findChild(QtWidgets.QDialogButtonBox)
+        confirmation = question(window)
         release = threading.Event()
         outcome["wait"] = release
         window._check_timer.timeout.emit()
         wait_until(qt_application, lambda: len(checks) == 2)
 
-        answer(confirmation, "Update")
+        answer(confirmation, "Update now")
 
-        assert "busy" in question(window).text()
+        assert "busy" in dialog_text(question(window))
         release.set()
         wait_until(qt_application, window.refresh_action.isEnabled)
         assert started == []
@@ -1638,19 +1650,19 @@ class TestSelfUpdate:
         window = refreshed()
 
         window.update_notice.click()
-        dialog = changes_dialog(window)
+        dialog = question(window)
         browser = dialog.findChild(QtWidgets.QTextBrowser)
         wait_until(qt_application, lambda: expected in browser.toPlainText())
 
         assert requested == [CHANGELOG_ADDRESS]
-        assert "Changelog" in dialog_text(dialog)
+        assert browser.accessibleName() == "Changelog"
         assert "First release" not in browser.toPlainText()
         for link in (*links, "file:///C:/file.txt"):
             browser.anchorClicked.emit(QtCore.QUrl(link))
         assert opened_urls == links
         assert expected in browser.toPlainText()
 
-    @pytest.mark.parametrize("button", ["Update", "Cancel"])
+    @pytest.mark.parametrize("button", ["Update now", "Not now"])
     def test_answer_while_the_changes_load_does_not_wait_for_them(
         self, qt_application, fake_installed, fake_update, refreshed, monkeypatch, button
     ) -> None:
@@ -1672,12 +1684,12 @@ class TestSelfUpdate:
         monkeypatch.setattr(sys, "excepthook", lambda *error: errors.append(error))
         window = refreshed()
         window.update_notice.click()
-        dialog = changes_dialog(window)
+        dialog = question(window)
         assert loading.wait(5)
 
-        answer(dialog.findChild(QtWidgets.QDialogButtonBox), button)
+        answer(dialog, button)
 
-        assert len(started) == (button == "Update")
+        assert len(started) == (button == "Update now")
         assert QtCore.QThreadPool.globalInstance().waitForDone(1000)
         assert not finished.is_set()
         wait_until(qt_application, lambda: not shiboken6.isValid(dialog))
@@ -1730,7 +1742,7 @@ class TestToolUpdates:
 
         menu_action(button, "Update to 2.0…").trigger()
         box = question(window)
-        assert "2.0" in box.text()
+        assert "2.0" in dialog_text(box)
         fake_installed(tool("rawtrace-qc", ("gui",), version="2.0"))
         answer(box, "Update")
         wait_until(qt_application, window.refresh_action.isEnabled)
@@ -1771,9 +1783,9 @@ class TestToolUpdates:
 
         menu_action(window.application_buttons[1], "Update…").trigger()
 
-        details = question(window).informativeText()
-        assert "as the definition says" in details
-        assert "Reinstall instead" not in details
+        details = dialog_text(question(window))
+        assert "installs it again as defined" in details
+        assert '"Reinstall" instead' not in details
 
     def test_update_all_updates_one_application_per_package_and_reports_failures(
         self, qt_application, fake_installed, fake_operation, fake_update, refreshed, demo_definition
@@ -1799,7 +1811,7 @@ class TestToolUpdates:
         assert window.update_all_action.text() == "Update all tools…\t2"
         window.update_all_action.trigger()
         box = question(window)
-        assert "RawTrace QC to 2.0\nDemo to 2.0" in box.informativeText()
+        assert "RawTrace QC to 2.0\nDemo to 2.0" in dialog_text(box)
         answer(box, "Update all")
         wait_until(qt_application, lambda: len(calls) == 1)
         assert not window.refresh_action.isEnabled()
@@ -1810,8 +1822,8 @@ class TestToolUpdates:
 
         assert calls == [("RawTrace QC", Action.UPDATE), ("Demo", Action.UPDATE)]
         failure = question(window)
-        assert failure.text().startswith("Demo could not be updated.")
-        assert "Show log" in [button.text() for button in failure.buttons()]
+        assert "\nDemo could not be updated\n" in dialog_text(failure)
+        assert "Show log" in dialog_buttons(failure)
 
     def test_update_all_with_one_update_asks_like_a_single_update(
         self, qt_application, fake_installed, fake_operation, fake_update, refreshed, monkeypatch
@@ -1835,14 +1847,13 @@ class TestToolUpdates:
 
         window.update_all_action.trigger()
         box = question(window)
-        assert "2.0" in box.text()
-        assert "2.0" in box.informativeText()
+        assert "2.0" in dialog_text(box)
         answer(box, "Update")
         wait_until(qt_application, window.refresh_action.isEnabled)
 
         assert calls == [("RawTrace QC", Action.UPDATE)]
         assert window.done_notice.isVisible()
-        assert window.done_notice.text() == "RawTrace QC was updated to 2.0."
+        assert window.done_notice.text() == "RawTrace QC is now version 2.0"
 
     def test_information_shows_git_release_tag_as_installed_version(
         self, fake_installed, refreshed, user_config_directory
@@ -1863,14 +1874,14 @@ class TestToolUpdates:
 
         menu_action(window.application_buttons[1], "Details").trigger()
 
-        assert "<td>Installed version:</td><td>v6.0</td>" in question(window).text()
+        assert "<td>Installed version:</td><td>v6.0</td>" in dialog_text(question(window))
 
     @pytest.mark.parametrize(
         ("new_version", "refresh_error", "expected"),
         [
-            ("2.1", None, "RawTrace QC was updated to 2.1."),
-            ("1.0", None, "RawTrace QC is up to date."),
-            (None, RuntimeError("boom"), "RawTrace QC is up to date."),
+            ("2.1", None, "RawTrace QC is now version 2.1"),
+            ("1.0", None, "RawTrace QC is up to date"),
+            (None, RuntimeError("boom"), "RawTrace QC is up to date"),
         ],
         ids=["updated-to-newer-version", "unchanged", "refresh-failed"],
     )
@@ -1914,7 +1925,7 @@ class TestToolUpdates:
         monkeypatch.setattr("perutzms_launcher.ui.window.run_operation", run_and_change)
         menu_action(window.application_buttons[0], "Update to 2.0…").trigger()
         box = question(window)
-        assert "2.0" in box.informativeText()
+        assert "2.0" in dialog_text(box)
         answer(box, "Update")
         wait_until(qt_application, window.refresh_action.isEnabled)
 
@@ -1936,7 +1947,7 @@ class TestToolUpdates:
         wait_until(qt_application, window.refresh_action.isEnabled)
 
         assert window.done_notice.isVisible()
-        assert window.done_notice.text() == "RawTrace QC and Demo were updated."
+        assert window.done_notice.text() == "RawTrace QC and Demo were updated"
 
 
 LAUNCHER_EXECUTABLE = Path("bin") / "perutzms-launcher.exe"
@@ -1991,7 +2002,8 @@ class TestAutostart:
         window.autostart_action.trigger()
 
         assert not window.autostart_action.isChecked()
-        assert message_texts(window) == ["cannot write"]
+        [message] = message_texts(window)
+        assert "cannot write" in message
 
     def test_menu_entry_is_unavailable_without_an_executable_to_start(
         self, fake_autostart, refreshed, monkeypatch
@@ -2013,7 +2025,7 @@ class TestCooldowns:
         window = refreshed()
         window._settings = replace(window._settings, package_cooldowns={"demo-lib": 0, "demo-tool": 5})
         window.cooldown_action.trigger()
-        return changes_dialog(window)
+        return question(window)
 
     def test_changes_are_saved_and_checked(self, qt_application, fake_update, cooldown_dialog, window) -> None:
         table = cooldown_dialog.findChild(QtWidgets.QTableWidget)
@@ -2027,7 +2039,7 @@ class TestCooldowns:
         table.cellWidget(1, 4).click()
         table.cellWidget(0, 4).click()
         cooldown_dialog.findChild(QtWidgets.QCheckBox).setChecked(True)
-        answer(cooldown_dialog.findChild(QtWidgets.QDialogButtonBox), "Save")
+        answer(cooldown_dialog, "Save")
         wait_until(qt_application, window.refresh_action.isEnabled)
 
         assert load_settings() == Settings(cooldown=None, package_cooldowns={"perutzms-launcher": 3})
@@ -2093,9 +2105,9 @@ class TestCooldowns:
         wait_until(qt_application, lambda: len(generals) == 2)
 
         window.cooldown_action.trigger()
-        dialog = changes_dialog(window)
+        dialog = question(window)
         dialog.findChild(QtWidgets.QSpinBox).setValue(30)
-        answer(dialog.findChild(QtWidgets.QDialogButtonBox), "Save")
+        answer(dialog, "Save")
         assert not offers_update()
         release.set()
         wait_until(qt_application, window.refresh_action.isEnabled)
@@ -2131,21 +2143,6 @@ NEW_CONFIGURATION = DownloadedConfiguration(
 NAMES_CHANGED = replace(NEW_CONFIGURATION, changes=ConfigurationChanges(False, ("Changed.",)))
 
 
-def changes_dialog(window: StripWindow) -> QtWidgets.QDialog:
-    [dialog] = [
-        dialog
-        for dialog in window.findChildren(QtWidgets.QDialog)
-        if dialog.isVisible() and not isinstance(dialog, QtWidgets.QMessageBox)
-    ]
-    return dialog
-
-
-def dialog_text(dialog: QtWidgets.QDialog) -> str:
-    texts = [label.text() for label in dialog.findChildren(QtWidgets.QLabel)]
-    texts += [listing.toPlainText() for listing in dialog.findChildren(QtWidgets.QPlainTextEdit)]
-    return "\n".join(texts)
-
-
 class TestDefaultConfiguration:
     @pytest.mark.parametrize("accept", [True, False])
     def test_notice_shows_the_changes_and_accepting_applies_them(
@@ -2158,13 +2155,13 @@ class TestDefaultConfiguration:
         assert window.configuration_notice.isVisibleTo(window)
 
         window.configuration_notice.click()
-        dialog = changes_dialog(window)
+        dialog = question(window)
         assert NEW_CONFIGURATION.address in dialog_text(dialog)
         assert "<b>Demo</b>" in dialog_text(dialog)
         assert all(
             label.textFormat() == QtCore.Qt.TextFormat.PlainText for label in dialog.findChildren(QtWidgets.QLabel)
         )
-        answer(dialog.findChild(QtWidgets.QDialogButtonBox), "Accept" if accept else "Cancel")
+        answer(dialog, "Accept changes" if accept else "Not now")
         wait_until(qt_application, window.refresh_action.isEnabled)
 
         assert window.configuration_notice.isVisibleTo(window) is not accept
@@ -2183,7 +2180,7 @@ class TestDefaultConfiguration:
         accepted_default_configuration_path().mkdir(parents=True)
 
         window.configuration_notice.click()
-        answer(changes_dialog(window).findChild(QtWidgets.QDialogButtonBox), "Accept")
+        answer(question(window), "Accept changes")
         window.choose_placement(Placement.BOTTOM)
 
         assert len(message_texts(window)) == 1
@@ -2197,16 +2194,16 @@ class TestDefaultConfiguration:
         outcome["configuration"] = NEW_CONFIGURATION
         window = refreshed()
         window.configuration_notice.click()
-        confirmation = changes_dialog(window).findChild(QtWidgets.QDialogButtonBox)
+        confirmation = question(window)
         release = threading.Event()
         outcome["wait"] = release
         window._check_timer.timeout.emit()
         wait_until(qt_application, lambda: len(checks) == 2)
         assert not window.configuration_notice.isEnabled()
 
-        answer(confirmation, "Accept")
+        answer(confirmation, "Accept changes")
 
-        assert "busy" in question(window).text()
+        assert "busy" in dialog_text(question(window))
         release.set()
         wait_until(qt_application, window.refresh_action.isEnabled)
         assert not accepted_default_configuration_path().exists()
@@ -2220,12 +2217,12 @@ class TestDefaultConfiguration:
         outcome["configuration"] = NEW_CONFIGURATION
         window = refreshed()
         window.configuration_notice.click()
-        buttons = changes_dialog(window).findChild(QtWidgets.QDialogButtonBox)
+        buttons = question(window)
         outcome["configuration"] = replace(NEW_CONFIGURATION, content=b"# another file\n" + NEW_CONFIGURATION.content)
         window._check_timer.timeout.emit()
         wait_until(qt_application, lambda: len(checks) == 2 and window.refresh_action.isEnabled())
 
-        answer(buttons, "Accept")
+        answer(buttons, "Accept changes")
         wait_until(qt_application, lambda: len(checks) == 3 and window.refresh_action.isEnabled())
 
         assert window.configuration_notice.isVisibleTo(window)
@@ -2295,14 +2292,14 @@ def fake_download(monkeypatch: pytest.MonkeyPatch):
 
 
 def address_dialog(window: StripWindow) -> QtWidgets.QDialog:
-    dialog = changes_dialog(window)
+    dialog = question(window)
     assert dialog.findChild(QtWidgets.QLineEdit) is not None
     return dialog
 
 
 def enter_address(dialog: QtWidgets.QDialog, address: str) -> None:
     dialog.findChild(QtWidgets.QLineEdit).setText(f" {address} ")
-    answer(dialog.findChild(QtWidgets.QDialogButtonBox), "Download")
+    answer(dialog, "Download")
 
 
 class TestDefaultConfigurationAddress:
@@ -2339,12 +2336,12 @@ class TestDefaultConfigurationAddress:
         assert not window.refresh_action.isEnabled()
         release.set()
         wait_until(qt_application, window.refresh_action.isEnabled)
-        dialog = changes_dialog(window)
+        dialog = question(window)
         assert OTHER_ADDRESS in dialog_text(dialog)
         assert (download.changes.descriptions or ("same tools",))[0] in dialog_text(dialog)
         if waiting:
             assert window.configuration_notice.isVisibleTo(window)
-        answer(dialog.findChild(QtWidgets.QDialogButtonBox), "Accept" if accept else "Cancel")
+        answer(dialog, "Accept" if accept else "Cancel")
         wait_until(qt_application, window.refresh_action.isEnabled)
         update_outcome.update(configuration=None, configuration_failed=True)
         window._check_timer.timeout.emit()
@@ -2379,9 +2376,9 @@ class TestDefaultConfigurationAddress:
         dialog = address_dialog(window)
         assert dialog.findChild(QtWidgets.QLineEdit).text() == address
         assert str(error or find_address_problem(address)) in dialog_text(dialog)
-        answer(dialog.findChild(QtWidgets.QDialogButtonBox), "Facility address")
+        answer(dialog, "Facility address")
         assert dialog.findChild(QtWidgets.QLineEdit).text() == DEFAULT_CONFIGURATION_ADDRESS
-        answer(dialog.findChild(QtWidgets.QDialogButtonBox), "Cancel")
+        answer(dialog, "Cancel")
         assert downloads == [address]
         assert load_settings() == Settings()
         assert not accepted_default_configuration_path().exists()
@@ -2410,8 +2407,8 @@ class TestShippedAddress:
         if button is not None:
             assert checks == []
             box = question(window)
-            assert OTHER_ADDRESS in box.informativeText()
-            assert DEFAULT_CONFIGURATION_ADDRESS in box.informativeText()
+            assert OTHER_ADDRESS in dialog_text(box)
+            assert DEFAULT_CONFIGURATION_ADDRESS in dialog_text(box)
             if button == "close":
                 box.close()
             else:
@@ -2434,7 +2431,7 @@ class TestMessages:
         window._place_on(second, force=True)
 
         if kind == "message":
-            dialog: QtWidgets.QDialog = show_message(window, "Title", "Short", details="A long informative text. " * 20)
+            show_message(window, "Title", "Short", "A long informative text. " * 20)
         elif kind == "ask":
             ask(
                 window,
@@ -2444,7 +2441,6 @@ class TestMessages:
                 accept_text="Accept",
                 on_accept=lambda: None,
             )
-            dialog = question(window)
         elif kind == "list":
             ask_about_list(
                 window,
@@ -2452,10 +2448,10 @@ class TestMessages:
                 "Question?",
                 details="Details",
                 items=("Item 1", "Item 2"),
+                note="",
                 accept_text="Accept",
                 on_accept=lambda: None,
             )
-            dialog = changes_dialog(window)
         else:
             ask_for_text(
                 window,
@@ -2468,7 +2464,7 @@ class TestMessages:
                 accept_text="Accept",
                 on_accept=lambda _text: None,
             )
-            dialog = address_dialog(window)
+        dialog = question(window)
         qt_application.processEvents()
 
         area = second.availableGeometry()
@@ -2477,48 +2473,68 @@ class TestMessages:
         dialog.close()
         shiboken6.delete(window)
 
-    def test_show_message_uses_plain_text_by_default_and_information_stays_rich_text(
-        self, fake_installed, refreshed
-    ) -> None:
-        fake_installed(tool("xlsxpress"))
-        window = refreshed()
+    @pytest.mark.parametrize("rich", [False, True])
+    def test_copy_gives_the_whole_message_and_only_rich_text_is_formatted(self, qt_application, window, rich) -> None:
+        text = "<b>Text</b>"
+        items = [f"Item {number}" for number in range(30)]
+        dialog = show_message(window, "Title", "<b>Heading</b>", text, items=items, rich_text=rich)
 
-        plain = show_message(window, "Title", "<b>Markup</b>")
-        assert plain.textFormat() == QtCore.Qt.TextFormat.PlainText
-        plain.close()
+        QtTest.QTest.keySequence(dialog.focusWidget(), QtGui.QKeySequence.StandardKey.Copy)
 
-        window.application_buttons[1].click()
-        info = next(box for box in window.findChildren(QtWidgets.QMessageBox) if box is not plain and box.isVisible())
-        assert info.textFormat() == QtCore.Qt.TextFormat.RichText
-        assert bool(info.textInteractionFlags() & QtCore.Qt.TextInteractionFlag.TextBrowserInteraction)
+        expected = "Text" if rich else text
+        assert qt_application.clipboard().text() == "\n\n".join(["<b>Heading</b>", expected, *items])
+        labels = dialog.findChildren(QtWidgets.QLabel)
+        formats = {label.text(): label.textFormat() for label in labels}
+        assert formats["<b>Heading</b>"] == QtCore.Qt.TextFormat.PlainText
+        assert formats[text] == (QtCore.Qt.TextFormat.RichText if rich else QtCore.Qt.TextFormat.PlainText)
+
+    def test_screen_reader_gets_the_message_as_description_of_the_dialog(self, window) -> None:
+        dialog = show_message(window, "Title", "Heading", "Text")
+
+        interface = QtGui.QAccessible.queryAccessibleInterface(dialog)
+        assert interface.role() == QtGui.QAccessible.Role.Dialog
+        assert interface.text(QtGui.QAccessible.Text.Description) == "Heading\nText"
+
+    def test_long_dialog_fits_on_a_small_screen(self, window, monkeypatch: pytest.MonkeyPatch) -> None:
+        small = FakeScreen(QtCore.QRect(0, 0, 1000, 420))
+        monkeypatch.setattr(StripWindow, "screen", lambda _self: small)
+
+        dialog = show_message(window, "Title", "Heading", "Text. " * 200, items=["Item"] * 30)
+
+        assert small.availableGeometry().contains(dialog.geometry())
+
+    def test_repeated_unexpected_error_opens_no_second_message(self, window) -> None:
+        for _ in range(2):
+            report_unexpected_error(window, RuntimeError("bug"))
+
+        assert len(message_texts(window)) == 1
 
     @pytest.mark.parametrize(
-        ("text", "details", "button", "url"),
+        ("text", "items", "button", "url"),
         [
-            (TRY_AGAIN, "", "Report a problem", REPORT_URL),
-            ("Title", f"First. {TRY_AGAIN}\n\nSecond. {TRY_AGAIN}", "Report a problem", REPORT_URL),
-            (f"Report it at {ISSUES_URL} and attach", "", "Report a problem", REPORT_URL),
-            ("Title", f"described at {PRIVATE_REPOSITORIES_URL}, then", "Open instructions", PRIVATE_REPOSITORIES_URL),
-            ("Title", f"Install Git from {DOWNLOAD_URL}, then", "Get Git", DOWNLOAD_URL),
-            ("Title", f"Install uv as described at {INSTALL_URL}, then", "Get uv", INSTALL_URL),
+            (TRY_AGAIN, (), "Report a problem", REPORT_URL),
+            ("", (f"First. {TRY_AGAIN}", f"Second. {TRY_AGAIN}"), "Report a problem", REPORT_URL),
+            (f"Report it at {ISSUES_URL} and attach", (), "Report a problem", REPORT_URL),
+            (f"described at {PRIVATE_REPOSITORIES_URL}, then", (), "Open instructions", PRIVATE_REPOSITORIES_URL),
+            (f"Install Git from {DOWNLOAD_URL}, then", (), "Get Git", DOWNLOAD_URL),
+            (f"Install uv as described at {INSTALL_URL}, then", (), "Get uv", INSTALL_URL),
         ],
-        ids=["text", "details", "issues", "private-repositories", "git", "uv"],
+        ids=["text", "items", "issues", "private-repositories", "git", "uv"],
     )
-    def test_show_message_has_a_button_for_an_address(self, window, opened_urls, text, details, button, url) -> None:
-        box = show_message(window, "Title", text, details=details)
+    def test_show_message_has_a_button_for_an_address(self, window, opened_urls, text, items, button, url) -> None:
+        box = show_message(window, "Title", "Heading", text, items=items)
 
-        [address_button] = [item for item in box.buttons() if item.text() != "OK"]
-        assert address_button.text() == button
-        address_button.click()
+        assert set(dialog_buttons(box)) == {"OK", button}
+        answer(box, button)
         assert opened_urls == [url]
 
     @pytest.mark.parametrize(
         "close",
-        [QtWidgets.QMessageBox.close, lambda box: QtTest.QTest.keyClick(box, QtCore.Qt.Key.Key_Escape)],
+        [QtWidgets.QDialog.close, lambda box: QtTest.QTest.keyClick(box, QtCore.Qt.Key.Key_Escape)],
         ids=["window-x", "escape"],
     )
     def test_message_with_several_buttons_can_be_closed(self, window, close) -> None:
-        box = show_message(window, "Title", TRY_AGAIN, action=("Show log", lambda: None))
+        box = show_message(window, "Title", "Heading", TRY_AGAIN, action=("Show log", lambda: None))
 
         close(box)
 
@@ -2529,9 +2545,9 @@ class TestMessages:
 
         open_web_page(window, QtCore.QUrl(REPORT_URL))
 
-        [box] = window.findChildren(QtWidgets.QMessageBox)
-        assert REPORT_URL in box.text()
-        assert [button.text() for button in box.buttons()] == ["OK"]
+        [box] = window.findChildren(QtWidgets.QDialog)
+        assert REPORT_URL in dialog_text(box)
+        assert list(dialog_buttons(box)) == ["OK"]
 
     def test_ask_for_text_has_a_button_for_an_address_in_the_problem(self, window, opened_urls) -> None:
         ask_for_text(
@@ -2548,7 +2564,7 @@ class TestMessages:
         )
 
         [dialog] = window.findChildren(QtWidgets.QDialog)
-        next(b for b in dialog.findChildren(QtWidgets.QPushButton) if b.text() == "Report a problem").click()
+        answer(dialog, "Report a problem")
         assert opened_urls == [REPORT_URL]
         assert dialog.isVisible()
 
@@ -2559,24 +2575,15 @@ class TestSecondStart:
         self, qt_application, monkeypatch: pytest.MonkeyPatch, found: bool
     ) -> None:
         activated: list[str] = []
-        messages: list[tuple[object, str, str]] = []
+        messages: list[str] = []
         monkeypatch.setattr(app_module, "lock_instance", lambda: None)
         monkeypatch.setattr(app_module, "activate_window", lambda title: activated.append(title) or found)
         monkeypatch.setattr(app_module, "QApplication", lambda _argv: qt_application)
-        monkeypatch.setattr(
-            app_module.QMessageBox,
-            "information",
-            lambda parent, title, text: messages.append((parent, title, text)),
-        )
+        monkeypatch.setattr(app_module.MessageDialog, "run", lambda dialog: messages.append(dialog_text(dialog)))
 
         assert app_module.main() == 0
         assert activated == [TITLE]
-        if found:
-            assert messages == []
-        else:
-            assert len(messages) == 1
-            assert messages[0][:2] == (None, TITLE)
-            assert "already running" in messages[0][2]
+        assert [("already running" in message) for message in messages] == ([] if found else [True])
 
 
 class TestUvProblem:
@@ -2598,7 +2605,7 @@ class TestUvProblem:
                 texts.extend(label.text() for label in dialog.findChildren(QtWidgets.QLabel))
                 for text in buttons:
                     assert dialog.isVisible()
-                    answer(dialog.findChild(QtWidgets.QDialogButtonBox), text)
+                    answer(dialog, text)
 
             monkeypatch.setattr(sys, "excepthook", sys.excepthook)
             monkeypatch.setattr(app_module, "lock_instance", object)
@@ -2608,7 +2615,9 @@ class TestUvProblem:
             )
             monkeypatch.setattr(qt_application, "exec", lambda: 7)
             monkeypatch.setattr(app_module, "find_uv_problem", lambda: problems.pop(0))
-            monkeypatch.setattr(app_module, "show_message", lambda _parent, _title, text, _icon: messages.append(text))
+            monkeypatch.setattr(
+                app_module, "show_message", lambda _parent, _title, _heading, text, _picture=None: messages.append(text)
+            )
             monkeypatch.setattr(StripWindow, "refresh", lambda _self: None)
             QtCore.QTimer.singleShot(0, click)
             return app_module.main(), texts, messages
@@ -2620,9 +2629,13 @@ class TestUvProblem:
 
         assert code == 7
         assert qt_application.clipboard().text() == "update uv"
-        assert "was updated" in texts[0]
-        assert texts[1:3] == ["uv is too old", "Update it"]
-        assert messages == [texts[0]]
+        (updated,) = messages
+        assert "was updated" in updated
+        assert [text for text in texts if text in (updated, "uv is too old", "Update it")] == [
+            updated,
+            "uv is too old",
+            "Update it",
+        ]
 
     def test_quits_without_opening_the_strip(self, start, monkeypatch: pytest.MonkeyPatch) -> None:
         opened: list[object] = []
@@ -2639,8 +2652,8 @@ class TestFirstStart:
         """Start the launcher with command line arguments and return the messages it shows."""
         messages: list[str] = []
 
-        def show_message(_parent, _title, text, _icon=None, *, details="") -> None:
-            messages.append(f"{text}\n{details}")
+        def show_message(_parent, _title, _heading, text, _picture=None) -> None:
+            messages.append(text)
 
         def start(*arguments: str) -> list[str]:
             messages.clear()
@@ -2720,7 +2733,7 @@ class TestStartupErrors:
     def test_starts_without_log_file_and_warns_user(
         self, qt_application, monkeypatch: pytest.MonkeyPatch, message_box, user_log_directory, fake_installed
     ) -> None:
-        shown: list[tuple[str, QtWidgets.QMessageBox.Icon]] = []
+        shown: list[str] = []
 
         def raise_os_error() -> Path:
             raise OSError("denied")
@@ -2734,12 +2747,11 @@ class TestStartupErrors:
         monkeypatch.setattr(
             app_module,
             "show_message",
-            lambda _parent, _title, text, icon=QtWidgets.QMessageBox.Icon.Warning: shown.append((text, icon)),
+            lambda _parent, _title, _heading, text: shown.append(text),
         )
         fake_installed()
 
         assert app_module.main() == 0
         assert message_box == []
         assert len(shown) == 1
-        assert str(user_log_directory) in shown[0][0]
-        assert shown[0][1] == QtWidgets.QMessageBox.Icon.Warning
+        assert str(user_log_directory) in shown[0]

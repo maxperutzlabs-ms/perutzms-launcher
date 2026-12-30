@@ -1,7 +1,7 @@
 """Messages to the user, and the handling of unexpected errors.
 
-Every dialog opened by this module is centred on the available area of its
-parent widget's screen.
+Every dialog opened by this module is a `MessageDialog`, centred on the available
+area of its parent widget's screen.
 """
 
 from __future__ import annotations
@@ -13,26 +13,31 @@ from functools import partial
 from types import TracebackType
 
 import shiboken6
-from PySide6.QtCore import QSize, Qt, QThread, QUrl
-from PySide6.QtGui import QDesktopServices, QGuiApplication
+from PySide6.QtCore import QThread, QUrl
+from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
-    QLabel,
     QLineEdit,
-    QMessageBox,
-    QPlainTextEdit,
     QTextBrowser,
-    QVBoxLayout,
     QWidget,
 )
 
-from perutzms_launcher import ISSUES_URL, PRIVATE_REPOSITORIES_URL, REPORT_URL, git, uv
+from perutzms_launcher import (
+    ISSUES_URL,
+    PRIVATE_REPOSITORIES_URL,
+    REPORT_URL,
+    TITLE,
+    git,
+    uv,
+)
 from perutzms_launcher.errors import TRY_AGAIN
+from perutzms_launcher.ui.message_dialog import MessageDialog
+from perutzms_launcher.ui.signs import Sign
 
 _logger = logging.getLogger(__name__)
 
-_UNEXPECTED_ERROR_BOX = "unexpected-error"
+_UNEXPECTED_ERROR_DIALOG = "unexpected-error"
 
 _ADDRESS_BUTTONS = (
     ("Report a problem", REPORT_URL, (REPORT_URL, ISSUES_URL)),
@@ -41,37 +46,40 @@ _ADDRESS_BUTTONS = (
     ("Get uv", uv.INSTALL_URL, (uv.INSTALL_URL,)),
 )
 
-_DIALOG_SIZE = QSize(560, 420)
-_SECTION_SPACE = 12
+_WIDE = 560
+_DOCUMENT_HEIGHT = 240
 
 
 def show_message(
     parent: QWidget,
     title: str,
+    heading: str,
     text: str,
-    icon: QMessageBox.Icon = QMessageBox.Icon.Warning,
+    picture: QIcon | Sign | None = Sign.WARNING,
     *,
-    details: str = "",
+    items: Sequence[str] = (),
     rich_text: bool = False,
     action: tuple[str, Callable[[], None]] | None = None,
     address_buttons: bool = True,
-) -> QMessageBox:
+) -> MessageDialog:
     """Show a message in a dialog without waiting for the user to close it.
 
-    The dialog opens centred on the available area of `parent`'s screen. If the
-    message contains the address for reporting a problem, of the instructions for
-    private repositories, or for installing Git or uv, a button opens that page,
-    because the address in a plain text can be neither clicked nor selected.
+    If the message contains the address for reporting a problem, of the
+    instructions for private repositories, or for installing Git or uv, a button
+    opens that page, because the address in a plain text can be neither clicked nor
+    selected. Every button closes the dialog.
 
     Args:
         parent: The widget that the dialog belongs to.
-        title: Title of the dialog.
-        text: Main text of the message.
-        icon: Icon shown next to the text. Defaults to
-            `QMessageBox.Icon.Warning`.
-        details: Secondary text shown below `text`. Defaults to `''`.
-        rich_text: If True, renders `text` as rich text with clickable links.
-            Otherwise, renders it as plain text. Defaults to False.
+        title: Title of the window: the name of the launcher or of a tool.
+        heading: What happened, in a short sentence.
+        text: The message.
+        picture: Icon of a tool or a sign before the heading, or None. Defaults to
+            `Sign.WARNING`.
+        items: Texts that are shown below `text` in a box that scrolls. Defaults to
+            an empty tuple.
+        rich_text: If True, shows `text` as rich text with clickable links.
+            Otherwise, shows it as plain text. Defaults to False.
         action: Optional `(label, callback)` pair for an extra action button.
             Defaults to None.
         address_buttons: If True, adds the buttons that open the addresses in the
@@ -80,30 +88,20 @@ def show_message(
     Returns:
         The dialog, which is deleted when the user closes it.
     """
-    box = QMessageBox(icon, title, text, QMessageBox.StandardButton.Ok, parent)
-    if rich_text:
-        box.setTextFormat(Qt.TextFormat.RichText)
-        box.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
-    else:
-        box.setTextFormat(Qt.TextFormat.PlainText)
-    if details:
-        box.setInformativeText(details)
-    if action is not None:
-        label, callback = action
-        box.addButton(label, QMessageBox.ButtonRole.ActionRole).clicked.connect(
-            callback
-        )
+    dialog = MessageDialog(parent, title, heading, picture=picture)
+    dialog.add_text(text, rich=rich_text)
+    if items:
+        dialog.add_list(items)
+    actions = [] if action is None else [action]
     if address_buttons:
-        for label, callback in _address_actions(parent, f"{text}\n{details}"):
-            box.addButton(label, QMessageBox.ButtonRole.ActionRole).clicked.connect(
-                callback
-            )
-    # With several buttons, Qt finds no button for Esc and the window's X by itself.
-    box.setEscapeButton(QMessageBox.StandardButton.Ok)
-    box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-    box.adjustSize()
-    open_centred(box, parent)
-    return box
+        actions += _address_actions(parent, "\n".join((text, *items)))
+    for label, callback in actions:
+        button = dialog.add_button(label, QDialogButtonBox.ButtonRole.ActionRole)
+        button.clicked.connect(callback)
+        button.clicked.connect(dialog.accept)
+    dialog.add_button("OK", QDialogButtonBox.ButtonRole.AcceptRole, default=True)
+    dialog.open_centred()
+    return dialog
 
 
 def ask(
@@ -115,6 +113,8 @@ def ask(
     accept_text: str,
     on_accept: Callable[[], None],
     on_cancel: Callable[[], None] | None = None,
+    note: str = "",
+    picture: QIcon | None = None,
     default_cancel: bool = False,
 ) -> None:
     """Ask the user to confirm an action, without waiting for the answer.
@@ -124,34 +124,24 @@ def ask(
 
     Args:
         parent: The widget that the dialog belongs to.
-        title: Title of the dialog.
+        title: Title of the window: the name of the launcher or of a tool.
         question: The question, in a short sentence.
         details: What happens when the user accepts.
         accept_text: Text of the button that accepts, such as "Install".
         on_accept: Called when the user accepts.
         on_cancel: Called when the user cancels or closes the dialog, or None.
+        note: Something less important, shown in grey below `details`. Defaults to
+            `''`.
+        picture: Icon of the tool before the question. Defaults to None.
         default_cancel: If True, Cancel is the default button, so pressing
             Enter cancels instead of accepting. Defaults to False.
     """
-    box = QMessageBox(
-        QMessageBox.Icon.Question,
-        title,
-        question,
-        QMessageBox.StandardButton.Cancel,
-        parent,
-    )
-    box.setTextFormat(Qt.TextFormat.PlainText)
-    box.setInformativeText(details)
-    box.addButton(accept_text, QMessageBox.ButtonRole.AcceptRole).clicked.connect(
-        on_accept
-    )
-    if default_cancel:
-        box.setDefaultButton(QMessageBox.StandardButton.Cancel)
+    dialog = MessageDialog(parent, title, question, picture=picture)
+    dialog.add_text(details)
+    dialog.add_text(note, muted=True)
     if on_cancel is not None:
-        box.rejected.connect(on_cancel)
-    box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-    box.adjustSize()
-    open_centred(box, parent)
+        dialog.rejected.connect(on_cancel)
+    _open_question(dialog, accept_text, on_accept, default_cancel=default_cancel)
 
 
 def ask_about_list(
@@ -161,31 +151,32 @@ def ask_about_list(
     *,
     details: str,
     items: Sequence[str],
+    note: str,
     accept_text: str,
     on_accept: Callable[[], None],
+    cancel_text: str = "Cancel",
 ) -> None:
     """Ask the user to confirm an action that a list describes, like `ask()`.
 
-    The list is shown in a box that scrolls, so that a long list still fits on
-    the screen. All texts are shown as plain text.
+    A long list is shown in a box that scrolls, so that it still fits on the
+    screen. All texts are shown as plain text.
 
     Args:
         parent: The widget that the dialog belongs to.
-        title: Title of the dialog.
+        title: Title of the window.
         question: The question, in a short sentence.
-        details: What happens when the user accepts.
+        details: What the list is, shown above it.
         items: The list, one paragraph per item.
+        note: What happens when the user accepts, shown in grey below the list.
         accept_text: Text of the button that accepts, such as "Accept".
         on_accept: Called when the user accepts. Nothing is called on cancel.
+        cancel_text: Text of the button that cancels. Defaults to `'Cancel'`.
     """
-    listing = QPlainTextEdit("\n\n".join(items))
-    listing.setReadOnly(True)
-    dialog, _ = question_dialog(
-        parent, title, (question, details), listing, accept_text
-    )
-    dialog.accepted.connect(on_accept)
-    dialog.resize(_DIALOG_SIZE)
-    open_centred(dialog, parent)
+    dialog = MessageDialog(parent, title, question, width=_WIDE)
+    dialog.add_text(details)
+    dialog.add_list(items)
+    dialog.add_text(note, muted=True)
+    _open_question(dialog, accept_text, on_accept, cancel_text=cancel_text)
 
 
 def ask_about_document(
@@ -193,26 +184,30 @@ def ask_about_document(
     title: str,
     question: str,
     *,
-    details: str,
-    heading: str,
+    subtitle: str,
     document: str,
+    document_name: str,
+    details: str,
     accept_text: str,
+    cancel_text: str,
     on_accept: Callable[[], None],
     open_link: Callable[[QUrl], None],
 ) -> QTextBrowser:
     """Ask the user to confirm an action that a document describes, like `ask()`.
 
-    The document is shown in a box that scrolls. The question, the details and the
-    heading are shown as plain text.
+    The document is shown in a box that scrolls. The other texts are shown as
+    plain text.
 
     Args:
         parent: The widget that the dialog belongs to.
-        title: Title of the dialog.
+        title: Title of the window.
         question: The question, in a short sentence.
-        details: What happens when the user accepts.
-        heading: What the document is, shown above it.
+        subtitle: Text directly below the question.
         document: The document as Markdown.
-        accept_text: Text of the button that accepts, such as "Update".
+        document_name: What the document is, for screen readers.
+        details: What happens when the user accepts, shown below the document.
+        accept_text: Text of the button that accepts, such as "Update now".
+        cancel_text: Text of the button that cancels, such as "Not now".
         on_accept: Called when the user accepts. Nothing is called on cancel.
         open_link: Called with the address when the user clicks an `https` link
             in the document. Other links do nothing.
@@ -222,25 +217,17 @@ def ask_about_document(
         open. It is deleted when the user closes the dialog.
     """
     browser = QTextBrowser()
+    browser.setAccessibleName(document_name)
+    browser.setMinimumHeight(_DOCUMENT_HEIGHT)
     browser.setOpenLinks(False)
     browser.setMarkdown(document)
     browser.anchorClicked.connect(
         lambda url: open_link(url) if url.scheme() == "https" else None
     )
-    label = QLabel(heading)
-    label.setTextFormat(Qt.TextFormat.PlainText)
-    label.setWordWrap(True)
-    section = QWidget()
-    layout = QVBoxLayout(section)
-    layout.setContentsMargins(0, _SECTION_SPACE, 0, 0)
-    layout.addWidget(label)
-    layout.addWidget(browser)
-    dialog, _ = question_dialog(
-        parent, title, (question, details), section, accept_text
-    )
-    dialog.accepted.connect(on_accept)
-    dialog.resize(_DIALOG_SIZE)
-    open_centred(dialog, parent)
+    dialog = MessageDialog(parent, title, question, subtitle=subtitle, width=_WIDE)
+    dialog.add_widget(browser)
+    dialog.add_text(details)
+    _open_question(dialog, accept_text, on_accept, cancel_text=cancel_text)
     return browser
 
 
@@ -260,11 +247,12 @@ def ask_for_text(
     """Ask the user for a line of text, without waiting for the answer.
 
     A button labelled `default_text` fills in the default. All texts are shown
-    as plain text. An address in `problem` gets a button, as in `show_message()`.
+    as plain text. An address in `problem` gets a button, as in `show_message()`,
+    which leaves the dialog open.
 
     Args:
         parent: The widget that the dialog belongs to.
-        title: Title of the dialog.
+        title: Title of the window.
         question: The question, in a short sentence.
         details: What happens when the user accepts.
         text: The text filled in.
@@ -274,22 +262,28 @@ def ask_for_text(
         accept_text: Text of the button that accepts, such as "Download".
         on_accept: Called with the text, without spaces around it, when the user
             accepts. Nothing is called on cancel.
-        problem: What was wrong with the text entered before, shown first, or
-            None.
+        problem: What was wrong with the text entered before, shown below the
+            question with a warning sign, or None.
     """
     field = QLineEdit(text)
-    texts = (question, details) if problem is None else (problem, question, details)
-    dialog, buttons = question_dialog(parent, title, texts, field, accept_text)
-    buttons.addButton(
+    dialog = MessageDialog(
+        parent,
+        title,
+        question,
+        picture=None if problem is None else Sign.WARNING,
+        width=_WIDE,
+    )
+    dialog.add_text(problem or "")
+    dialog.add_text(details)
+    dialog.add_widget(field, grows=False)
+    dialog.add_button(
         default_text, QDialogButtonBox.ButtonRole.ResetRole
     ).clicked.connect(lambda: field.setText(default))
     for label, callback in _address_actions(parent, problem or ""):
-        buttons.addButton(
+        dialog.add_button(
             label, QDialogButtonBox.ButtonRole.ActionRole
         ).clicked.connect(callback)
-    dialog.accepted.connect(lambda: on_accept(field.text().strip()))
-    dialog.resize(_DIALOG_SIZE.width(), dialog.sizeHint().height())
-    open_centred(dialog, parent)
+    _open_question(dialog, accept_text, lambda: on_accept(field.text().strip()))
 
 
 def open_web_page(parent: QWidget, url: QUrl) -> None:
@@ -309,59 +303,11 @@ def open_url(parent: QWidget, url: QUrl, *, advice: str) -> None:
         location = url.toLocalFile() or url.toString()
         show_message(
             parent,
-            "Could not open",
+            TITLE,
+            "This could not be opened",
             f"The launcher could not open {location}. {advice}",
             address_buttons=False,
         )
-
-
-def open_centred(dialog: QDialog, parent: QWidget) -> None:
-    """Open a dialog centred on the available area of `parent`'s screen."""
-    screen = parent.screen() or QGuiApplication.primaryScreen()
-    if screen is not None:
-        area = screen.availableGeometry()
-        left = max(area.left(), area.left() + (area.width() - dialog.width()) // 2)
-        top = max(area.top(), area.top() + (area.height() - dialog.height()) // 2)
-        dialog.move(left, top)
-    dialog.open()
-
-
-def question_dialog(
-    parent: QWidget,
-    title: str,
-    texts: Sequence[str],
-    widget: QWidget,
-    accept_text: str,
-) -> tuple[QDialog, QDialogButtonBox]:
-    """Create a dialog with texts, a widget and buttons to accept and to cancel.
-
-    Args:
-        parent: The widget that the dialog belongs to.
-        title: Title of the dialog.
-        texts: Paragraphs above the widget, shown as plain text.
-        widget: The widget below the texts.
-        accept_text: Text of the button that accepts.
-
-    Returns:
-        The dialog, which is deleted when the user closes it, and its buttons.
-        Open it with `open_centred()`.
-    """
-    dialog = QDialog(parent)
-    dialog.setWindowTitle(title)
-    dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-    layout = QVBoxLayout(dialog)
-    for text in texts:
-        label = QLabel(text, dialog)
-        label.setTextFormat(Qt.TextFormat.PlainText)
-        label.setWordWrap(True)
-        layout.addWidget(label)
-    layout.addWidget(widget)
-    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel, dialog)
-    buttons.addButton(accept_text, QDialogButtonBox.ButtonRole.AcceptRole)
-    buttons.accepted.connect(dialog.accept)
-    buttons.rejected.connect(dialog.reject)
-    layout.addWidget(buttons)
-    return dialog, buttons
 
 
 def report_unexpected_error(parent: QWidget, error: BaseException) -> None:
@@ -372,14 +318,15 @@ def report_unexpected_error(parent: QWidget, error: BaseException) -> None:
     open a dialog each time.
     """
     _logger.error("Unexpected error", exc_info=error)
-    if parent.findChild(QMessageBox, _UNEXPECTED_ERROR_BOX) is None:
-        box = show_message(
+    if parent.findChild(QDialog, _UNEXPECTED_ERROR_DIALOG) is None:
+        dialog = show_message(
             parent,
-            "Unexpected problem",
-            f"Something went wrong in the launcher. {TRY_AGAIN}",
-            QMessageBox.Icon.Critical,
+            TITLE,
+            "Something went wrong in the launcher",
+            TRY_AGAIN,
+            Sign.PROBLEM,
         )
-        box.setObjectName(_UNEXPECTED_ERROR_BOX)
+        dialog.setObjectName(_UNEXPECTED_ERROR_DIALOG)
 
 
 def install_excepthook(parent: QWidget) -> None:
@@ -411,6 +358,24 @@ def install_excepthook(parent: QWidget) -> None:
             _logger.error("Unexpected error", exc_info=error)
 
     sys.excepthook = excepthook
+
+
+def _open_question(
+    dialog: MessageDialog,
+    accept_text: str,
+    on_accept: Callable[[], None],
+    *,
+    cancel_text: str = "Cancel",
+    default_cancel: bool = False,
+) -> None:
+    dialog.add_button(
+        accept_text, QDialogButtonBox.ButtonRole.AcceptRole, default=not default_cancel
+    )
+    dialog.add_button(
+        cancel_text, QDialogButtonBox.ButtonRole.RejectRole, default=default_cancel
+    )
+    dialog.accepted.connect(on_accept)
+    dialog.open_centred()
 
 
 def _address_actions(

@@ -2,16 +2,11 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import (
-    QDialog,
-    QDialogButtonBox,
-    QLabel,
-    QLineEdit,
-    QVBoxLayout,
-)
+from PySide6.QtWidgets import QDialogButtonBox, QLineEdit
 
+from perutzms_launcher.ui.message_dialog import MessageDialog
+from perutzms_launcher.ui.signs import Sign
 from perutzms_launcher.uv import INSTALL_URL, UvProblem
 
 _WIDTH = 600
@@ -31,39 +26,30 @@ def ask_to_check_again(title: str, problem: UvProblem, *, notice: str = "") -> b
     Returns:
         True if `uv` should be checked again, False if the user wants to quit.
     """
-    dialog = QDialog()
-    dialog.setWindowTitle(title)
-    layout = QVBoxLayout(dialog)
-    for text in filter(None, (notice, problem.message, problem.advice)):
-        label = QLabel(text, dialog)
-        label.setTextFormat(Qt.TextFormat.PlainText)
-        label.setWordWrap(True)
-        layout.addWidget(label)
-    command = QLineEdit(problem.command, dialog)
+    dialog = MessageDialog(
+        None,
+        title,
+        "There is a problem with uv",
+        picture=Sign.WARNING,
+        width=_WIDTH,
+    )
+    for text in (notice, problem.message, problem.advice):
+        dialog.add_text(text)
+    command = QLineEdit(problem.command)
     command.setReadOnly(True)
     command.setCursorPosition(0)
-    layout.addWidget(command)
-    link = QLabel(
+    dialog.add_widget(command, grows=False)
+    dialog.add_text(
         "If the command does not work, see "
         f'<a href="{INSTALL_URL}">how to install and update uv</a>.',
-        dialog,
+        rich=True,
     )
-    link.setWordWrap(True)
-    link.setOpenExternalLinks(True)
-    layout.addWidget(link)
-
-    buttons = QDialogButtonBox(dialog)
-    check_again = buttons.addButton(
-        "Check again", QDialogButtonBox.ButtonRole.AcceptRole
+    check_again = dialog.add_button(
+        "Check again", QDialogButtonBox.ButtonRole.AcceptRole, default=True
     )
-    check_again.setDefault(True)
     check_again.setFocus()
-    buttons.addButton(
+    dialog.add_button(
         "Copy command", QDialogButtonBox.ButtonRole.ActionRole
     ).clicked.connect(lambda: QGuiApplication.clipboard().setText(problem.command))
-    buttons.addButton("Quit", QDialogButtonBox.ButtonRole.RejectRole)
-    buttons.accepted.connect(dialog.accept)
-    buttons.rejected.connect(dialog.reject)
-    layout.addWidget(buttons)
-    dialog.resize(_WIDTH, dialog.sizeHint().height())
-    return dialog.exec() == QDialog.DialogCode.Accepted
+    dialog.add_button("Quit", QDialogButtonBox.ButtonRole.RejectRole)
+    return dialog.run()

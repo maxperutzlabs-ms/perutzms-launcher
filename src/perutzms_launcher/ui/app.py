@@ -6,7 +6,7 @@ import logging
 import sys
 from pathlib import Path
 
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QDialogButtonBox
 
 from perutzms_launcher import REPAIR_COMMAND, TITLE, __version__, system
 from perutzms_launcher.logs import configure_logging
@@ -14,14 +14,15 @@ from perutzms_launcher.self_update import restart_outcome
 from perutzms_launcher.settings import is_first_start, load_settings
 from perutzms_launcher.start import STARTUP_FAILED_EXIT_CODE
 from perutzms_launcher.system import activate_window, lock_instance
+from perutzms_launcher.ui.message_dialog import MessageDialog
 from perutzms_launcher.ui.messages import install_excepthook, show_message
 from perutzms_launcher.ui.uv_problem import ask_to_check_again
 from perutzms_launcher.ui.window import StripWindow
 from perutzms_launcher.uv import find_uv_problem
 
 _ALREADY_RUNNING = (
-    "The launcher is already running, or is finishing a task or an update. "
-    "If you don't see it, try again in a few minutes."
+    "It may also be finishing a task or an update. If you do not see it, try again "
+    "in a few minutes."
 )
 """Message when another launcher, or the self-update, holds the lock."""
 
@@ -91,7 +92,10 @@ def _run(log_file: Path | None) -> int:
         application = QApplication(sys.argv)
         application.setApplicationName(TITLE)
         _logger.info("Launcher %s not started, another one holds the lock", __version__)
-        QMessageBox.information(None, TITLE, _ALREADY_RUNNING)
+        dialog = MessageDialog(None, TITLE, "The launcher is already running")
+        dialog.add_text(_ALREADY_RUNNING)
+        dialog.add_button("OK", QDialogButtonBox.ButtonRole.AcceptRole, default=True)
+        dialog.run()
         return 0
     application = QApplication(sys.argv)
     application.setApplicationName(TITLE)
@@ -114,21 +118,21 @@ def _run(log_file: Path | None) -> int:
         show_message(
             window,
             TITLE,
-            "The launcher could not open its log file in "
-            f"{system.user_log_directory()}. "
-            "It will keep running without writing to the log.",
-            QMessageBox.Icon.Warning,
+            "The log file could not be opened",
+            f"It should be in {system.user_log_directory()}. The launcher keeps "
+            "running without writing to the log.",
         )
     window.check_shipped_address()
     window.refresh()
     if outcome is not None:
         if outcome.updated:
             _logger.info(outcome.message)
-            icon = QMessageBox.Icon.Information
+            show_message(
+                window, TITLE, "The launcher is up to date", outcome.message, None
+            )
         else:
             _logger.warning(outcome.message)
-            icon = QMessageBox.Icon.Warning
-        show_message(window, TITLE, outcome.message, icon)
+            show_message(window, TITLE, "The update did not work", outcome.message)
     elif is_first_start():
         window.explain_first_start()
     return application.exec()

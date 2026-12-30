@@ -1,4 +1,4 @@
-"""Small signs drawn with lines, for the notices of the strip and the menus."""
+"""Small signs drawn with lines, for the notices, the menus and the dialogs."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ class Sign(Enum):
 
     DETAILS = auto()
     DOCUMENTATION = auto()
+    DONE = auto()
     HELP = auto()
     INSTALL = auto()
     LOG = auto()
@@ -75,6 +76,8 @@ def sign_path(sign: Sign) -> QPainterPath:
             path.arcTo(QRectF(12, 18, 4, 4), 180, -90)
             path.lineTo(20, 18)
             return path
+        case Sign.DONE:
+            return lines([(4, 13), (9, 18), (20, 6)])
         case Sign.HELP:
             path = lines([(12, 16.5), (12, 16.7)], [(9.5, 9.5), (9.5, 9.5)])
             path.arcTo(QRectF(9.5, 7, 5, 5), 180, -246)
