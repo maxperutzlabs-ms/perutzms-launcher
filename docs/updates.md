@@ -1,0 +1,34 @@
+# Updates
+
+This page describes how the launcher updates itself and the tools, and how old a release must be before the launcher installs it.
+
+## Update the launcher
+
+When a newer version of the launcher is available, an arrow appears at the end of the strip. Click it to see what is new since your version, and confirm: the launcher closes, updates itself and starts again, and then says whether the update worked. This can take a few minutes, during which you see nothing of the launcher; don't start it yourself in that time. The launcher loads the list of changes from GitHub; if it cannot, it links to the [releases page](https://github.com/maxperutzlabs-ms/perutzms-launcher/releases) instead, and you can still update. The launcher looks for a newer version when it starts, once a day while it runs, and when you choose "Refresh" in the strip's menu.
+
+To update the launcher by hand, see [The launcher cannot update itself](https://github.com/maxperutzlabs-ms/perutzms-launcher#the-launcher-cannot-update-itself) in the README.
+
+## Update the tools
+
+The launcher looks for newer versions of the tools together with its own (see [Update the launcher](#update-the-launcher)). When a newer version of a tool is available, its icon gets a small arrow in the upper left corner, and its tooltip and information name the new version. To install it, right-click the icon and choose "Update to" that version. A new version that the launcher's release cooldown still holds back, or that needs a package that is held back, is not shown until it can be installed. For a tool from a git repository, the launcher does not check this: the new version is shown, but installing it can fail while a package that it needs is held back. "Update" is also offered when no newer version is known; it then installs one if there is one. "Update all" in the strip's menu updates every tool with a newer version, one after another, after one confirmation. If one of them cannot be updated, the others are still updated, and one message at the end names the ones that failed.
+
+If the launcher cannot check which tools are installed, a red sign appears at the end of the strip; click it to see the reason. The icons turn grey, and you cannot install, update or uninstall tools until the check works again ("Refresh" in the strip's menu checks again). Tools can still be started with a click if an earlier check has worked since the launcher was started, or if uv answered but the launcher cannot read its list; their tooltip says so. If the first check after the start fails for another reason, no tool can be started until a check works.
+
+The top of the strip's menu shows the launcher's version and says when it last looked for updates, or that it could not, for example without network. The arrows it found before stay while it runs, and it looks again the next day, or when you choose "Refresh". If it says every time that it could not look, the log names the tool, or the list of tools, and the reason, for example a private repository without a sign-in.
+
+A tool from a git repository follows the newest release tag of the repository that its definition allows, if its definition has no `tag`. A tool with a fixed `tag` in its definition has no "Update"; change its `tag` instead (see [Configuration](configuration.md)).
+
+## Release cooldown
+
+A new release of a package can be faulty or even malicious. Such a release is often noticed and removed within a few days. Therefore the launcher installs a release from PyPI only when it is at least 7 days old. This applies to every installation, reinstallation and update, to the packages that a tool needs, and to the check for updates. The launcher itself has a cooldown of 1 day. The list of tools can set the cooldown of single packages; the facility's list sets 1 day for RawTrace QC and XlsxPress.
+
+To change this, choose "Release cooldown…" in the strip's menu:
+
+- The general cooldown applies to every package without a cooldown of its own. Every cooldown can be at most 99 days. 0 days switches the protection off. With "Set no general cooldown and use uv's own settings", the launcher leaves the general cooldown to your uv settings (`uv.toml`).
+- The table shows the packages with a cooldown of their own, their defaults, and which of them you have changed. You can change the days, or add a package by its name on PyPI, for example to get the releases of a library sooner. The cooldown applies wherever the package is installed, also when another tool needs it. "Use default" brings the default back, and "Remove" removes a package that you added.
+
+When you save a change, the launcher checks for updates again.
+
+What you set in the launcher goes before your uv settings. However, an entry for a package under `exclude-newer-package` in your `uv.toml` still applies to a package that is not in the launcher's table. A tool from a git repository has no cooldown itself, but the packages that it needs do.
+
+uv remembers the cooldowns with which a tool was installed. After you remove a package from the table or choose uv's own settings, the check for updates can therefore still use the earlier cooldown for an installed tool. "Update" in the menu of the tool uses the new settings at once, and so does the check from then on.

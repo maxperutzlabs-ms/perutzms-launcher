@@ -1,6 +1,6 @@
 # Configuration
 
-The launcher shows the applications that its definition files describe. This page describes the format of these files, so that you can add your own tools or change how the facility's tools are shown.
+The launcher shows the applications that its definition files describe. This page describes the format of these files, so that you can add your own tools or change how the facility's tools are shown. It also describes [the list of tools](#the-list-of-tools) that the facility maintains, and how to install tools from [private repositories](#private-repositories).
 
 ## Definition files
 
@@ -44,7 +44,7 @@ A git source either installs exactly the release tag in `tag`, or, without `tag`
 
 To update a tool with a fixed `tag`, change its `tag`. A tool that follows the newest release tag is updated with "Update", which installs the newest release tag if it is newer than the installed one; the strip marks the tool when there is such a tag. A git source cannot have both `tag` and `version`, and a PyPI source cannot have a `url` or a `tag`.
 
-Installing from a git source needs the program [Git](https://git-scm.com/downloads). Do not put a password or access token in the `url`. For a private repository, Git must already have a sign-in for it on this computer, for example one that Git Credential Manager stored when you cloned the repository once. The launcher does not ask you to sign in: without a stored sign-in, the installation fails with a message that the repository could not be reached.
+Installing from a git source needs the program [Git](https://git-scm.com/downloads). Do not put a password or access token in the `url`. For a private repository, see [Private repositories](#private-repositories).
 
 ## Application fields
 
@@ -79,13 +79,13 @@ my-library = 0
 - A cooldown that you set for a package with "Release cooldown…" in the strip's menu replaces the one from the list of tools.
 - A package without a cooldown of its own gets the general cooldown of the launcher. However, if your uv settings (`uv.toml`) have an entry for this package in `exclude-newer-package`, uv uses that entry.
 
-Your own definition files cannot have this table: the launcher rejects a file that contains it. Set your cooldowns with "Release cooldown…" in the strip's menu instead (see [Release cooldown](https://github.com/maxperutzlabs-ms/perutzms-launcher#release-cooldown) in the README).
+Your own definition files cannot have this table: the launcher rejects a file that contains it. Set your cooldowns with "Release cooldown…" in the strip's menu instead (see [Release cooldown](updates.md#release-cooldown)).
 
 When a new version of the list of tools changes a cooldown, the launcher asks you to accept the change, as for every change of what is installed.
 
 ## Where the files are
 
-The default configuration defines the facility's public tools, for example RawTrace QC (package ID `rawtrace-qc`, application ID `gui`) and XlsxPress (package ID `xlsxpress`, application ID `cli`). The launcher comes with a copy of it and downloads the current one; once you have accepted a download, it uses that in place of its own copy (see [The list of tools](https://github.com/maxperutzlabs-ms/perutzms-launcher#the-list-of-tools) in the README). Don't change the downloaded file, since the next download replaces it; change a tool in a file of your own instead.
+The default configuration defines the facility's public tools, for example RawTrace QC (package ID `rawtrace-qc`, application ID `gui`) and XlsxPress (package ID `xlsxpress`, application ID `cli`). See [The list of tools](#the-list-of-tools) for how the launcher updates it.
 
 Your own definition files are in the folder `definitions` inside the launcher's configuration folder. On Windows, this is:
 
@@ -93,15 +93,35 @@ Your own definition files are in the folder `definitions` inside the launcher's 
 %LOCALAPPDATA%\perutzms\perutzms-launcher\definitions
 ```
 
-Create the folder if it does not exist. A definition file can have any name that ends in `.toml`, for example:
+Create the folder if it does not exist; to open it, paste its path into the address bar of File Explorer. A definition file can have any name that ends in `.toml`, for example:
 
 ```
 %LOCALAPPDATA%\perutzms\perutzms-launcher\definitions\my-tools.toml
 ```
 
-The folder may contain several definition files, and the launcher reads every file in it whose name ends in `.toml`. It ignores files with another ending, such as `my-tools.toml.txt` or `notes.md`, and files in subfolders of `definitions`. File Explorer hides the ending of some file names; to see full file names, turn on "View" > "Show" > "File name extensions".
+The folder may contain several definition files, and the launcher reads every file in it whose name ends in `.toml`. It ignores files with another ending, such as `my-tools.toml.txt` or `notes.md`, and files in subfolders of `definitions`. File Explorer hides the ending of some file names; to see full file names, turn on "View" > "Show" > "File name extensions". In Notepad, choose "All files" as the file type when you save the file, so that Notepad does not add `.txt`.
+
+After you have added or changed a file, choose "Refresh" in the strip's menu.
 
 Two of your files must not set the same field of a package to different values (see [Conflicts](#conflicts)). The launcher shows the applications of the packages of the default configuration first, then those of the packages that only your files define: file by file in alphabetical order of the file names, and within a file in the order in which the file defines them. If one of your files cannot be read or is invalid, the launcher shows the problem and ignores that file; your other files still apply.
+
+## The list of tools
+
+The facility keeps its list of tools, the default configuration, in a file on GitHub, so that it can add, change and remove tools without a new version of the launcher. The launcher comes with a copy of the list, which it shows at the first start, and downloads the current list together with its check for updates (see [Updates](updates.md)). Without network, it keeps the list that it has: the one it used last, or else its own copy.
+
+A change of names, descriptions, icons, documentation links, visibility or order applies by itself. When the list adds or removes tools, or changes what is installed or started, a notice with an "i" appears at the end of the strip. Click it to see the changes, and choose "Accept" to use the new list. Until you accept it, the launcher keeps the list in use, also its names and descriptions. An accepted change does not install, update or remove anything by itself: a new tool is shown as not installed, a tool that is installed differently from its new definition says so in its tooltip; choose "Reinstall" to apply the new definition, and an installed tool that is no longer in the list appears under "Other installed tools".
+
+To change a single tool, for example to hide it or to install a certain version, use a definition file of your own (see [Where the files are](#where-the-files-are)). Don't change the downloaded list, which the launcher keeps as `default_configuration.toml` in the folder `%LOCALAPPDATA%\perutzms\perutzms-launcher`: the next download replaces it, and your own files apply on top of whichever list is in use.
+
+To use a list of tools of your own instead of the facility's, for example one that your group maintains, choose "Tool list source…" in the strip's menu and enter the address of the file. The launcher downloads the file and shows how it differs from the list in use. Only when you accept does it use the file, and from then on it checks that address for changes. Your file replaces the facility's list completely: a tool that is not in it disappears from the strip, unless one of your definition files defines it completely. Remove your settings for tools that are not in the new list: a file that only changes such a tool, for example to hide it, makes the launcher show a message.
+
+- The file has the format of a definition file (see [Definition files](#definition-files)), and it must define each of its tools completely, without help from other files.
+- The address must start with `https://`, and anyone must be able to download the file without signing in. The launcher cannot download a file from a private repository.
+- For a file on GitHub, use the address of the file itself, not of its page: open the page of the file and click "Raw", then copy the address from the address bar.
+
+To go back to the facility's list, choose "Tool list source…" again, click "Facility address", then "Download", and accept.
+
+If a new version of the launcher downloads the facility's list from a new address, it switches to that address by itself. If you use an address of your own, it asks once whether to switch; cancelling keeps your address. Switching changes only the address: the launcher keeps the list in use until a download from the new address brings changes.
 
 ## How files are combined
 
@@ -166,3 +186,15 @@ source = "git"
 url = "https://github.com/my-group/my-tool"
 tag = "v1.2.0"
 ```
+
+## Private repositories
+
+A tool can come from a git repository instead of PyPI. Installing it needs the program [Git](https://git-scm.com/downloads). For a private repository, Git must already have a sign-in for it on your computer, because the launcher never asks you to sign in. Without one, the installation fails with a message that the repository could not be reached.
+
+Git for Windows comes with Git Credential Manager, which stores the sign-in for an address that starts with `https://`. To store it, open a new PowerShell after installing Git and clone the repository once, with the address from the definition file:
+
+```powershell
+git clone https://github.com/my-group/my-tool
+```
+
+Sign in in the window that opens. Git Credential Manager then remembers the sign-in, and you can delete the folder `my-tool` that the command created. Install the tool from the launcher afterwards.
