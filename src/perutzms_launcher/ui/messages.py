@@ -33,6 +33,7 @@ _logger = logging.getLogger(__name__)
 _UNEXPECTED_ERROR_BOX = "unexpected-error"
 
 _DIALOG_SIZE = QSize(560, 420)
+_SECTION_SPACE = 12
 
 
 def show_message(
@@ -169,6 +170,7 @@ def ask_about_document(
     title: str,
     question: str,
     details: str,
+    heading: str,
     document: str,
     accept_text: str,
     on_accept: Callable[[], None],
@@ -176,14 +178,15 @@ def ask_about_document(
 ) -> QTextBrowser:
     """Ask the user to confirm an action that a document describes, like `ask()`.
 
-    The document is shown in a box that scrolls. The question and the details are
-    shown as plain text.
+    The document is shown in a box that scrolls. The question, the details and the
+    heading are shown as plain text.
 
     Args:
         parent: The widget that the dialog belongs to.
         title: Title of the dialog.
         question: The question, in a short sentence.
         details: What happens when the user accepts.
+        heading: What the document is, shown above it.
         document: The document as Markdown.
         accept_text: Text of the button that accepts, such as "Update".
         on_accept: Called when the user accepts. Nothing is called on cancel.
@@ -200,8 +203,16 @@ def ask_about_document(
     browser.anchorClicked.connect(
         lambda url: open_link(url) if url.scheme() == "https" else None
     )
+    label = QLabel(heading)
+    label.setTextFormat(Qt.TextFormat.PlainText)
+    label.setWordWrap(True)
+    section = QWidget()
+    layout = QVBoxLayout(section)
+    layout.setContentsMargins(0, _SECTION_SPACE, 0, 0)
+    layout.addWidget(label)
+    layout.addWidget(browser)
     dialog, _ = _question_dialog(
-        parent, title, (question, details), browser, accept_text
+        parent, title, (question, details), section, accept_text
     )
     dialog.accepted.connect(on_accept)
     dialog.resize(_DIALOG_SIZE)

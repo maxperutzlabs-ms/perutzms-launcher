@@ -1427,10 +1427,12 @@ class TestSelfUpdate:
         window = refreshed()
 
         window.update_notice.click()
-        browser = changes_dialog(window).findChild(QtWidgets.QTextBrowser)
+        dialog = changes_dialog(window)
+        browser = dialog.findChild(QtWidgets.QTextBrowser)
         wait_until(qt_application, lambda: expected in browser.toPlainText())
 
         assert requested == [CHANGELOG_ADDRESS]
+        assert "Changelog" in dialog_text(dialog)
         assert "First release" not in browser.toPlainText()
         for link in (*links, "file:///C:/file.txt"):
             browser.anchorClicked.emit(QtCore.QUrl(link))

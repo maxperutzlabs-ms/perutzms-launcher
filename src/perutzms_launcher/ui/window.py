@@ -1009,6 +1009,7 @@ class StripWindow(QWidget):
             "few minutes, and you see nothing of it meanwhile. Do not start the "
             "launcher yourself in that time. Applications that you started from "
             "the launcher keep running.",
+            "Changelog: the changes that this update brings",
             "Loading what is new…",
             "Update",
             self._start_self_update,
