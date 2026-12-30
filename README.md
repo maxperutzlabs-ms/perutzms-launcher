@@ -202,4 +202,4 @@ Issues are public and the log file contains your Windows user name, the names an
    uv tool uninstall perutzms-launcher
    ```
 
-Your definition files, settings and log files stay in the folder `%LOCALAPPDATA%\perutzms\perutzms-launcher`; delete it if you don't need them anymore.
+Your definition files, settings, log files and the downloaded icons stay in the folder `%LOCALAPPDATA%\perutzms\perutzms-launcher`; delete it if you don't need them anymore.

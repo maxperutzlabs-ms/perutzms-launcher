@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import logging
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
@@ -89,6 +90,7 @@ from perutzms_launcher.system import (
     disable_autostart,
     enable_autostart,
 )
+from perutzms_launcher.tool_icons import download_icons
 from perutzms_launcher.ui.about_page import AboutPage
 from perutzms_launcher.ui.application_button import Activity, ApplicationButton
 from perutzms_launcher.ui.colors import LINE_STYLE, current_colors
@@ -125,6 +127,8 @@ from perutzms_launcher.ui.tools_page import OtherTool, ToolsPage
 from perutzms_launcher.ui.update_card import UpdateCard
 from perutzms_launcher.ui.worker import run_in_background
 from perutzms_launcher.updates import CHECK_INTERVAL, UpdateCheck, check_for_updates
+
+_logger = logging.getLogger(__name__)
 
 _STATE_TEXT = {
     PackageState.INSTALLED: "Installed",
@@ -381,6 +385,8 @@ class StripWindow(QWidget):
         self._checking = False
         self._downloading = False
         self._check_due = True
+        self._icons_due = False
+        self._downloading_icons = False
         self._asking_for_address = False
         self._dialogs_before_card = 0
         self._known: UpdateCheck | None = None
@@ -1215,11 +1221,42 @@ class StripWindow(QWidget):
         self._checked_at = datetime.now()
         self._forget_outdated_check()
         self._checking = False
+        self._icons_due = True
         self._show_known_updates()
         if configuration_applied:
             self.refresh()
         else:
+            self._download_due_icons()
             self._start_due_check()
+
+    def _download_due_icons(self) -> None:
+        if (
+            not self._icons_due
+            or self._closing
+            or self._downloading_icons
+            or self._state is None
+        ):
+            return
+        self._icons_due = False
+        self._downloading_icons = True
+        run_in_background(
+            self,
+            partial(
+                download_icons,
+                [application.application for application in self._state.applications],
+            ),
+            lambda _changed: self._icon_download_finished(),
+            self._icon_download_failed,
+            finish_on_quit=False,
+        )
+
+    def _icon_download_failed(self, error: Exception) -> None:
+        _logger.error("Icons not downloaded", exc_info=error)
+        self._icon_download_finished()
+
+    def _icon_download_finished(self) -> None:
+        self._downloading_icons = False
+        self._download_due_icons()
 
     def _show_known_updates(self) -> None:
         update = self._launcher_update()
@@ -1425,6 +1462,7 @@ class StripWindow(QWidget):
             )
             self._known = replace(self._known, configuration=None)
         self.configuration_notice.setVisible(False)
+        self._icons_due = True
         self.refresh()
 
     def _answer_address_question(self, *, switch: bool) -> None:
@@ -1552,6 +1590,7 @@ class StripWindow(QWidget):
         self._refreshing = False
         self._retrying = False
         self._update_availability()
+        self._download_due_icons()
         self._start_due_check()
 
     def _update_availability(self) -> None:

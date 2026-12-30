@@ -166,6 +166,28 @@ def fake_update(monkeypatch: pytest.MonkeyPatch):
     return calls, outcome
 
 
+@pytest.fixture(autouse=True)
+def icon_downloads(monkeypatch: pytest.MonkeyPatch):
+    """Replace the download of the icons, which runs after each check for updates.
+
+    The calls are the names of the applications whose icons are downloaded. The outcome takes `wait`, an event the
+    download waits for, and `error`, the exception to raise.
+    """
+    calls: list[list[str]] = []
+    outcome: dict[str, object] = {}
+
+    def download_icons(applications) -> bool:
+        calls.append([application.name for application in applications])
+        if "wait" in outcome:
+            outcome["wait"].wait(5)
+        if "error" in outcome:
+            raise outcome["error"]
+        return True
+
+    monkeypatch.setattr(window_module, "download_icons", download_icons)
+    return calls, outcome
+
+
 @pytest.fixture
 def window(qt_application, monkeypatch: pytest.MonkeyPatch) -> Iterator[StripWindow]:
     window = StripWindow()
@@ -2463,6 +2485,52 @@ NEW_CONFIGURATION = DownloadedConfiguration(
 
 
 NAMES_CHANGED = replace(NEW_CONFIGURATION, changes=ConfigurationChanges(False, (DEMO_CHANGE,)))
+
+
+class TestIconDownload:
+    def test_runs_once_after_each_check_and_leaves_the_strip_usable(
+        self, qt_application, fake_installed, fake_update, refreshed, icon_downloads
+    ) -> None:
+        fake_installed()
+        calls, outcome = icon_downloads
+        release = outcome["wait"] = threading.Event()
+
+        window = refreshed()
+        wait_until(qt_application, lambda: len(calls) == 1)
+        assert window.refresh_action.isEnabled()
+        refreshed()
+        assert len(calls) == 1
+        window._check_timer.timeout.emit()
+        wait_until(qt_application, window.refresh_action.isEnabled)
+        assert len(calls) == 1
+        release.set()
+        wait_until(qt_application, lambda: len(calls) == 2)
+
+        assert calls == [["RawTrace QC", "XlsxPress"]] * 2
+
+    @pytest.mark.parametrize("confirm", [True, False])
+    def test_includes_the_tools_of_a_new_list(
+        self, qt_application, fake_installed, fake_update, refreshed, icon_downloads, confirm
+    ) -> None:
+        fake_installed()
+        fake_update[1]["configuration"] = NEW_CONFIGURATION if confirm else NAMES_CHANGED
+        window = refreshed()
+        if confirm:
+            window.configuration_notice.click()
+            answer(question(window), "Accept changes")
+
+        wait_until(qt_application, lambda: ["Demo", "Demo CLI"] in icon_downloads[0])
+
+    def test_unexpected_error_is_logged_and_not_shown(
+        self, qt_application, fake_installed, refreshed, icon_downloads, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        fake_installed()
+        icon_downloads[1]["error"] = RuntimeError("bug")
+
+        window = refreshed()
+        wait_until(qt_application, lambda: "bug" in caplog.text)
+
+        assert message_texts(window) == []
 
 
 class TestDefaultConfiguration:
