@@ -34,6 +34,7 @@ from perutzms_launcher.reconcile import PackageStatus
 from perutzms_launcher.settings import (
     DEFAULT_CONFIGURATION_ADDRESS,
     Behaviour,
+    IconSize,
     Placement,
     Settings,
     find_address_problem,
@@ -54,7 +55,7 @@ from perutzms_launcher.ui import window as window_module
 from perutzms_launcher.ui.application_button import Activity
 from perutzms_launcher.ui.card import CardRow
 from perutzms_launcher.ui.colors import DARK, LIGHT
-from perutzms_launcher.ui.icons import ICON_SIZE, application_icon, initials_picture
+from perutzms_launcher.ui.icons import ICON_SIZE, LARGE_ICON_SIZE, application_icon, initials_picture
 from perutzms_launcher.ui.messages import (
     ask,
     ask_about_changes,
@@ -458,6 +459,40 @@ class TestStripWindow:
             assert window.x() == area.left() + (area.width() - window.width()) // 2
             assert window.y() + window.height() == area.top() + area.height()
         shiboken6.delete(window)
+
+    @pytest.mark.parametrize("placement", [Placement.RIGHT, Placement.BOTTOM])
+    def test_large_icons_chosen_in_the_settings_window_enlarge_the_strip_at_its_place(
+        self, qt_application, fake_installed, refreshed, window, placement
+    ) -> None:
+        fake_installed()
+        window.choose_placement(placement)
+        window.show()
+        refreshed()
+        medium = window.size()
+        notice, line = window.configuration_notice, window._separator
+        medium_notice = (notice.iconSize().width(), notice.font().pixelSize(), max(line.size().toTuple()))
+
+        window.settings_window.general.icon_size_buttons[IconSize.LARGE].click()
+        wait_until(qt_application, lambda: window.size() != medium)
+
+        button = window.application_buttons[0]
+        expected = application_icon(
+            initials_picture("RawTrace QC", LARGE_ICON_SIZE), Badge.NOT_INSTALLED, size=LARGE_ICON_SIZE
+        )
+        size = button.iconSize()
+        assert size == QtCore.QSize(LARGE_ICON_SIZE, LARGE_ICON_SIZE)
+        assert button.icon().pixmap(size).toImage() == expected.pixmap(size).toImage()
+        assert window.menu_button.size() == size
+        large_notice = (notice.iconSize().width(), notice.font().pixelSize(), max(line.size().toTuple()))
+        assert all(large > before for large, before in zip(large_notice, medium_notice, strict=True))
+        area = window.screen().availableGeometry()
+        if placement == Placement.RIGHT:
+            assert window.geometry().right() == area.right()
+            assert abs(window.geometry().center().y() - area.center().y()) <= 1
+        else:
+            assert window.geometry().bottom() == area.bottom()
+            assert abs(window.geometry().center().x() - area.center().x()) <= 1
+        assert load_settings().icon_size is IconSize.LARGE
 
     def test_behaviour_chosen_in_the_settings_window_sets_on_top_for_edge_placements_only(
         self, qt_application, fake_installed

@@ -6,6 +6,7 @@
 
 - "Open folder" on the page "Tools" of the settings opens the folder for your own definition files, and creates it if it does not exist.
 - "Help & documentation" in the strip's menu opens the launcher's documentation on GitHub, which also has the troubleshooting section.
+- "Icon size" on the page "General" of the settings makes the icons in the strip larger, together with their badges and the notices.
 - At the first start, a message explains where the strip is, how to get it back when other windows cover it, and what the settings offer, and a button opens them. If you have used the launcher before but never changed a setting, you see the message once, too.
 
 ### Changed

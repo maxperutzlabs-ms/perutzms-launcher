@@ -10,6 +10,7 @@ from perutzms_launcher.errors import SettingsError
 from perutzms_launcher.settings import (
     DEFAULT_CONFIGURATION_ADDRESS,
     Behaviour,
+    IconSize,
     Placement,
     Settings,
     follow_shipped_address,
@@ -48,6 +49,7 @@ class TestLoadSettings:
             b'package_cooldowns = {"no name" = 3}\n',
             b"package_cooldowns = {xlsxpress = 1.5}\n",
             b"postponed_update = 3\n",
+            b'icon_size = "huge"\n',
         ],
         ids=[
             "invalid-toml",
@@ -67,6 +69,7 @@ class TestLoadSettings:
             "invalid-package-name",
             "wrong-package-cooldown-type",
             "wrong-postponed-update-type",
+            "unknown-icon-size",
         ],
     )
     def test_unreadable_file_or_invalid_value_gives_defaults_and_is_logged(
@@ -98,6 +101,7 @@ class TestSaveSettings:
             "LF27T450F:SN000001",
             behaviour,
             postponed_update="2.0",
+            icon_size=IconSize.LARGE,
         )
 
         save_settings(settings)
@@ -119,7 +123,8 @@ class TestSaveSettings:
 
         save_settings(load_settings())
 
-        assert settings_file.read_text(encoding="utf-8") == 'placement = "window"\nbehaviour = "normal"\n'
+        saved = settings_file.read_text(encoding="utf-8")
+        assert saved == 'placement = "window"\nbehaviour = "normal"\nicon_size = "medium"\n'
 
     def test_failed_write_raises_is_logged_and_keeps_the_old_file(
         self, settings_file: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture

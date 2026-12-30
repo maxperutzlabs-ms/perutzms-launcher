@@ -64,6 +64,13 @@ class Behaviour(StrEnum):
     """Stay above other windows, collapsed to an edge line until hovered."""
 
 
+class IconSize(StrEnum):
+    """How large the icons in the strip are."""
+
+    MEDIUM = "medium"
+    LARGE = "large"
+
+
 @dataclass(frozen=True)
 class Settings:
     """The launcher's settings.
@@ -88,6 +95,7 @@ class Settings:
             by canonical package name. Holds only what the user has set.
         postponed_update: The version of the launcher for which the user chose
             "Later", or None.
+        icon_size: How large the icons in the strip are.
     """
 
     placement: Placement = Placement.LEFT
@@ -98,6 +106,7 @@ class Settings:
     cooldown: int | None = DEFAULT_COOLDOWN
     package_cooldowns: Mapping[str, int] = field(default_factory=dict)
     postponed_update: str | None = None
+    icon_size: IconSize = IconSize.MEDIUM
 
     @property
     def default_configuration_address_in_use(self) -> str:
@@ -209,6 +218,16 @@ def load_settings() -> Settings:
             path,
         )
         postponed_update = None
+    try:
+        icon_size = IconSize(data.get("icon_size", IconSize.MEDIUM))
+    except ValueError:
+        _logger.warning(
+            "Invalid icon size %r in settings file %s, using %r",
+            data["icon_size"],
+            path,
+            IconSize.MEDIUM.value,
+        )
+        icon_size = IconSize.MEDIUM
     return Settings(
         placement=placement,
         default_configuration_address=address,
@@ -218,6 +237,7 @@ def load_settings() -> Settings:
         cooldown=cooldown,
         package_cooldowns=_read_package_cooldowns(data, path),
         postponed_update=postponed_update,
+        icon_size=icon_size,
     )
 
 
@@ -238,6 +258,7 @@ def save_settings(settings: Settings) -> None:
     data: dict[str, Any] = {
         "placement": settings.placement.value,
         "behaviour": settings.behaviour.value,
+        "icon_size": settings.icon_size.value,
     }
     if settings.default_configuration_address is not None:
         data["default_configuration_address"] = settings.default_configuration_address

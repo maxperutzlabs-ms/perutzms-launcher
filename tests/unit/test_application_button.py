@@ -22,15 +22,23 @@ def qt_application():
 def sides_with_line(button: ApplicationButton) -> int:
     image = button.grab().toImage()
     color = current_colors().starting
-    return sum(image.pixelColor(x, y) == color for x, y in ((30, 5), (30, 54), (5, 30), (54, 30)))
+    middle = button.width() // 2
+    near = middle - button.iconSize().width() // 2 - 1
+    far = button.width() - 1 - near
+    points = ((middle, near), (middle, far), (near, middle), (far, middle))
+    return sum(image.pixelColor(x, y) == color for x, y in points)
 
 
 class TestApplicationButton:
+    @pytest.mark.parametrize("icon_size", [48, 64])
     @pytest.mark.parametrize("animated", [True, False])
-    def test_line_moves_only_if_animations_are_enabled(self, monkeypatch: pytest.MonkeyPatch, animated: bool) -> None:
+    def test_line_runs_around_the_icon_and_moves_only_if_animations_are_enabled(
+        self, monkeypatch: pytest.MonkeyPatch, animated: bool, icon_size: int
+    ) -> None:
         monkeypatch.setattr(button_module, "animations_enabled", lambda: animated)
         button = ApplicationButton()
-        button.setFixedSize(QtCore.QSize(60, 60))
+        button.setIconSize(QtCore.QSize(icon_size, icon_size))
+        button.setFixedSize(QtCore.QSize(80, 80))
 
         button.show_activity(Activity.STARTING)
 

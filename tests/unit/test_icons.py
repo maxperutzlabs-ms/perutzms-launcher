@@ -12,7 +12,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from perutzms_launcher.ui import icons as icons_module
 from perutzms_launcher.ui.colors import DARK, LIGHT, Colors
-from perutzms_launcher.ui.icons import ICON_SIZE, application_icon
+from perutzms_launcher.ui.icons import ICON_SIZE, LARGE_ICON_SIZE, application_icon, scaled
 from PySide6 import QtGui, QtWidgets
 
 NAVY = "#003a5d"
@@ -32,8 +32,8 @@ def tool_picture(background: str) -> QtGui.QImage:
     return picture
 
 
-def image(icon: QtGui.QIcon, mode: QtGui.QIcon.Mode = QtGui.QIcon.Mode.Normal) -> QtGui.QImage:
-    return icon.pixmap(ICON_SIZE, ICON_SIZE, mode).toImage().convertToFormat(QtGui.QImage.Format.Format_ARGB32)
+def image(icon: QtGui.QIcon, mode: QtGui.QIcon.Mode = QtGui.QIcon.Mode.Normal, size: int = ICON_SIZE) -> QtGui.QImage:
+    return icon.pixmap(size, size, mode).toImage().convertToFormat(QtGui.QImage.Format.Format_ARGB32)
 
 
 def without_color(icon: QtGui.QIcon, strip_color: str) -> QtGui.QImage:
@@ -60,13 +60,17 @@ class TestApplicationIcon:
 
         assert all(a != b for a, b in combinations(images, 2))
 
+    @pytest.mark.parametrize("size", [ICON_SIZE, LARGE_ICON_SIZE])
     @pytest.mark.parametrize("badge", list(Badge))
-    def test_gap_between_picture_and_badge_is_transparent(self, badge: Badge) -> None:
-        result = image(application_icon(tool_picture("white"), badge))
+    def test_gap_between_picture_and_badge_is_transparent(self, badge: Badge, size: int) -> None:
+        result = image(application_icon(tool_picture("white"), badge, size=size), size=size)
 
-        assert result.pixelColor(30, 30).alpha() < 10
-        assert result.pixelColor(24, 24).alpha() > 0
-        assert result.pixelColor(38, 29).alpha() > 200
+        def alpha(x: int, y: int) -> int:
+            return result.pixelColor(scaled(x, size), scaled(y, size)).alpha()
+
+        assert alpha(30, 30) < 10
+        assert alpha(24, 24) > 0
+        assert alpha(38, 29) > 200
 
     @pytest.mark.parametrize(("background", "outlined"), [("white", True), (NAVY, True), ("transparent", False)])
     def test_only_a_picture_that_fills_its_square_gets_an_outline(self, background: str, outlined: bool) -> None:

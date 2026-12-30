@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QPainter, QPainterPath, QPaintEvent
+from PySide6.QtGui import QFont, QPainter, QPainterPath, QPaintEvent
 from PySide6.QtWidgets import (
     QMenu,
     QStyle,
@@ -14,10 +14,11 @@ from PySide6.QtWidgets import (
 )
 
 from perutzms_launcher.ui.colors import current_colors
+from perutzms_launcher.ui.icons import ICON_SIZE
 
 _NAME = "Menu"
 _DOT_OFFSET = QPointF(10, -9)
-"""Center of the dot, seen from the center of the button."""
+"""Center of the dot, seen from the center of a button for medium icons."""
 _DOT_RADIUS = 5
 _DOT_GAP = 2
 
@@ -33,11 +34,26 @@ class MenuButton(QToolButton):
     def __init__(self, parent: QWidget, menu: QMenu) -> None:
         super().__init__(parent)
         self._news = ""
+        self._scale = 1.0
+        self._medium_font = self.font()
         self.setText("☰")
         self.setAutoRaise(True)
         self.setMenu(menu)
         self.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.set_news("")
+
+    def set_icon_size(self, size: int) -> None:
+        """Make the button as large as an icon; its sign and dot grow with it.
+
+        Args:
+            size: Width and height of the icons in the strip, in pixels.
+        """
+        self._scale = size / ICON_SIZE
+        self.setFixedSize(size, size)
+        font = QFont(self._medium_font)
+        font.setPointSizeF(font.pointSizeF() * self._scale)
+        self.setFont(font)
+        self.update()
 
     def set_news(self, news: str) -> None:
         """Show or remove the dot.
@@ -55,8 +71,9 @@ class MenuButton(QToolButton):
         if not self._news:
             super().paintEvent(event)
             return
-        center = QRectF(self.rect()).center() + _DOT_OFFSET
-        gap = _DOT_RADIUS + _DOT_GAP
+        center = QRectF(self.rect()).center() + _DOT_OFFSET * self._scale
+        radius = _DOT_RADIUS * self._scale
+        gap = radius + _DOT_GAP * self._scale
         outside = QPainterPath()
         outside.addRect(QRectF(self.rect()))
         outside.addEllipse(center, gap, gap)
@@ -69,5 +86,5 @@ class MenuButton(QToolButton):
         painter.setClipping(False)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(current_colors().text)
-        painter.drawEllipse(center, _DOT_RADIUS, _DOT_RADIUS)
+        painter.drawEllipse(center, radius, radius)
         painter.end()

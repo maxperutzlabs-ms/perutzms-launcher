@@ -12,9 +12,10 @@ from PySide6.QtWidgets import QMenu, QToolButton, QWidget
 
 from perutzms_launcher.system import animations_enabled
 from perutzms_launcher.ui.colors import current_colors
+from perutzms_launcher.ui.icons import scaled
 
-_LINE_SIZE = 50
-"""Width and height of the line, between the centres of its strokes, in pixels."""
+_LINE_DISTANCE = 1
+"""Space between the icon and the centre of the line, in pixels."""
 _LINE_RADIUS = 12
 _LINE_WIDTH = 3
 _TRACK_OPACITY = 0.25
@@ -39,7 +40,7 @@ class ApplicationButton(QToolButton):
     The line is grey during a change and green during a start. Its position
     follows the clock, so it moves on without a jump when the strip replaces the
     button by a new one. If the user has switched off animations in Windows, the
-    line is closed and stands still.
+    line is closed and stands still. Its size follows the size of the icon.
 
     A right-click opens a menu with the actions of the button. The menu closes
     when the button is deleted.
@@ -89,31 +90,30 @@ class ApplicationButton(QToolButton):
         color = (
             colors.starting if self.activity is Activity.STARTING else colors.neutral
         )
+        icon_size = self.iconSize().width()
+        size = icon_size + 2 * _LINE_DISTANCE
+        radius = scaled(_LINE_RADIUS, icon_size)
+        width = scaled(_LINE_WIDTH, icon_size)
+        line = QRectF(0, 0, size, size)
+        line.moveCenter(QRectF(self.rect()).center())
+        pen = QPen(color, width)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         if self._frame_timer.isActive():
             track = QColor(colors.neutral)
             track.setAlphaF(_TRACK_OPACITY)
-            self._draw_line(painter, QPen(track, _LINE_WIDTH))
-            self._draw_line(painter, _moving_pen(color))
-        else:
-            self._draw_line(painter, QPen(color, _LINE_WIDTH))
+            painter.setPen(QPen(track, width))
+            painter.drawRoundedRect(line, radius, radius)
+            _make_moving(pen, 4 * (size - 2 * radius) + 2 * math.pi * radius)
+        painter.setPen(pen)
+        painter.drawRoundedRect(line, radius, radius)
         painter.end()
 
-    def _draw_line(self, painter: QPainter, pen: QPen) -> None:
-        line = QRectF(0, 0, _LINE_SIZE, _LINE_SIZE)
-        line.moveCenter(QRectF(self.rect()).center())
-        painter.setPen(pen)
-        painter.drawRoundedRect(line, _LINE_RADIUS, _LINE_RADIUS)
 
-
-def _moving_pen(color: QColor) -> QPen:
+def _make_moving(pen: QPen, length: float) -> None:
+    """Let the pen draw only the moving part of a closed line of this length."""
     # Dash lengths and offsets are in units of the pen's width.
-    length = (
-        4 * (_LINE_SIZE - 2 * _LINE_RADIUS) + 2 * math.pi * _LINE_RADIUS
-    ) / _LINE_WIDTH
-    pen = QPen(color, _LINE_WIDTH)
+    length /= pen.widthF()
     pen.setCapStyle(Qt.PenCapStyle.RoundCap)
     pen.setDashPattern([_MOVING_PART * length, (1 - _MOVING_PART) * length])
     pen.setDashOffset(-(time.monotonic() / _ROUND_TIME % 1) * length)
-    return pen

@@ -69,6 +69,7 @@ from perutzms_launcher.self_update import start_update
 from perutzms_launcher.settings import (
     DEFAULT_CONFIGURATION_ADDRESS,
     Behaviour,
+    IconSize,
     Placement,
     Settings,
     follow_shipped_address,
@@ -94,7 +95,13 @@ from perutzms_launcher.ui.colors import LINE_STYLE, current_colors
 from perutzms_launcher.ui.cooldowns import CooldownPage
 from perutzms_launcher.ui.details import DetailsDialog
 from perutzms_launcher.ui.done_notice import DoneNotice
-from perutzms_launcher.ui.icons import ICON_SIZE, application_icon, initials_picture
+from perutzms_launcher.ui.icons import (
+    ICON_SIZE,
+    LARGE_ICON_SIZE,
+    application_icon,
+    initials_picture,
+    scaled,
+)
 from perutzms_launcher.ui.menu_button import MenuButton
 from perutzms_launcher.ui.menu_header import MenuHeader
 from perutzms_launcher.ui.messages import (
@@ -231,6 +238,8 @@ _AUTO_HIDE_LIGHT = QColor(240, 240, 240)
 _TITLE_BAR_HEIGHT = 40
 """Height in pixels kept free for a title bar, which Qt knows only later."""
 
+_ICON_PIXELS = {IconSize.MEDIUM: ICON_SIZE, IconSize.LARGE: LARGE_ICON_SIZE}
+
 _SEPARATOR_LENGTH = 40
 
 _MENU_SIGN_SIZE = 16
@@ -344,8 +353,8 @@ class StripWindow(QWidget):
     depend on them and checks again.
 
     Args:
-        settings: The launcher's settings; the placement, screen and behaviour
-            are taken from them.
+        settings: The launcher's settings; the placement, screen, behaviour
+            and icon size are taken from them.
 
     Attributes:
         launched: The launched applications that may still run. Finished ones
@@ -454,7 +463,6 @@ class StripWindow(QWidget):
         self.quit_action = self.menu.addAction("Quit")
         self.quit_action.triggered.connect(QApplication.quit)
         self.menu_button = MenuButton(self, self.menu)
-        self.menu_button.setFixedSize(ICON_SIZE, ICON_SIZE)
         self.menu_button.setStyleSheet(_NO_MENU_INDICATOR)
         self._layout.addWidget(self.menu_button, alignment=Qt.AlignmentFlag.AlignCenter)
 
@@ -464,6 +472,7 @@ class StripWindow(QWidget):
                 on_placement=self.choose_placement,
                 on_screen=lambda index: self.choose_screen(self._screens[index]),
                 on_behaviour=self.choose_behaviour,
+                on_icon_size=self.choose_icon_size,
                 on_autostart=self._set_autostart,
             ),
             tools=ToolsPage(
@@ -512,13 +521,13 @@ class StripWindow(QWidget):
         self._hide_timer.setSingleShot(True)
         self._hide_timer.timeout.connect(self._try_collapse)
 
+        self._apply_icon_size()
         self._apply_placement(screen=self._configured_screen())
         application = cast(QGuiApplication, QGuiApplication.instance())
         application.screenAdded.connect(self._screen_added)
         application.screenRemoved.connect(self._screen_removed)
         application.styleHints().colorSchemeChanged.connect(self._update_availability)
         application.styleHints().colorSchemeChanged.connect(self._draw_signs)
-        self._draw_signs()
 
     def choose_placement(self, placement: Placement) -> None:
         """Show the strip at another place, and save it in the settings.
@@ -544,6 +553,19 @@ class StripWindow(QWidget):
         self._settings = replace(self._settings, behaviour=behaviour)
         visible = self.isVisible()
         self._apply_placement(show=visible)
+        self._save_settings()
+
+    def choose_icon_size(self, icon_size: IconSize) -> None:
+        """Change how large the icons in the strip are, and save it.
+
+        Args:
+            icon_size: The size.
+        """
+        if icon_size == self._settings.icon_size:
+            return
+        self._settings = replace(self._settings, icon_size=icon_size)
+        self._apply_icon_size()
+        self._update_settings_window()
         self._save_settings()
 
     def choose_screen(self, screen: QScreen) -> None:
@@ -762,11 +784,7 @@ class StripWindow(QWidget):
             )
             self._layout.setDirection(direction)
             self._application_layout.setDirection(direction)
-            self._separator.setFixedSize(
-                QSize(_SEPARATOR_LENGTH, 1)
-                if direction == QBoxLayout.Direction.TopToBottom
-                else QSize(1, _SEPARATOR_LENGTH)
-            )
+            self._resize_separator()
             self.adjustSize()
             if screen is not None:
                 self._place_on(screen, force=True)
@@ -779,6 +797,30 @@ class StripWindow(QWidget):
         self._update_settings_window()
         if self.settings_window.isVisible():
             self.settings_window.bring_to_front()
+
+    def _apply_icon_size(self) -> None:
+        """Give everything in the strip the size from the settings.
+
+        The strip then changes its own size, and stays at its place.
+        """
+        size = _ICON_PIXELS[self._settings.icon_size]
+        for button in self.application_buttons:
+            button.setIconSize(QSize(size, size))
+        sign_size = scaled(_NOTICE_SIGN_SIZE, size)
+        for notice in (self.uv_notice, self.problems_notice, self.configuration_notice):
+            notice.setIconSize(QSize(sign_size, sign_size))
+            font = notice.font()
+            font.setPixelSize(scaled(_NOTICE_FONT_SIZE, size))
+            notice.setFont(font)
+        self.menu_button.set_icon_size(size)
+        self._resize_separator()
+        self._draw_signs()
+        self._update_availability()
+
+    def _resize_separator(self) -> None:
+        length = scaled(_SEPARATOR_LENGTH, _ICON_PIXELS[self._settings.icon_size])
+        vertical = self._layout.direction() == QBoxLayout.Direction.TopToBottom
+        self._separator.setFixedSize(*((length, 1) if vertical else (1, length)))
 
     def _auto_hides(self) -> bool:
         return (
@@ -901,6 +943,7 @@ class StripWindow(QWidget):
                     ),
                     -1,
                 ),
+                icon_size=self._settings.icon_size,
                 autostart=autostart_enabled(),
                 autostart_problem=_CHECKING_TOOLS
                 if self._state is None
@@ -1526,7 +1569,9 @@ class StripWindow(QWidget):
             self._state.applications, self.application_buttons, strict=True
         ):
             activity = self._activity(application)
-            button.setIcon(_icon(application, activity))
+            button.setIcon(
+                _icon(application, activity, _ICON_PIXELS[self._settings.icon_size])
+            )
             button.show_activity(activity)
             button.setToolTip(_tooltip(application, self._activity_text(activity)))
             for menu_action in button.actions():
@@ -1555,7 +1600,8 @@ class StripWindow(QWidget):
         button = ApplicationButton(self)
         name = application.application.name
         button.setAccessibleName(name)
-        button.setIconSize(QSize(ICON_SIZE, ICON_SIZE))
+        size = _ICON_PIXELS[self._settings.icon_size]
+        button.setIconSize(QSize(size, size))
         button.setAutoRaise(True)
         button.setStyleSheet(_NO_MENU_INDICATOR)
         button.clicked.connect(partial(self._click, application))
@@ -1956,9 +2002,7 @@ class StripWindow(QWidget):
         button = QToolButton(self)
         button.setText(text)
         button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
-        button.setIconSize(QSize(_NOTICE_SIGN_SIZE, _NOTICE_SIGN_SIZE))
         font = button.font()
-        font.setPixelSize(_NOTICE_FONT_SIZE)
         font.setWeight(QFont.Weight.DemiBold)
         button.setFont(font)
         button.setAutoRaise(True)
@@ -1969,12 +2013,13 @@ class StripWindow(QWidget):
 
     def _draw_signs(self) -> None:
         colors = current_colors()
+        notice_size = scaled(_NOTICE_SIGN_SIZE, _ICON_PIXELS[self._settings.icon_size])
         for button, sign, color in (
             (self.uv_notice, Sign.PROBLEM, colors.error),
             (self.problems_notice, Sign.WARNING, colors.warning_sign),
             (self.configuration_notice, Sign.NEW_LIST, colors.text),
         ):
-            button.setIcon(sign_icon(sign, color, _NOTICE_SIGN_SIZE))
+            button.setIcon(sign_icon(sign, color, notice_size))
         for action, sign in (
             (self.update_launcher_action, Sign.UPDATE),
             (self.update_all_action, Sign.UPDATE),
@@ -2040,14 +2085,17 @@ def _picture(name: str) -> QIcon:
     return application_icon(initials_picture(name), None)
 
 
-def _icon(application: StripApplication, activity: Activity | None) -> QIcon:
-    picture = initials_picture(application.application.name)
+def _icon(application: StripApplication, activity: Activity | None, size: int) -> QIcon:
+    picture = initials_picture(application.application.name, size)
     if activity is not None:
-        return application_icon(picture, None, pale=activity is Activity.CHANGING)
+        return application_icon(
+            picture, None, pale=activity is Activity.CHANGING, size=size
+        )
     return application_icon(
         picture,
         application.badge,
         pale=application.state is None and application.click is not Action.LAUNCH,
+        size=size,
     )
 
 

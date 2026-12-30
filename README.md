@@ -88,7 +88,7 @@ Only one launcher runs at a time. If you start it again while its strip is open,
 
 | Page | What it is for |
 | --- | --- |
-| General | The position and behaviour of the strip, and the start at sign-in; see below |
+| General | The position and behaviour of the strip, the size of its icons, and the start at sign-in; see below |
 | Tools | Opens the folder for [your own tools](#add-your-own-tools), and uninstalls tools that uv has installed but that are neither in the list of tools nor in your definition files |
 | Tool list | Uses [another list of tools](#the-list-of-tools) |
 | Release cooldown | Sets [how old a release must be](#release-cooldown) before it is installed |
@@ -101,6 +101,7 @@ The page "General" has these settings. A change applies at once.
 | Position | Shows the strip at the left, right or bottom edge of the screen, or in a normal window |
 | Screen | Shows the strip on another screen; the setting appears only when several screens are connected |
 | When other windows are open | At a screen edge, "Normal" lets other windows cover the strip, and "On top" keeps it above them. "Auto-hide" also collapses it to a thin line until the mouse touches it or you activate it from the taskbar. |
+| Icon size | "Medium", or "Large" for icons that are easier to see and click. The signs, words and lines in the strip grow with them. |
 | Start when I sign in to Windows | Starts the launcher every time you sign in |
 
 ## Update

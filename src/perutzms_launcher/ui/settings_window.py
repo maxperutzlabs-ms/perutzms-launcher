@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from perutzms_launcher.settings import Behaviour, Placement
+from perutzms_launcher.settings import Behaviour, IconSize, Placement
 from perutzms_launcher.ui.about_page import AboutPage
 from perutzms_launcher.ui.card import Card, CardRow
 from perutzms_launcher.ui.cooldowns import CooldownPage
@@ -55,6 +55,8 @@ _BEHAVIOUR_EXPLANATION = {
     ),
 }
 
+_ICON_SIZE_TEXT = {IconSize.MEDIUM: "Medium", IconSize.LARGE: "Large"}
+
 _ONLY_AT_AN_EDGE = "Only for the positions Left, Right and Bottom."
 
 
@@ -68,6 +70,7 @@ class GeneralState:
         screens: Names of the connected screens.
         screen: Index in `screens` of the screen that the strip is on, or -1 if it is
             on none of them.
+        icon_size: How large the icons in the strip are.
         autostart: Whether the launcher starts at sign-in.
         autostart_problem: Why `autostart` cannot be changed, or `''` if it can.
     """
@@ -76,6 +79,7 @@ class GeneralState:
     behaviour: Behaviour
     screens: tuple[str, ...]
     screen: int
+    icon_size: IconSize
     autostart: bool
     autostart_problem: str
 
@@ -173,7 +177,7 @@ class SettingsWindow(QWidget):
 
 
 class GeneralPage(SettingsPage):
-    """The settings for the strip's position and behaviour, and for the sign-in.
+    """The settings for the strip, and for the start at sign-in.
 
     Every choice of the user calls a function at once. The page itself does not
     keep the settings: call `show_state()` after every change.
@@ -183,12 +187,14 @@ class GeneralPage(SettingsPage):
         on_screen: Called with the index of the chosen screen in
             `GeneralState.screens`.
         on_behaviour: Called with the chosen behaviour.
+        on_icon_size: Called with the chosen size of the icons.
         on_autostart: Called with True if the launcher should start at sign-in.
 
     Attributes:
         placement_buttons: The buttons for the position.
         screen_box: The list of screens.
         behaviour_buttons: The buttons for the behaviour.
+        icon_size_buttons: The buttons for the size of the icons.
         autostart_box: The check box for the start at sign-in.
     """
 
@@ -198,6 +204,7 @@ class GeneralPage(SettingsPage):
         on_placement: Callable[[Placement], None],
         on_screen: Callable[[int], None],
         on_behaviour: Callable[[Behaviour], None],
+        on_icon_size: Callable[[IconSize], None],
         on_autostart: Callable[[bool], None],
     ) -> None:
         super().__init__("General")
@@ -209,6 +216,9 @@ class GeneralPage(SettingsPage):
         )
         for behaviour, button in self.behaviour_buttons.items():
             button.setToolTip(_BEHAVIOUR_EXPLANATION[behaviour])
+        icon_sizes, self.icon_size_buttons = _choice(
+            "Icon size", _ICON_SIZE_TEXT, on_icon_size
+        )
         self._screens: tuple[str, ...] = ()
         self.screen_box = QComboBox()
         self.screen_box.setAccessibleName("Screen")
@@ -224,6 +234,7 @@ class GeneralPage(SettingsPage):
         strip_card.add_row(CardRow("Position", side=placements))
         strip_card.add_row(self._screen_row)
         strip_card.add_row(self._behaviour_row)
+        strip_card.add_row(CardRow("Icon size", side=icon_sizes))
         autostart_card = Card()
         autostart_card.add_row(self._autostart_row)
         self.add_content(strip_card)
@@ -237,6 +248,7 @@ class GeneralPage(SettingsPage):
         """
         self.placement_buttons[state.placement].setChecked(True)
         self.behaviour_buttons[state.behaviour].setChecked(True)
+        self.icon_size_buttons[state.icon_size].setChecked(True)
         at_edge = state.placement is not Placement.WINDOW
         for button in self.behaviour_buttons.values():
             button.setEnabled(at_edge)
