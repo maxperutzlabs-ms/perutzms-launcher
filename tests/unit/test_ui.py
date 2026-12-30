@@ -2051,3 +2051,60 @@ class TestSecondStart:
             assert len(messages) == 1
             assert messages[0][:2] == (None, window_module.TITLE)
             assert "already running" in messages[0][2]
+
+
+class TestStartupErrors:
+    @pytest.mark.parametrize("log_fails", [False, True], ids=["with-log", "without-log"])
+    def test_shows_message_box_and_returns_one_when_startup_fails(
+        self, qt_application, monkeypatch: pytest.MonkeyPatch, message_box, user_log_directory, caplog, log_fails: bool
+    ) -> None:
+        if log_fails:
+
+            def raise_os_error() -> Path:
+                raise OSError("denied")
+
+            monkeypatch.setattr(app_module, "configure_logging", raise_os_error)
+        monkeypatch.setattr(app_module, "lock_instance", object)
+        monkeypatch.setattr(app_module, "QApplication", lambda _argv: qt_application)
+        monkeypatch.setattr(app_module, "load_settings", lambda: (_ for _ in ()).throw(RuntimeError("boom")))
+
+        with caplog.at_level(logging.ERROR):
+            assert app_module.main() == 1
+
+        assert "failed to start" in caplog.text
+        assert len(message_box) == 1
+        title, message, error = message_box[0]
+        assert title == window_module.TITLE
+        assert error is True
+        assert str(user_log_directory) in message
+        assert "close it before" in message
+        assert "uv tool install --managed-python --force perutzms-launcher" in message
+        if log_fails:
+            assert "could not be opened" in message
+            assert "RuntimeError: boom" in message
+
+    def test_starts_without_log_file_and_warns_user(
+        self, qt_application, monkeypatch: pytest.MonkeyPatch, message_box, user_log_directory, fake_installed
+    ) -> None:
+        shown: list[tuple[str, QtWidgets.QMessageBox.Icon]] = []
+
+        def raise_os_error() -> Path:
+            raise OSError("denied")
+
+        monkeypatch.setattr(sys, "excepthook", sys.excepthook)
+        monkeypatch.setattr(app_module, "configure_logging", raise_os_error)
+        monkeypatch.setattr(app_module, "lock_instance", object)
+        monkeypatch.setattr(app_module, "QApplication", lambda _argv: qt_application)
+        monkeypatch.setattr(qt_application, "exec", lambda: 0)
+        monkeypatch.setattr(
+            app_module,
+            "show_message",
+            lambda _parent, _title, text, icon=QtWidgets.QMessageBox.Icon.Warning: shown.append((text, icon)),
+        )
+        fake_installed()
+
+        assert app_module.main() == 0
+        assert message_box == []
+        assert len(shown) == 1
+        assert str(user_log_directory) in shown[0][0]
+        assert shown[0][1] == QtWidgets.QMessageBox.Icon.Warning

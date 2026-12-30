@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import logging
 import sys
+from pathlib import Path
 
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from perutzms_launcher import __version__
+from perutzms_launcher import __version__, system
 from perutzms_launcher.logs import configure_logging
-from perutzms_launcher.self_update import restart_outcome
+from perutzms_launcher.self_update import REPAIR_COMMAND, restart_outcome
 from perutzms_launcher.settings import load_settings
 from perutzms_launcher.system import activate_window, lock_instance
 from perutzms_launcher.ui.messages import install_excepthook, show_message
@@ -34,12 +35,46 @@ def main() -> int:
     Quit. After a restart by the update helper, the launcher says whether it was
     updated.
 
-    Unexpected errors are logged and shown, and the launcher keeps running.
+    If the log file cannot be opened, the launcher starts without it and shows a
+    warning. Unexpected errors during startup are logged and shown in a message
+    box with the log folder and repair command (plus the error details if no log
+    file could be opened). Once the event loop is running, unexpected errors are
+    logged and shown, and the launcher keeps running.
 
     Returns:
-        The exit code of the application.
+        The exit code of the application: 1 if startup fails, otherwise the exit
+        code from Qt.
     """
-    log_file = configure_logging()
+    try:
+        log_file: Path | None = configure_logging()
+    except OSError:
+        _logger.warning("Could not open the log file", exc_info=True)
+        log_file = None
+    try:
+        return _run(log_file)
+    except Exception as error:
+        _logger.exception("The launcher failed to start")
+        log_note = (
+            f"Log folder: {system.user_log_directory()}"
+            if log_file is not None
+            else (
+                f"The log file in {system.user_log_directory()} could not be opened.\n"
+                f"Details: {type(error).__name__}: {error}"
+            )
+        )
+        system.show_message_box(
+            TITLE,
+            "The launcher could not start. Press Ctrl+C now to copy this message, "
+            "then close it before doing anything else.\n\n"
+            f"{log_note}\n\n"
+            "To try repairing the launcher, make sure it is closed and run "
+            f"this command in PowerShell:\n\n{REPAIR_COMMAND}",
+            error=True,
+        )
+        return 1
+
+
+def _run(log_file: Path | None) -> int:
     if lock_instance() is None:
         if activate_window(TITLE):
             _logger.info(
@@ -53,11 +88,23 @@ def main() -> int:
         return 0
     application = QApplication(sys.argv)
     application.setApplicationName(TITLE)
-    _logger.info("Launcher %s started, log file %s", __version__, log_file)
+    if log_file is None:
+        _logger.warning("Launcher %s started without a log file", __version__)
+    else:
+        _logger.info("Launcher %s started, log file %s", __version__, log_file)
     window = StripWindow(load_settings())
 
     install_excepthook(window)
     window.show()
+    if log_file is None:
+        show_message(
+            window,
+            TITLE,
+            "The launcher could not open its log file in "
+            f"{system.user_log_directory()}. "
+            "It will keep running without writing to the log.",
+            QMessageBox.Icon.Warning,
+        )
     window.check_shipped_address()
     window.refresh()
     if (outcome := restart_outcome(application.arguments())) is not None:

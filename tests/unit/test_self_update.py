@@ -21,6 +21,7 @@ from perutzms_launcher.self_update import (
     UPDATED_FROM_OPTION,
     apply_update,
     find_update,
+    main,
     restart_outcome,
     start_update,
 )
@@ -233,3 +234,43 @@ class TestRestartOutcome:
 
     def test_returns_none_without_a_restart_by_the_helper(self) -> None:
         assert restart_outcome(["perutzms-launcher"]) is None
+
+
+class TestMain:
+    def test_continues_without_log_file_when_logging_fails(self, monkeypatch: pytest.MonkeyPatch, message_box) -> None:
+        applied: list[tuple[Path, str]] = []
+
+        def raise_os_error() -> Path:
+            raise OSError("denied")
+
+        monkeypatch.setattr("perutzms_launcher.self_update.configure_logging", raise_os_error)
+        monkeypatch.setattr(
+            "perutzms_launcher.self_update.apply_update",
+            lambda executable, version: applied.append((executable, version)),
+        )
+
+        assert main(["perutzms-launcher.exe", "0.2.0"]) == 0
+        assert applied == [(Path("perutzms-launcher.exe"), "0.2.0")]
+        assert message_box == []
+
+    @pytest.mark.parametrize("log_fails", [False, True], ids=["with-log", "without-log"])
+    def test_shows_message_box_and_returns_one_on_unexpected_error(
+        self, monkeypatch: pytest.MonkeyPatch, message_box, user_log_directory, log_fails: bool
+    ) -> None:
+        if log_fails:
+
+            def raise_os_error() -> Path:
+                raise OSError("denied")
+
+            monkeypatch.setattr("perutzms_launcher.self_update.configure_logging", raise_os_error)
+
+        assert main(["only-one"]) == 1
+        assert len(message_box) == 1
+        _title, message, error = message_box[0]
+        assert error is True
+        assert str(user_log_directory) in message
+        assert "close it and start the launcher again" in message
+        assert "uv tool install --managed-python --force perutzms-launcher" in message
+        if log_fails:
+            assert "could not be opened" in message
+            assert "ValueError:" in message

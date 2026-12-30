@@ -15,6 +15,7 @@
 - Tools can still be started when the launcher cannot check which tools are installed, for example because another uv is working at the same time or a new uv version writes its list differently. The tooltip then says that the tool can be started, but that its state is unknown; installing, updating and uninstalling stay unavailable until the check works again. If uv did not answer in time, the launcher checks once more after a minute. If it cannot read uv's list, the message now also says how to update the launcher by hand.
 - A crash while the launcher saves its settings no longer loses them. If the settings cannot be saved, for example because the file is write-protected, the launcher now says so, once until it closes: your changes then apply only until the launcher closes. A new list of tools from another address is used only if its address can be saved.
 - When a self-update stops because the launcher did not close, another copy kept running, or the launcher could not be started again, it now shows a message instead of ending silently. If it cannot start again, the message and the README now give the repair command with `--force`, which also fixes a damaged installation.
+- If the launcher fails unexpectedly while starting, or a self-update stops unexpectedly, a message now shows the log folder (or the error details when no log file can be opened) and the repair command instead of ending silently. If only the log file cannot be opened, both continue without it, and the launcher shows a warning.
 
 ## [0.3.0] - 2026-12-14
 

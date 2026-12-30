@@ -259,19 +259,46 @@ def apply_update(
 def main(arguments: list[str] | None = None) -> int:
     """Run the helper: set up the log file and apply the update.
 
+    Continues without a log file if it cannot be opened. Unexpected errors are
+    logged and shown in a message box.
+
     Args:
         arguments: The executable and the version, as `start_update()` passes
             them. Taken from the command line if None.
 
     Returns:
-        The exit code: 0, or 1 after an unexpected error, which is logged.
+        The exit code: 0, or 1 after an unexpected error.
     """
-    configure_logging()
+    try:
+        log_file: Path | None = configure_logging()
+    except OSError:
+        _logger.warning(
+            "Could not open the log file for the launcher update", exc_info=True
+        )
+        log_file = None
     try:
         executable, version = sys.argv[1:] if arguments is None else arguments
         apply_update(Path(executable), version)
-    except Exception:
+    except Exception as error:
         _logger.exception("The launcher update stopped with an unexpected error")
+        log_note = (
+            f"Log folder: {system.user_log_directory()}"
+            if log_file is not None
+            else (
+                f"The log file in {system.user_log_directory()} could not be opened.\n"
+                f"Details: {type(error).__name__}: {error}"
+            )
+        )
+        system.show_message_box(
+            _TITLE,
+            "The launcher closed for an update, which stopped with an unexpected "
+            "problem. Press Ctrl+C now to copy this message, then close it and "
+            "start the launcher again.\n\n"
+            f"{log_note}\n\n"
+            "If it does not start, make sure it is closed and run "
+            f"this command in PowerShell:\n\n{REPAIR_COMMAND}",
+            error=True,
+        )
         return 1
     return 0
 
