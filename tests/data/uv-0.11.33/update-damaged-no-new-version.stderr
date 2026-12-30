@@ -1,0 +1,5 @@
+  × Failed to read `pycowsay==0.0.0.1`
+  ├─▶ Failed to read metadata from installed package `pycowsay==0.0.0.1`
+  ╰─▶ failed to open file `C:\Users\user\AppData\Local\Temp\uv
+      rec\tools\pycowsay\Lib\site-packages\pycowsay-0.0.0.1.dist-info\METADATA`:
+      The system cannot find the file specified. (os error 2)

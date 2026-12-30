@@ -10,9 +10,9 @@ delete the tool's packages and then fail on the running program.
 A failed call raises `UvError` with a message that says what to do: for the known
 git failures, for an unreachable package index, for a release held back by a
 cooldown, for a package index without upload dates, for a version constraint with
-no matching release, for a program file that already exists, for files that are in
-use, for a timeout, and otherwise a general one. The output of `uv` stays on the
-error and in the log.
+no matching release, for a program file that already exists, for a damaged
+installation, for files that are in use, for a timeout, and otherwise a general one.
+The output of `uv` stays on the error and in the log.
 """
 
 from __future__ import annotations
@@ -43,6 +43,10 @@ _HELD_BACK = re.compile(r"filtered by `exclude-newer(-package)?`")
 _NO_UPLOAD_DATE = "is missing an upload date"
 _NO_SOLUTION = re.compile(
     r"No solution found when resolving|your requirements are unsatisfiable"
+)
+_DAMAGED = re.compile(
+    r"due to missing `RECORD` file.*failed to open file `[^`]*RECORD`.*\(os error 2\)"
+    r"|Failed to read metadata from installed package.*\(os error 2\)"
 )
 _LINE_BREAK = re.compile(r"\s*\n[\s\u2502]*")
 
@@ -77,6 +81,10 @@ def reinstall(
     the installed one, if a cooldown holds the installed one back. A git package
     without a `tag` is installed at its newest release tag.
 
+    A reinstallation that failed because a file was in use can leave a tool that `uv`
+    still lists, but cannot reinstall. If `uv` reports such damage, this installs the
+    package once more with `--force`, as `repair()` does.
+
     Args:
         package: Definition of the package.
         cooldowns: The release cooldowns that apply to the package and to what it
@@ -90,13 +98,29 @@ def reinstall(
         UvError: If the installation fails, or the newest release tag cannot be
             found.
     """
-    _run_install(
-        package,
-        option="--reinstall",
-        verb="reinstalled",
-        cooldowns=cooldowns,
-        executables=executables,
-    )
+    executables = tuple(executables)
+    try:
+        _run_install(
+            package,
+            option="--reinstall",
+            verb="reinstalled",
+            cooldowns=cooldowns,
+            executables=executables,
+        )
+    except UvError as error:
+        if not _DAMAGED.search(_unwrap(error.stderr)):
+            raise
+        _logger.warning(
+            "The installation of %s is damaged, installing it with --force",
+            package.distribution,
+        )
+        _run_install(
+            package,
+            option="--force",
+            verb="reinstalled",
+            cooldowns=cooldowns,
+            executables=executables,
+        )
 
 
 def repair(package: PackageDefinition, *, cooldowns: Cooldowns) -> None:
@@ -404,6 +428,11 @@ def _failure_message(stderr: str, name: str, verb: str) -> str:
     if match := _EXECUTABLE_EXISTS.search(stderr):
         filenames = [item.strip() for item in match["names"].split(",") if item.strip()]
         return _executable_exists_message(filenames, name, verb)
+    if _DAMAGED.search(text):
+        return (
+            f"{name} could not be {verb}, because its installation is damaged. To "
+            'repair it, right-click its icon and choose "Reinstall".'
+        )
     if _FILES_IN_USE.search(text):
         return _in_use_message(name, verb)
     return f"{name} could not be {verb}. {TRY_AGAIN}"

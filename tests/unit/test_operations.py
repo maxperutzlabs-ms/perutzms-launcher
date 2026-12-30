@@ -227,6 +227,48 @@ class TestRunningTool:
         assert uv_calls == []
 
 
+@pytest.mark.parametrize("version", ["0.11.33", "0.13.13", "0.14.0"])
+class TestReinstallOfADamagedTool:
+    @pytest.fixture
+    def options(self, monkeypatch: pytest.MonkeyPatch, version: str, recording: str) -> list[str]:
+        options: list[str] = []
+        stderr = (DATA / f"uv-{version}" / f"{recording}.stderr").read_text(encoding="utf-8")
+
+        def run_uv(arguments: Sequence[str], **_: object) -> subprocess.CompletedProcess[str]:
+            command = ["uv", *arguments]
+            options.append(arguments[3])
+            if "--force" not in arguments:
+                raise UvError("generic", command=command, returncode=2, stdout="", stderr=stderr)
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+        monkeypatch.setattr("perutzms_launcher.uv.run_uv", run_uv)
+        return options
+
+    @pytest.mark.parametrize("recording", ["reinstall-damaged"])
+    def test_installs_again_with_force(self, options: list[str]) -> None:
+        operations.reinstall(package(), cooldowns=COOLDOWNS, executables=())
+
+        assert options == ["--reinstall", "--force"]
+
+    @pytest.mark.parametrize("recording", ["reinstall-file-in-use", "reinstall-damaged-file-in-use"])
+    def test_does_not_use_force_while_a_file_is_in_use(self, options: list[str]) -> None:
+        with pytest.raises(UvError, match="in use"):
+            operations.reinstall(package(), cooldowns=COOLDOWNS, executables=())
+
+        assert options == ["--reinstall"]
+
+    @pytest.mark.parametrize("recording", ["reinstall-damaged"])
+    def test_does_not_use_force_if_the_tool_was_started_meanwhile(
+        self, options: list[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr("perutzms_launcher.system.is_in_use", lambda _: bool(options))
+
+        with pytest.raises(ToolInUseError):
+            operations.reinstall(package(), cooldowns=COOLDOWNS, executables=iter([Path("demo-tool.exe")]))
+
+        assert options == ["--reinstall"]
+
+
 class TestFailures:
     @pytest.mark.parametrize("version", ["0.11.33", "0.13.13", "0.14.0"])
     @pytest.mark.parametrize(
@@ -270,6 +312,21 @@ class TestFailures:
                 "no release",
             ),
             ("uninstall-running", lambda: operations.uninstall("demo-tool", executables=()), "in use"),
+            (
+                "reinstall-damaged",
+                lambda: operations.update(package(), cooldowns=COOLDOWNS, executables=()),
+                '"Reinstall"',
+            ),
+            (
+                "update-damaged-no-new-version",
+                lambda: operations.update(package(), cooldowns=COOLDOWNS, executables=()),
+                '"Reinstall"',
+            ),
+            (
+                "upgrade-damaged",
+                lambda: operations.upgrade("demo-tool", cooldowns=COOLDOWNS, executables=()),
+                '"Reinstall"',
+            ),
         ],
     )
     def test_recognises_known_failures(

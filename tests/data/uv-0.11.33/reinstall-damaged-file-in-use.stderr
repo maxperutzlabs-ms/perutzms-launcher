@@ -1,0 +1,6 @@
+Resolved 1 package in 84ms
+Prepared 1 package in 0.91ms
+warning: Failed to uninstall package at C:\Users\user\AppData\Local\Temp\uv rec\tools\pycowsay\Lib\site-packages\pycowsay-0.0.0.1.dist-info due to missing `RECORD` file. Installation may result in an incomplete environment.
+Uninstalled 1 package in 0.13ms
+error: Failed to install: pycowsay-0.0.0.2-py3-none-any.whl (pycowsay==0.0.0.2)
+  Caused by: failed to rename file from C:\Users\user\AppData\Local\Temp\uv rec\tools\pycowsay\Lib\site-packages\pycowsay\.tmp6AnFTT\__init__.py to C:\Users\user\AppData\Local\Temp\uv rec\tools\pycowsay\Lib\site-packages\pycowsay\__init__.py: Access is denied. (os error 5)

@@ -1,0 +1,6 @@
+warning: Failed to uninstall package at `C:\Users\user\AppData\Local\Temp\uv rec\tools\pycowsay\Lib\site-packages\pycowsay-0.0.0.1.dist-info` due to missing `RECORD` file. Installation may result in an incomplete environment.
+Updated pycowsay v0.0.0.1 -> v0.0.0.2
+ - pycowsay==0.0.0.1
+ + pycowsay==0.0.0.2
+error: Failed to upgrade pycowsay
+  cause: failed to open file `C:\Users\user\AppData\Local\Temp\uv rec\tools\pycowsay\Lib\site-packages\pycowsay-0.0.0.1.dist-info\RECORD`: The system cannot find the file specified. (os error 2)
