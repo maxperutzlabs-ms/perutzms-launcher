@@ -104,9 +104,12 @@ from perutzms_launcher.ui.icons import (
     initials_picture,
     launcher_icon,
     scaled,
+    tool_icon,
+    tool_picture,
 )
 from perutzms_launcher.ui.menu_button import MenuButton
 from perutzms_launcher.ui.menu_header import MenuHeader
+from perutzms_launcher.ui.message_dialog import MessageDialog
 from perutzms_launcher.ui.messages import (
     ask,
     ask_about_changes,
@@ -1245,10 +1248,17 @@ class StripWindow(QWidget):
                 download_icons,
                 [application.application for application in self._state.applications],
             ),
-            lambda _changed: self._icon_download_finished(),
+            self._icons_downloaded,
             self._icon_download_failed,
             finish_on_quit=False,
         )
+
+    def _icons_downloaded(self, changed: bool) -> None:
+        if changed:
+            self._update_availability()
+            for dialog in self.findChildren(MessageDialog):
+                dialog.draw_picture()
+        self._icon_download_finished()
 
     def _icon_download_failed(self, error: Exception) -> None:
         _logger.error("Icons not downloaded", exc_info=error)
@@ -1617,6 +1627,8 @@ class StripWindow(QWidget):
             button.show_activity(activity)
             button.setToolTip(_tooltip(application, self._activity_text(activity)))
             for menu_action in button.actions():
+                if isinstance(menu_action, MenuHeader):
+                    menu_action.set_icon(tool_icon(application.application))
                 action = menu_action.data()
                 if action in OPERATIONS:
                     menu_action.setEnabled(not busy and activity is None)
@@ -1657,7 +1669,7 @@ class StripWindow(QWidget):
             MenuHeader(
                 button,
                 application.application.name,
-                _picture(application.application.name),
+                tool_icon(application.application),
                 _header_text(application),
             )
         )
@@ -1754,7 +1766,7 @@ class StripWindow(QWidget):
             question,
             details=details,
             note=note,
-            picture=_picture(name),
+            picture=partial(tool_icon, application.application),
             accept_text=_action_text(application, action),
             on_accept=partial(
                 self._start_operation,
@@ -1787,7 +1799,7 @@ class StripWindow(QWidget):
             name,
             f"Uninstall {name}?",
             details=details,
-            picture=_picture(name),
+            picture=lambda: application_icon(initials_picture(name), None),
             accept_text=_ACTION_TEXT[Action.UNINSTALL],
             on_accept=partial(
                 self._start_operation,
@@ -1804,7 +1816,7 @@ class StripWindow(QWidget):
         note, picture = "", None
         if len(applications) == 1:
             question, details, note = _confirmation(applications[0], Action.UPDATE)
-            picture = _picture(applications[0].application.name)
+            picture = partial(tool_icon, applications[0].application)
         else:
             updates = "\n".join(
                 f"{application.application.name} to {application.update.version}"
@@ -1990,7 +2002,6 @@ class StripWindow(QWidget):
         dialog = DetailsDialog(
             self,
             application,
-            _picture(application.application.name),
             on_operation=self._confirm_operation,
             on_documentation=self._open_documentation,
         )
@@ -2123,12 +2134,8 @@ def _key(application: StripApplication) -> tuple[str, str]:
     return application.package.id, application.application.id
 
 
-def _picture(name: str) -> QIcon:
-    return application_icon(initials_picture(name), None)
-
-
 def _icon(application: StripApplication, activity: Activity | None, size: int) -> QIcon:
-    picture = initials_picture(application.application.name, size)
+    picture = tool_picture(application.application, size)
     if activity is not None:
         return application_icon(
             picture, None, pale=activity is Activity.CHANGING, size=size

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import (
@@ -60,8 +60,9 @@ class MessageDialog(QDialog):
         title: Title of the window.
         heading: What the dialog is about, in a short sentence. Shown as plain
             text.
-        picture: Icon of a tool, or a sign, before the heading. If None (default), shows
-            the icon of the launcher.
+        picture: A sign, or a function that draws the icon of a tool, before the
+            heading. The function is called again by `draw_picture()`. If None
+            (default), shows the icon of the launcher.
         subtitle: Text below the heading, shown as plain text. Defaults to `''`.
         width: Width of the dialog in pixels. Defaults to 480.
     """
@@ -72,14 +73,14 @@ class MessageDialog(QDialog):
         title: str,
         heading: str,
         *,
-        picture: QIcon | Sign | None = None,
+        picture: Sign | Callable[[], QIcon] | None = None,
         subtitle: str = "",
         width: int = _WIDTH,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(title)
         self._width = width
-        self._picture = launcher_icon() if picture is None else picture
+        self._picture = launcher_icon if picture is None else picture
         self._picture_label = QLabel()
         self._texts: list[str | Card] = [text for text in (heading, subtitle) if text]
         self._resizable = False
@@ -126,8 +127,20 @@ class MessageDialog(QDialog):
         layout.addWidget(line)
         layout.addWidget(footer)
 
-        self._draw_picture()
-        QGuiApplication.styleHints().colorSchemeChanged.connect(self._draw_picture)
+        self.draw_picture()
+        QGuiApplication.styleHints().colorSchemeChanged.connect(self.draw_picture)
+
+    def draw_picture(self) -> None:
+        """Draw the picture again, for the current mode of Windows."""
+        if isinstance(self._picture, Sign):
+            colors = current_colors()
+            color = (
+                colors.error if self._picture is Sign.PROBLEM else colors.warning_sign
+            )
+            icon = sign_icon(self._picture, color, _SIGN_SIZE)
+            self._picture_label.setPixmap(icon.pixmap(_SIGN_SIZE, _SIGN_SIZE))
+        else:
+            self._picture_label.setPixmap(self._picture().pixmap(ICON_SIZE, ICON_SIZE))
 
     def add_text(self, text: str, *, muted: bool = False, rich: bool = False) -> None:
         """Add a paragraph, or nothing if the text is empty.
@@ -319,14 +332,3 @@ class MessageDialog(QDialog):
         return separator.join(
             text.text() if isinstance(text, Card) else text for text in self._texts
         )
-
-    def _draw_picture(self) -> None:
-        if isinstance(self._picture, Sign):
-            colors = current_colors()
-            color = (
-                colors.error if self._picture is Sign.PROBLEM else colors.warning_sign
-            )
-            icon = sign_icon(self._picture, color, _SIGN_SIZE)
-            self._picture_label.setPixmap(icon.pixmap(_SIGN_SIZE, _SIGN_SIZE))
-        else:
-            self._picture_label.setPixmap(self._picture.pixmap(ICON_SIZE, ICON_SIZE))

@@ -38,6 +38,14 @@ class MenuHeader(QWidgetAction):
         self.setEnabled(False)
         self.set_detail(detail)
 
+    def set_icon(self, icon: QIcon) -> None:
+        """Change the picture before the text.
+
+        Args:
+            icon: The new picture.
+        """
+        self._widget.set_icon(icon)
+
     def set_detail(self, detail: str) -> None:
         """Change the second line.
 
@@ -56,9 +64,9 @@ class _HeaderWidget(QWidget):
         layout.setHorizontalSpacing(10)
         layout.setVerticalSpacing(0)
         layout.setColumnStretch(1, 1)
-        picture = QLabel()
-        picture.setPixmap(icon.pixmap(_PICTURE_SIZE, _PICTURE_SIZE))
-        layout.addWidget(picture, 0, 0, 2, 1)
+        self._picture = QLabel()
+        self.set_icon(icon)
+        layout.addWidget(self._picture, 0, 0, 2, 1)
         self._title = _plain_label(title)
         font = self._title.font()
         font.setWeight(QFont.Weight.DemiBold)
@@ -66,6 +74,9 @@ class _HeaderWidget(QWidget):
         layout.addWidget(self._title, 0, 1)
         self._detail = _plain_label("")
         layout.addWidget(self._detail, 1, 1)
+
+    def set_icon(self, icon: QIcon) -> None:
+        self._picture.setPixmap(icon.pixmap(_PICTURE_SIZE, _PICTURE_SIZE))
 
     def set_detail(self, detail: str) -> None:
         self._detail.setText(detail)

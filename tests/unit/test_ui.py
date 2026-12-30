@@ -42,6 +42,7 @@ from perutzms_launcher.settings import (
 )
 from perutzms_launcher.start import STARTUP_FAILED_EXIT_CODE
 from perutzms_launcher.strip import Action, Badge
+from perutzms_launcher.tool_icons import icon_path
 from perutzms_launcher.updates import PackageUpdate, UpdateCheck
 from perutzms_launcher.uv import INSTALL_URL, UvProblem
 
@@ -55,6 +56,7 @@ from perutzms_launcher.ui.application_button import Activity
 from perutzms_launcher.ui.card import CardRow
 from perutzms_launcher.ui.colors import DARK, LIGHT
 from perutzms_launcher.ui.icons import ICON_SIZE, LARGE_ICON_SIZE, application_icon, initials_picture, launcher_icon
+from perutzms_launcher.ui.menu_header import MenuHeader
 from perutzms_launcher.ui.messages import (
     ask,
     ask_about_changes,
@@ -2520,6 +2522,71 @@ class TestIconDownload:
             answer(question(window), "Accept changes")
 
         wait_until(qt_application, lambda: ["Demo", "Demo CLI"] in icon_downloads[0])
+
+    def test_new_picture_appears_everywhere_and_follows_the_mode_of_windows(
+        self, qt_application, monkeypatch, fake_installed, refreshed, icon_downloads, user_config_directory
+    ) -> None:
+        addresses = {"icon": "https://example.org/red.png", "icon_dark": "https://example.org/blue.png"}
+        definitions = user_config_directory / "definitions"
+        definitions.mkdir(parents=True)
+        fields = "\n".join(f"{field} = '{address}'" for field, address in addresses.items())
+        (definitions / "icons.toml").write_text(
+            f"[packages.rawtrace-qc.applications.gui]\n{fields}\n", encoding="utf-8"
+        )
+        monkeypatch.setattr(icons_module, "current_colors", lambda: LIGHT)
+        fake_installed()
+        release = icon_downloads[1]["wait"] = threading.Event()
+        window = refreshed()
+        button = window.application_buttons[0]
+        menu_action(button, "Details").trigger()
+        button.click()
+        [header] = [action for action in button.actions() if isinstance(action, MenuHeader)]
+
+        def colors() -> list[str]:
+            widgets = [header.defaultWidget(), *(d for d in window.findChildren(QtWidgets.QDialog) if d.isVisible())]
+            pictures = []
+            for widget in widgets:
+                [label] = [label for label in widget.findChildren(QtWidgets.QLabel) if not label.pixmap().isNull()]
+                pictures.append(label.pixmap().toImage())
+            return [picture.pixelColor(picture.width() // 4, picture.height() // 2).name() for picture in pictures]
+
+        red, blue = (QtGui.QImage(256, 256, QtGui.QImage.Format.Format_RGB32) for _ in range(2))
+        for address, picture, color in zip(addresses.values(), (red, blue), ("red", "blue"), strict=True):
+            picture.fill(QtGui.QColor(color))
+            icon_path(address).parent.mkdir(exist_ok=True)
+            picture.save(str(icon_path(address)))
+        assert "#ff0000" not in colors()
+        release.set()
+        wait_until(qt_application, lambda: "#ff0000" in colors())
+        assert colors() == ["#ff0000"] * 3
+        assert image(button.icon()) == image(application_icon(red, Badge.NOT_INSTALLED))
+        monkeypatch.setattr(icons_module, "current_colors", lambda: DARK)
+        qt_application.styleHints().colorSchemeChanged.emit(QtCore.Qt.ColorScheme.Dark)
+
+        assert colors() == ["#0000ff"] * 3
+        assert image(button.icon()) == image(application_icon(blue, Badge.NOT_INSTALLED))
+
+    def test_open_details_show_the_icon_of_a_changed_definition(
+        self, fake_installed, refreshed, user_config_directory
+    ) -> None:
+        fake_installed()
+        window = refreshed()
+        menu_action(window.application_buttons[0], "Details").trigger()
+        address = "https://example.org/red.png"
+        red = QtGui.QImage(256, 256, QtGui.QImage.Format.Format_RGB32)
+        red.fill(QtGui.QColor("red"))
+        icon_path(address).parent.mkdir(parents=True)
+        red.save(str(icon_path(address)))
+        definitions = user_config_directory / "definitions"
+        definitions.mkdir()
+        (definitions / "icon.toml").write_text(
+            f"[packages.rawtrace-qc.applications.gui]\nicon = '{address}'\n", encoding="utf-8"
+        )
+
+        refreshed()
+
+        pictures = [label.pixmap().toImage() for label in question(window).findChildren(QtWidgets.QLabel)]
+        assert image(application_icon(red, None)) in pictures
 
     def test_unexpected_error_is_logged_and_not_shown(
         self, qt_application, fake_installed, refreshed, icon_downloads, caplog: pytest.LogCaptureFixture

@@ -63,7 +63,7 @@ An application without an `entry_point` is install-only: you can install, update
 
 ### Icons
 
-`icon` and `icon_dark` are links to pictures. If an application has only one of them, it is used for both the light and the dark mode. An application without a link is shown with the initials of its name. For now, the launcher downloads the pictures but does not show them yet: every application has its initials.
+`icon` and `icon_dark` are links to pictures. If an application has only one of them, it is used for both the light and the dark mode. An application without a link is shown with the initials of its name, and so is one whose picture has not been downloaded yet or cannot be read.
 
 The launcher downloads the pictures again with each check for updates: when it starts, once a day, and when you choose "Refresh". So you can replace a picture without changing its address. If a download fails or the picture does not have the right format, the launcher keeps the picture that it has and writes the reason to its log file.
 

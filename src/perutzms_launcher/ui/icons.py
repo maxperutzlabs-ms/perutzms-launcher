@@ -22,8 +22,10 @@ from PySide6.QtGui import (
     QPixmap,
 )
 
+from perutzms_launcher.definitions import ApplicationDefinition
 from perutzms_launcher.strip import Badge
-from perutzms_launcher.ui.colors import current_colors
+from perutzms_launcher.tool_icons import icon_path
+from perutzms_launcher.ui.colors import DARK, current_colors
 from perutzms_launcher.ui.signs import Sign, lines, sign_path
 
 ICON_SIZE = 48
@@ -117,6 +119,11 @@ def application_icon(
     return icon
 
 
+def tool_icon(application: ApplicationDefinition) -> QIcon:
+    """Draw the icon of a tool without its state, for menus and dialogs."""
+    return application_icon(tool_picture(application), None)
+
+
 def launcher_icon() -> QIcon:
     """Draw the launcher's own icon in the same size and shape as those of the tools."""
     return application_icon(QImage(str(_LAUNCHER_ICON_FILE)), None)
@@ -138,6 +145,27 @@ def scaled(length: float, icon_size: int) -> int:
         The length for icons of this size.
     """
     return round(length * icon_size / ICON_SIZE)
+
+
+def tool_picture(application: ApplicationDefinition, size: int = ICON_SIZE) -> QImage:
+    """Load the downloaded picture of a tool for the current mode.
+
+    Args:
+        application: The application.
+        size: Width and height in pixels of the icon that the picture is for. Only
+            the initials are drawn for this size. Defaults to `ICON_SIZE`.
+
+    Returns:
+        A square picture. It shows the initials of the application if there is no
+        picture for the current mode, or if Qt cannot read it.
+    """
+    dark = current_colors() is DARK
+    address = application.icon_dark if dark else application.icon
+    if address is not None:
+        picture = QImage(str(icon_path(address)))
+        if not picture.isNull():
+            return picture
+    return initials_picture(application.name, size)
 
 
 def initials_picture(name: str, size: int = ICON_SIZE) -> QImage:

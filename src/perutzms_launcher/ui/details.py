@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QDialogButtonBox, QPushButton, QWidget
 
 from perutzms_launcher.definitions import Source
 from perutzms_launcher.reconcile import PackageState
 from perutzms_launcher.strip import Action, StripApplication
 from perutzms_launcher.ui.card import Card, CardRow
+from perutzms_launcher.ui.icons import tool_icon
 from perutzms_launcher.ui.message_dialog import MessageDialog
 
 _STATE_WITHOUT_VERSION = {
@@ -32,7 +32,6 @@ class DetailsDialog(MessageDialog):
     Args:
         parent: The widget that the dialog belongs to.
         application: The application.
-        picture: Icon of the application.
         on_operation: Called with the application and the operation when the user
             clicks the button beside the version, which closes the dialog.
         on_documentation: Called with the application when the user clicks
@@ -43,20 +42,19 @@ class DetailsDialog(MessageDialog):
         self,
         parent: QWidget,
         application: StripApplication,
-        picture: QIcon,
         *,
         on_operation: Callable[[StripApplication, Action], None],
         on_documentation: Callable[[StripApplication], None],
     ) -> None:
+        self.application = application
         definition = application.application
         super().__init__(
             parent,
             definition.name,
             definition.name,
-            picture=picture,
+            picture=lambda: tool_icon(self.application.application),
             subtitle=definition.description or "",
         )
-        self.application = application
         self._on_operation = on_operation
         self._operation_button = QPushButton()
         self._operation_button.clicked.connect(self._start_operation)
@@ -83,6 +81,7 @@ class DetailsDialog(MessageDialog):
             available: Whether the operation can be started now.
         """
         self.application = application
+        self.draw_picture()
         self._state_row.set_text(*_state(application))
         self._operation_button.setText(operation_text)
         self._operation_button.setVisible(bool(operation_text))
