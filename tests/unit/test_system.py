@@ -15,6 +15,7 @@ import pytest
 from perutzms_launcher.errors import AutostartError
 from perutzms_launcher.system import (
     activate_window,
+    animations_enabled,
     autostart_available,
     autostart_enabled,
     disable_autostart,
@@ -232,6 +233,26 @@ class TestActivateWindow:
         monkeypatch.setattr(sys, "platform", "linux")
 
         assert activate_window("PerutzMS Launcher") is False
+
+
+class TestAnimationsEnabled:
+    @pytest.mark.skipif(sys.platform != "win32", reason="the setting is read with Win32")
+    @pytest.mark.parametrize("enabled", [False, True])
+    def test_returns_the_windows_setting(self, monkeypatch: pytest.MonkeyPatch, enabled: bool) -> None:
+        def read_setting(_action: int, _parameter: int, result, _flags: int) -> bool:
+            result._obj.value = enabled
+            return True
+
+        user32 = MagicMock()
+        user32.SystemParametersInfoW.side_effect = read_setting
+        monkeypatch.setattr(ctypes, "WinDLL", lambda name: user32)
+
+        assert animations_enabled() is enabled
+
+    def test_returns_true_outside_windows(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(sys, "platform", "linux")
+
+        assert animations_enabled() is True
 
 
 class TestShowMessageBox:

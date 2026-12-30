@@ -28,6 +28,7 @@ _MB_ICONERROR = 0x10
 _MB_ICONWARNING = 0x30
 _MB_SETFOREGROUND = 0x10000
 _MB_TOPMOST = 0x40000
+_SPI_GETCLIENTAREAANIMATION = 0x1042
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 """Registry key under `HKEY_CURRENT_USER` whose values Windows starts at sign-in.
@@ -182,6 +183,34 @@ def show_message_box(title: str, message: str, *, error: bool = False) -> None:
             | _MB_TOPMOST
         )
         user32.MessageBoxW(None, message, title, flags)
+
+
+def animations_enabled() -> bool:
+    """Return whether programs may show animations.
+
+    On Windows, users switch them off with "Animation effects" in the
+    accessibility settings. True if the setting cannot be read, and always True
+    outside Windows.
+    """
+    if sys.platform != "win32":
+        return True
+    else:  # Lets type checkers on other platforms skip the Windows-only code.
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32")
+        user32.SystemParametersInfoW.argtypes = [
+            wintypes.UINT,
+            wintypes.UINT,
+            wintypes.LPVOID,
+            wintypes.UINT,
+        ]
+        user32.SystemParametersInfoW.restype = wintypes.BOOL
+        enabled = wintypes.BOOL(True)
+        user32.SystemParametersInfoW(
+            _SPI_GETCLIENTAREAANIMATION, 0, ctypes.byref(enabled), 0
+        )
+        return bool(enabled.value)
 
 
 def autostart_available() -> bool:

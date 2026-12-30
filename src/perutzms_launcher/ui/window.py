@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -88,6 +89,7 @@ from perutzms_launcher.system import (
     disable_autostart,
     enable_autostart,
 )
+from perutzms_launcher.ui.application_button import Activity, ApplicationButton
 from perutzms_launcher.ui.cooldowns import ask_for_cooldowns
 from perutzms_launcher.ui.icons import ICON_SIZE, application_icon, initials_picture
 from perutzms_launcher.ui.messages import (
@@ -155,6 +157,9 @@ _DONE_DISPLAY_TIME = 5000
 
 _RETRY_DELAY = 60_000
 """Delay before the one automatic refresh after `uv` timed out, in milliseconds."""
+
+_START_DISPLAY_TIME = 1000
+"""Shortest time for which a tool is shown as starting, in milliseconds."""
 
 _WATCH_INTERVAL = 2000
 """Time between two checks of recently launched applications, in milliseconds."""
@@ -239,8 +244,10 @@ class StripWindow(QWidget):
     where the last refresh says that this is possible.
 
     One install, update, reinstall or uninstall runs at a time, and not while a
-    refresh runs. Meanwhile the icons of its package cannot be used, and the
-    other operations and refresh are unavailable; launching stays available.
+    refresh runs. Meanwhile the other operations and refresh are unavailable;
+    launching the other packages stays available. A line runs around the icon of
+    an application that is changing or starting: clicking the icon does nothing,
+    and its menu offers no operations.
 
     The launcher checks for newer versions of itself and of the configured
     packages after the first refresh, after each refresh from the menu and every
@@ -291,11 +298,11 @@ class StripWindow(QWidget):
         self._settings = Settings() if settings is None else settings
         self._settings_problem_shown = False
         self._state: StripState | None = None
-        self.application_buttons: list[QToolButton] = []
+        self.application_buttons: list[ApplicationButton] = []
         self.launched: list[LaunchedApplication] = []
         self._refreshing = False
         self._retrying = False
-        self._starting: set[tuple[str, str]] = set()
+        self._starting: dict[tuple[str, str], float] = {}
         self._operation: _Operation | None = None
         self._pending_update_notice: _Operation | None = None
         self._quit_confirmed = False
@@ -480,7 +487,7 @@ class StripWindow(QWidget):
         application = cast(QGuiApplication, QGuiApplication.instance())
         application.screenAdded.connect(self._screen_added)
         application.screenRemoved.connect(self._screen_removed)
-        application.styleHints().colorSchemeChanged.connect(self._redraw_icons)
+        application.styleHints().colorSchemeChanged.connect(self._update_availability)
 
     def choose_placement(self, placement: Placement) -> None:
         """Show the strip at another place, and save it in the settings.
@@ -1327,14 +1334,6 @@ class StripWindow(QWidget):
         for button in self.application_buttons:
             self._application_layout.addWidget(button)
 
-    def _redraw_icons(self) -> None:
-        if self._state is None:
-            return
-        for application, button in zip(
-            self._state.applications, self.application_buttons, strict=True
-        ):
-            button.setIcon(_icon(application))
-
     def _set_autostart(self, enable: bool) -> None:
         executable = None if self._state is None else self._state.autostart_executable
         if executable is not None:
@@ -1410,31 +1409,38 @@ class StripWindow(QWidget):
         self.update_all_action.setEnabled(not busy and bool(updatable))
         if self._state is None:
             return
-        packages, running = (
-            (frozenset(), None)
-            if self._operation is None
-            else (self._operation.packages, self._operation.action)
-        )
         for application, button in zip(
             self._state.applications, self.application_buttons, strict=True
         ):
-            changing = application.package.id in packages
-            button.setEnabled(not changing and _key(application) not in self._starting)
-            button.setToolTip(_tooltip(application, running if changing else None))
+            activity = self._activity(application)
+            button.setIcon(_icon(application, activity))
+            button.show_activity(activity)
+            button.setToolTip(_tooltip(application, self._activity_text(activity)))
             for menu_action in button.actions():
                 if menu_action.data() in OPERATIONS:
-                    menu_action.setEnabled(not busy)
+                    menu_action.setEnabled(not busy and activity is None)
 
-    def _application_button(self, application: StripApplication) -> QToolButton:
-        button = QToolButton(self)
+    def _activity(self, application: StripApplication) -> Activity | None:
+        if (
+            self._operation is not None
+            and application.package.id in self._operation.packages
+        ):
+            return Activity.CHANGING
+        return Activity.STARTING if _key(application) in self._starting else None
+
+    def _activity_text(self, activity: Activity | None) -> str | None:
+        if activity is Activity.CHANGING and self._operation is not None:
+            return f"Being {_PARTICIPLE[self._operation.action]}, please wait"
+        return "Starting…" if activity is Activity.STARTING else None
+
+    def _application_button(self, application: StripApplication) -> ApplicationButton:
+        button = ApplicationButton(self)
         name = application.application.name
         button.setAccessibleName(name)
-        button.setIcon(_icon(application))
         button.setIconSize(QSize(ICON_SIZE, ICON_SIZE))
         button.setAutoRaise(True)
         button.setStyleSheet(_NO_MENU_INDICATOR)
-        if handler := self._handlers.get(application.click):
-            button.clicked.connect(partial(handler, application))
+        button.clicked.connect(partial(self._click, application))
         button.setContextMenuPolicy(Qt.ContextMenuPolicy.ActionsContextMenu)
         for action in application.actions:
             if handler := self._handlers.get(action):
@@ -1444,9 +1450,13 @@ class StripWindow(QWidget):
                 button.addAction(menu_action)
         return button
 
+    def _click(self, application: StripApplication) -> None:
+        if self._activity(application) is None:
+            self._handlers[application.click](application)
+
     def _launch(self, application: StripApplication) -> None:
         key = _key(application)
-        self._starting.add(key)
+        self._starting[key] = time.monotonic()
         self._update_availability()
         run_in_background(
             self,
@@ -1461,7 +1471,12 @@ class StripWindow(QWidget):
         )
 
     def _launched(self, key: tuple[str, str], launched: LaunchedApplication) -> None:
-        self._launch_finished(key)
+        shown = round((time.monotonic() - self._starting[key]) * 1000)
+        QTimer.singleShot(
+            max(0, _START_DISPLAY_TIME - shown),
+            self,
+            partial(self._launch_finished, key),
+        )
         self.launched.append(launched)
         self._check_launched()
 
@@ -1498,7 +1513,7 @@ class StripWindow(QWidget):
         show_message(self, name, str(error), action=action)
 
     def _launch_finished(self, key: tuple[str, str]) -> None:
-        self._starting.discard(key)
+        del self._starting[key]
         self._update_availability()
 
     def _confirm_operation(self, application: StripApplication, action: Action) -> None:
@@ -1797,9 +1812,12 @@ def _key(application: StripApplication) -> tuple[str, str]:
     return application.package.id, application.application.id
 
 
-def _icon(application: StripApplication) -> QIcon:
+def _icon(application: StripApplication, activity: Activity | None) -> QIcon:
+    picture = initials_picture(application.application.name)
+    if activity is not None:
+        return application_icon(picture, None, pale=activity is Activity.CHANGING)
     return application_icon(
-        initials_picture(application.application.name),
+        picture,
         application.badge,
         pale=application.state is None and application.click is not Action.LAUNCH,
     )
@@ -1817,15 +1835,13 @@ def _state_text(application: StripApplication) -> str:
     return _STATE_TEXT[application.state]
 
 
-def _tooltip(application: StripApplication, running: Action | None) -> str:
+def _tooltip(application: StripApplication, activity: str | None) -> str:
     lines = [
         application.application.name,
         application.application.description,
-        _state_text(application)
-        if running is None
-        else f"Being {_PARTICIPLE[running]}, please wait",
+        _state_text(application) if activity is None else activity,
     ]
-    if running is None and application.update is not None:
+    if activity is None and application.update is not None:
         lines.append(f"Update available: {application.update.version}")
     return "\n".join(line for line in lines if line)
 

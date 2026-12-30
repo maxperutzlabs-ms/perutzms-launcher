@@ -66,6 +66,8 @@ Press `Win+R`, type `perutzms-launcher` and press Enter. The strip appears at th
 | Update the launcher | Click the arrow at the end of the strip, which appears when there is a newer version |
 | Open the strip's menu | Click the ☰ button, or right-click the strip |
 
+A line that runs around an icon says that something happens: green while the tool starts, grey while it is installed, updated, reinstalled or uninstalled. Until it stops, a click on the icon does nothing, but its menu still shows the tool's information and documentation.
+
 The strip's menu has these entries:
 
 | Entry | What it does |

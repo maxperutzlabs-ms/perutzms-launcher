@@ -51,6 +51,7 @@ import shiboken6
 from perutzms_launcher.ui import app as app_module
 from perutzms_launcher.ui import icons as icons_module
 from perutzms_launcher.ui import window as window_module
+from perutzms_launcher.ui.application_button import Activity
 from perutzms_launcher.ui.colors import DARK, LIGHT
 from perutzms_launcher.ui.icons import ICON_SIZE, application_icon, initials_picture
 from perutzms_launcher.ui.messages import (
@@ -248,6 +249,7 @@ def fake_launch(monkeypatch: pytest.MonkeyPatch):
         return LaunchedApplication(application, process, outcome.get("output_path"), time.monotonic())
 
     monkeypatch.setattr("perutzms_launcher.ui.window.launch", launch)
+    monkeypatch.setattr(window_module, "_START_DISPLAY_TIME", 0)
     return calls, outcome
 
 
@@ -859,7 +861,7 @@ class TestApplicationActions:
         button = window.application_buttons[index]
 
         button.click()
-        wait_until(qt_application, button.isEnabled)
+        wait_until(qt_application, lambda: button.activity is None)
 
         assert calls == launched
         texts = message_texts(window)
@@ -881,7 +883,7 @@ class TestApplicationActions:
         button = window.application_buttons[1]
 
         button.click()
-        wait_until(qt_application, button.isEnabled)
+        wait_until(qt_application, lambda: button.activity is None)
 
         text = message_texts(window)[0]
         assert "https://example.org/lab/xlsxpress, newest release tag" in text
@@ -897,19 +899,36 @@ class TestApplicationActions:
         finished, running = FakeProcess(), FakeProcess()
         outcome["process"] = finished
         button.click()
-        wait_until(qt_application, button.isEnabled)
+        wait_until(qt_application, lambda: button.activity is None)
         finished.returncode = 0
         release = threading.Event()
         outcome.update(process=running, wait=release)
 
         button.click()
         button.click()
-        assert not button.isEnabled()
+        assert button.activity is Activity.STARTING
+        assert "Starting…" in button.toolTip()
+        assert not menu_action(button, "Uninstall").isEnabled()
+        assert menu_action(button, "Information").isEnabled()
+        assert image(button.icon()) == drawn("RawTrace QC", None)
         release.set()
-        wait_until(qt_application, button.isEnabled)
+        wait_until(qt_application, lambda: button.activity is None)
 
         assert len(calls) == 2
         assert [launched.process for launched in window.launched] == [running]
+
+    def test_start_is_shown_for_a_while_also_on_the_new_buttons_after_a_refresh(
+        self, qt_application, fake_installed, fake_launch, refreshed, monkeypatch
+    ) -> None:
+        monkeypatch.setattr(window_module, "_START_DISPLAY_TIME", 60_000)
+        fake_installed(tool("rawtrace-qc", ("gui",)))
+        window = refreshed()
+        window.application_buttons[0].click()
+        wait_until(qt_application, lambda: len(window.launched) == 1)
+
+        refreshed()
+
+        assert [button.activity for button in window.application_buttons] == [Activity.STARTING, None]
 
     def test_late_failure_of_one_of_two_applications_shows_one_message(
         self, qt_application, fake_installed, fake_launch, opened_urls, refreshed, tmp_path
@@ -924,7 +943,7 @@ class TestApplicationActions:
         for process, output_path in ((failing, failing_output), (running, running_output)):
             outcome.update(process=process, output_path=output_path)
             button.click()
-            wait_until(qt_application, button.isEnabled)
+            wait_until(qt_application, lambda: button.activity is None)
         assert window._watch_timer.isActive()
 
         failing.returncode = 1
@@ -945,7 +964,7 @@ class TestApplicationActions:
         window = refreshed()
         button = window.application_buttons[0]
         button.click()
-        wait_until(qt_application, button.isEnabled)
+        wait_until(qt_application, lambda: button.activity is None)
 
         monkeypatch.setattr("perutzms_launcher.launch.WATCH_TIME", 0)
         window._watch_timer.timeout.emit()
@@ -964,7 +983,7 @@ class TestApplicationActions:
         button = window.application_buttons[0]
 
         button.click()
-        wait_until(qt_application, button.isEnabled)
+        wait_until(qt_application, lambda: button.activity is None)
 
         [box] = window.findChildren(QtWidgets.QMessageBox)
         assert box.text() == "RawTrace QC stopped."
@@ -1089,7 +1108,7 @@ class TestUvTimeout:
         button = timed_out.application_buttons[0]
 
         button.click()
-        wait_until(qt_application, button.isEnabled)
+        wait_until(qt_application, lambda: button.activity is None)
 
         assert fake_launch[0] == ["RawTrace QC"]
         assert "can be started" in button.toolTip().lower()
@@ -1273,13 +1292,17 @@ class TestOperations:
         xlsxpress.click()
         answer(question(window), "Install")
 
-        assert not xlsxpress.isEnabled()
+        xlsxpress.click()
+        assert not [box for box in window.findChildren(QtWidgets.QMessageBox) if box.isVisible()]
+        assert xlsxpress.activity is Activity.CHANGING
         assert "installed, please wait" in xlsxpress.toolTip()
+        assert menu_action(xlsxpress, "Information").isEnabled()
+        assert image(xlsxpress.icon()) == drawn("XlsxPress", None, pale=True)
         assert not window.refresh_action.isEnabled()
         assert not menu_action(rawtrace, "Uninstall").isEnabled()
         assert menu_action(rawtrace, "Information").isEnabled()
         rawtrace.click()
-        wait_until(qt_application, rawtrace.isEnabled)
+        wait_until(qt_application, lambda: rawtrace.activity is None)
         assert fake_launch[0] == ["RawTrace QC"]
         demo.click()
         busy = question(window)
@@ -1295,6 +1318,7 @@ class TestOperations:
 
         assert calls == [("XlsxPress", Action.INSTALL)]
         assert len(refreshes) == 1
+        assert not any(button.activity for button in window.application_buttons)
         assert menu_action(window.application_buttons[0], "Uninstall").isEnabled()
         boxes = [box for box in window.findChildren(QtWidgets.QMessageBox) if box.isVisible()]
         assert window.done_notice.isVisible() is (error is None)
@@ -1709,7 +1733,7 @@ class TestToolUpdates:
         answer(box, "Update all")
         wait_until(qt_application, lambda: len(calls) == 1)
         assert not window.refresh_action.isEnabled()
-        assert not any(button.isEnabled() for button in window.application_buttons[:4:2])
+        assert all(button.activity is Activity.CHANGING for button in window.application_buttons[:4:2])
         release.set()
         wait_until(qt_application, window.refresh_action.isEnabled)
 
