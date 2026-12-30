@@ -431,7 +431,12 @@ def run_operation(
         raise ValueError(f"{package.id} is not installed.")
     executables = tuple(tool.executables.values())
     if action is Action.REINSTALL:
-        reinstall(package, cooldowns=cooldowns, executables=executables)
+        reinstall(
+            package,
+            cooldowns=cooldowns,
+            executables=executables,
+            programs=tool.programs,
+        )
     elif action is Action.UNINSTALL:
         uninstall(tool.name, executables=tool.programs)
     elif package.follows_tags:

@@ -436,9 +436,11 @@ class TestRunOperation:
         expected = application.package if argument == "package" else argument
         executable = Path("bin") / "demo-tool.exe"
         scripts = Path("tools") / "demo-tool" / "Scripts"
+        programs = (executable, scripts / "python.exe", scripts / "pythonw.exe")
         options = {
             Action.INSTALL: {"cooldowns": COOLDOWNS},
-            Action.UNINSTALL: {"executables": (executable, scripts / "python.exe", scripts / "pythonw.exe")},
+            Action.REINSTALL: {"cooldowns": COOLDOWNS, "executables": (executable,), "programs": programs},
+            Action.UNINSTALL: {"executables": programs},
         }.get(action, {"cooldowns": COOLDOWNS, "executables": (executable,)})
         assert calls == [(function, expected, options)]
 
