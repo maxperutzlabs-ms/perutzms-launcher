@@ -87,7 +87,7 @@ A tool from a git repository follows the newest release tag of the repository th
 
 ## Release cooldown
 
-A new release of a package can be faulty or even malicious. Such a release is often noticed and removed within a few days. Therefore the launcher installs a release from PyPI only when it is at least 7 days old. This applies to every installation, reinstallation and update, to the packages that a tool needs, and to the check for updates. The launcher itself has a cooldown of 1 day, and the list of tools can set the cooldown of single packages.
+A new release of a package can be faulty or even malicious. Such a release is often noticed and removed within a few days. Therefore the launcher installs a release from PyPI only when it is at least 7 days old. This applies to every installation, reinstallation and update, to the packages that a tool needs, and to the check for updates. The launcher itself has a cooldown of 1 day. The list of tools can set the cooldown of single packages; the facility's list sets 1 day for RawTrace QC and XlsxPress.
 
 To change this, choose "Release cooldown…" in the strip's menu:
 

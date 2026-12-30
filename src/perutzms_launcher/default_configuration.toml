@@ -6,11 +6,17 @@
 # version from the first one that downloads it on):
 # - Use a new field only after a release of the launcher that knows it; older
 #   launchers reject the file and keep the list they have until they are updated.
-#   So a commit that adds a field must not use it here.
+#   So a commit that adds a field must not use it here. A later commit that uses it
+#   can be part of the same release only if the release tag is pushed first, and `main`
+#   only when the release is on PyPI.
 # - Never change the meaning of an existing field; a new meaning needs a new field.
 # - Only public tools belong here: the file and the repo are public.
 # - Run the tests before pushing (`uv run pytest -m "not network"`); the file is live
 #   before CI has finished.
+
+[cooldowns]
+rawtrace-qc = 1
+xlsxpress = 1
 
 [packages.rawtrace-qc]
 distribution = "rawtrace-qc"
