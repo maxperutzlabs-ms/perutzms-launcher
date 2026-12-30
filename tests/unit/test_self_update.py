@@ -10,6 +10,8 @@ from subprocess import Popen, TimeoutExpired
 import pytest
 from packaging.specifiers import SpecifierSet
 from perutzms_launcher import REPAIR_COMMAND
+from perutzms_launcher.configuration import accepted_default_configuration_path
+from perutzms_launcher.cooldown import Cooldowns
 from perutzms_launcher.errors import LaunchError, UvError
 from perutzms_launcher.installed import (
     GitRequirement,
@@ -26,8 +28,21 @@ from perutzms_launcher.self_update import (
     restart_outcome,
     start_update,
 )
+from perutzms_launcher.settings import Settings, save_settings
 from perutzms_launcher.start import STARTUP_FAILED_EXIT_CODE
 from perutzms_launcher.system import lock_instance
+
+LIST_WITH_COOLDOWN = """
+[packages.demo]
+distribution = "demo"
+source = "pypi"
+
+[packages.demo.applications.gui]
+name = "Demo"
+
+[cooldowns]
+perutzms-launcher = 2
+"""
 
 
 def launcher_tool(directory: Path, requirement: Requirement = None, latest: str | None = "0.3.0") -> InstalledTool:
@@ -85,8 +100,8 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple]:
             lock.release()
         return lock is not None
 
-    def upgrade(tool_name: str, *, executables: list[Path]) -> None:
-        calls.append(("upgrade", tool_name, executables, lock_is_free()))
+    def upgrade(tool_name: str, *, cooldowns: Cooldowns, executables: list[Path]) -> None:
+        calls.append(("upgrade", tool_name, cooldowns, executables, lock_is_free()))
 
     def popen(command: list[str], **kwargs) -> FakeProcess:
         calls.append(("start", command, lock_is_free()))
@@ -168,10 +183,19 @@ class TestStartUpdate:
 
 class TestApplyUpdate:
     def test_upgrades_while_holding_lock_then_starts_launcher(self, executable, calls, message_box) -> None:
+        save_settings(Settings(cooldown=3, package_cooldowns={"demo": 0}))
+        accepted_default_configuration_path().write_text(LIST_WITH_COOLDOWN, encoding="utf-8")
+
         apply_update(executable, "0.2.0")
 
         assert calls == [
-            ("upgrade", "perutzms-launcher", [executable], False),
+            (
+                "upgrade",
+                "perutzms-launcher",
+                Cooldowns(general=3, packages={"perutzms-launcher": 2, "demo": 0}),
+                [executable],
+                False,
+            ),
             ("start", [str(executable), UPDATED_FROM_OPTION, "0.2.0"], True),
         ]
         assert message_box == []
@@ -182,7 +206,7 @@ class TestApplyUpdate:
         ids=["uv-error", "unexpected-error"],
     )
     def test_starts_launcher_after_failed_upgrade(self, executable, calls, message_box, monkeypatch, error) -> None:
-        def upgrade(tool_name: str, *, executables: list[Path]) -> None:
+        def upgrade(tool_name: str, *, cooldowns: Cooldowns, executables: list[Path]) -> None:
             raise error
 
         monkeypatch.setattr("perutzms_launcher.operations.upgrade", upgrade)

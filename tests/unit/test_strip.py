@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from perutzms_launcher.configuration import DownloadedConfiguration
+from perutzms_launcher.cooldown import Cooldowns
 from perutzms_launcher.definitions import Source
 from perutzms_launcher.errors import ToolInUseError, UnreadableToolListError, UvError, UvNotFoundError
 from perutzms_launcher.installed import GitRequirement, InstalledTool, InstalledTools, Requirement
@@ -46,6 +47,7 @@ visible = false
 """
 
 GIT_URL = "https://example.org/lab/demo-tool"
+COOLDOWNS = Cooldowns(general=7, packages={"demo-tool": 1})
 
 
 def tool(name: str, extras: tuple[str, ...] = ("gui",), requirement: Requirement = None) -> InstalledTool:
@@ -395,44 +397,47 @@ class TestUpdates:
 
 class TestRunOperation:
     @pytest.mark.parametrize(
-        ("action", "function", "argument"),
+        ("action", "extras", "function", "argument"),
         [
-            (Action.INSTALL, "install", "package"),
-            (Action.REINSTALL, "reinstall", "package"),
-            (Action.UPDATE, "upgrade", "demo-tool"),
-            (Action.UNINSTALL, "uninstall", "demo-tool"),
+            (Action.INSTALL, ("gui",), "install", "package"),
+            (Action.REINSTALL, ("gui",), "reinstall", "package"),
+            (Action.UPDATE, ("gui",), "update", "package"),
+            (Action.UPDATE, (), "upgrade", "demo-tool"),
+            (Action.UNINSTALL, ("gui",), "uninstall", "demo-tool"),
         ],
+        ids=["install", "reinstall", "update", "update-with-installation-change", "uninstall"],
     )
     def test_runs_the_operation_with_the_package_or_tool_name(
-        self, fake_installed, monkeypatch, action, function, argument
+        self, fake_installed, monkeypatch, action, extras, function, argument
     ) -> None:
         calls = []
-        for name in ("install", "reinstall", "upgrade", "uninstall"):
+        for name in ("install", "reinstall", "update", "upgrade", "uninstall"):
             monkeypatch.setattr(
                 f"perutzms_launcher.strip.{name}", lambda arg, name=name, **options: calls.append((name, arg, options))
             )
-        fake_installed(tool("demo-tool"))
+        fake_installed(tool("demo-tool", extras=extras))
         application = next(app for app in refresh().applications if app.package.id == "demo")
 
-        run_operation(application, action)
+        run_operation(application, action, COOLDOWNS)
 
         expected = application.package if argument == "package" else argument
         executable = Path("bin") / "demo-tool.exe"
         scripts = Path("tools") / "demo-tool" / "Scripts"
         options = {
-            Action.INSTALL: {},
+            Action.INSTALL: {"cooldowns": COOLDOWNS},
             Action.UNINSTALL: {"executables": (executable, scripts / "python.exe", scripts / "pythonw.exe")},
-        }.get(action, {"executables": (executable,)})
+        }.get(action, {"cooldowns": COOLDOWNS, "executables": (executable,)})
         assert calls == [(function, expected, options)]
 
     @pytest.mark.parametrize(
         ("action", "expected"),
-        [(Action.REINSTALL, ("repair", "demo-tool")), (Action.UNINSTALL, ("uninstall", "demo-tool", ()))],
+        [(Action.REINSTALL, ("repair", "demo-tool", COOLDOWNS)), (Action.UNINSTALL, ("uninstall", "demo-tool", ()))],
     )
     def test_repairs_or_uninstalls_a_broken_package(self, fake_installed, monkeypatch, action, expected) -> None:
         calls = []
         monkeypatch.setattr(
-            "perutzms_launcher.strip.repair", lambda package: calls.append(("repair", package.distribution))
+            "perutzms_launcher.strip.repair",
+            lambda package, *, cooldowns: calls.append(("repair", package.distribution, cooldowns)),
         )
         monkeypatch.setattr(
             "perutzms_launcher.strip.uninstall",
@@ -441,7 +446,7 @@ class TestRunOperation:
         fake_installed(broken=("demo-tool",))
         application = next(app for app in refresh().applications if app.package.id == "demo")
 
-        run_operation(application, action)
+        run_operation(application, action, COOLDOWNS)
 
         assert calls == [expected]
 
@@ -452,15 +457,15 @@ class TestRunOperation:
         calls = []
         monkeypatch.setattr(
             "perutzms_launcher.strip.update_to_newest_tag",
-            lambda *args, executables: calls.append((*args, executables)),
+            lambda *args, cooldowns, executables: calls.append((*args, cooldowns, executables)),
         )
         git_definition(None)
         fake_installed(tool("demo-tool", requirement=GitRequirement(GIT_URL, revision)))
         application = next(app for app in refresh().applications if app.package.id == "demo")
 
-        run_operation(application, Action.UPDATE)
+        run_operation(application, Action.UPDATE, COOLDOWNS)
 
-        assert calls == [(application.package, installed_tag, (Path("bin") / "demo-tool.exe",))]
+        assert calls == [(application.package, installed_tag, COOLDOWNS, (Path("bin") / "demo-tool.exe",))]
 
 
 @pytest.mark.parametrize(
@@ -474,8 +479,8 @@ class TestRunOperation:
 def test_update_packages_goes_on_after_a_failure(fake_installed, monkeypatch, error) -> None:
     calls = []
 
-    def run(application, action) -> None:
-        calls.append((application.application.id, action))
+    def run(application, action, cooldowns) -> None:
+        calls.append((application.application.id, action, cooldowns))
         if application is second:
             raise error
 
@@ -483,7 +488,7 @@ def test_update_packages_goes_on_after_a_failure(fake_installed, monkeypatch, er
     fake_installed()
     first, second, third = refresh().applications[:3]
 
-    failures = update_packages([first, second, third])
+    failures = update_packages([first, second, third], COOLDOWNS)
 
-    assert calls == [(app.application.id, Action.UPDATE) for app in (first, second, third)]
+    assert calls == [(app.application.id, Action.UPDATE, COOLDOWNS) for app in (first, second, third)]
     assert failures == ((second, error),)

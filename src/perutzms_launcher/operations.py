@@ -1,14 +1,18 @@
-"""Install, reinstall, repair, uninstall and upgrade packages with `uv tool`.
+"""Install, update, reinstall, repair and uninstall packages with `uv tool`.
+
+Every operation that installs releases takes the release cooldowns and passes them
+to `uv`. For a git package, they apply to its dependencies, not to its release tag.
 
 Before a change to an installed tool, its program files are checked: if one of them
 is in use, `ToolInUseError` is raised and nothing is changed, because `uv` would
 delete the tool's packages and then fail on the running program.
 
 A failed call raises `UvError` with a message that says what to do: for the known
-git failures, for an unreachable package index, for a version held back by
-`exclude-newer`, for a version constraint with no matching release, for a program
-file that already exists, for files that are in use, for a timeout, and otherwise
-a general one. The output of `uv` stays on the error and in the log.
+git failures, for an unreachable package index, for a release held back by a
+cooldown, for a package index without upload dates, for a version constraint with
+no matching release, for a program file that already exists, for files that are in
+use, for a timeout, and otherwise a general one. The output of `uv` stays on the
+error and in the log.
 """
 
 from __future__ import annotations
@@ -20,6 +24,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from perutzms_launcher import git, installed, system, uv
+from perutzms_launcher.cooldown import Cooldowns
 from perutzms_launcher.definitions import PackageDefinition, Source
 from perutzms_launcher.errors import (
     TRY_AGAIN,
@@ -33,7 +38,8 @@ _FILES_IN_USE = re.compile(r"\(os error (5|32)\)")
 _EXECUTABLE_EXISTS = re.compile(
     r"error: Executables? already exists?: (?P<names>.+?)(?: \(use|$)", re.MULTILINE
 )
-_EXCLUDE_NEWER = "filtered by `exclude-newer`"
+_HELD_BACK = re.compile(r"filtered by `exclude-newer(-package)?`")
+_NO_UPLOAD_DATE = "is missing an upload date"
 _NO_SOLUTION = re.compile(
     r"No solution found when resolving|your requirements are unsatisfiable"
 )
@@ -42,31 +48,38 @@ _LINE_BREAK = re.compile(r"\s*\n[\s\u2502]*")
 _logger = logging.getLogger(__name__)
 
 
-def install(package: PackageDefinition) -> None:
+def install(package: PackageDefinition, *, cooldowns: Cooldowns) -> None:
     """Install a package as a `uv` tool, from its configured source.
 
     A git package without a `tag` is installed at its newest release tag.
 
     Args:
         package: Definition of the package.
+        cooldowns: The release cooldowns that apply to the package and to what it
+            needs.
 
     Raises:
         UvNotFoundError: If `uv` is not installed.
         UvError: If the installation fails, or the newest release tag cannot be
             found.
     """
-    _run_install(package, verb="installed", executables=())
+    _run_install(package, verb="installed", cooldowns=cooldowns, executables=())
 
 
-def reinstall(package: PackageDefinition, *, executables: Iterable[Path]) -> None:
+def reinstall(
+    package: PackageDefinition, *, cooldowns: Cooldowns, executables: Iterable[Path]
+) -> None:
     """Install a package again, for example to apply a change or repair it.
 
     The installed tool is replaced by one from the configured source, with the
-    configured extras and version constraint. A git package without a `tag` is
-    installed at its newest release tag.
+    configured extras and version constraint. This can install an older version than
+    the installed one, if a cooldown holds the installed one back. A git package
+    without a `tag` is installed at its newest release tag.
 
     Args:
         package: Definition of the package.
+        cooldowns: The release cooldowns that apply to the package and to what it
+            needs.
         executables: The program files of the installed tool. Nothing is changed if
             one of them is in use.
 
@@ -77,11 +90,15 @@ def reinstall(package: PackageDefinition, *, executables: Iterable[Path]) -> Non
             found.
     """
     _run_install(
-        package, option="--reinstall", verb="reinstalled", executables=executables
+        package,
+        option="--reinstall",
+        verb="reinstalled",
+        cooldowns=cooldowns,
+        executables=executables,
     )
 
 
-def repair(package: PackageDefinition) -> None:
+def repair(package: PackageDefinition, *, cooldowns: Cooldowns) -> None:
     """Install a package again whose installed tool is broken.
 
     `uv` cannot reinstall every broken tool, so this passes `--force`, which
@@ -95,13 +112,21 @@ def repair(package: PackageDefinition) -> None:
 
     Args:
         package: Definition of the package.
+        cooldowns: The release cooldowns that apply to the package and to what it
+            needs.
 
     Raises:
         UvNotFoundError: If `uv` is not installed.
         UvError: If the installation fails, or the newest release tag cannot be
             found.
     """
-    _run_install(package, option="--force", verb="reinstalled", executables=())
+    _run_install(
+        package,
+        option="--force",
+        verb="reinstalled",
+        cooldowns=cooldowns,
+        executables=(),
+    )
 
 
 def uninstall(tool_name: str, *, executables: Iterable[Path]) -> None:
@@ -123,14 +148,53 @@ def uninstall(tool_name: str, *, executables: Iterable[Path]) -> None:
     _run(["tool", "uninstall", tool_name], tool_name, "uninstalled", executables)
 
 
-def upgrade(tool_name: str, *, executables: Iterable[Path]) -> None:
+def update(
+    package: PackageDefinition, *, cooldowns: Cooldowns, executables: Iterable[Path]
+) -> None:
+    """Update a PyPI package that is installed as configured to its newest version.
+
+    Never goes back to an older version. `uv` stores the cooldowns with the tool,
+    and only an installation replaces them. So this installs the package again with
+    `--upgrade`, because `uv tool upgrade` would keep a cooldown that no longer
+    applies.
+
+    Args:
+        package: Definition of the package. An installation that differs from it is
+            changed to it; use `upgrade()` to keep such an installation as it is.
+        cooldowns: The release cooldowns that apply to the package and to what it
+            needs.
+        executables: The program files of the installed tool. Nothing is changed if
+            one of them is in use.
+
+    Raises:
+        ValueError: If the package is not from PyPI.
+        ToolInUseError: If the tool is running.
+        UvNotFoundError: If `uv` is not installed.
+        UvError: If the update fails.
+    """
+    if package.source is not Source.PYPI:
+        raise ValueError(f"{package.id} is not a package from PyPI.")
+    _run_install(
+        package,
+        option="--upgrade",
+        verb="updated",
+        cooldowns=cooldowns,
+        executables=executables,
+    )
+
+
+def upgrade(
+    tool_name: str, *, cooldowns: Cooldowns, executables: Iterable[Path]
+) -> None:
     """Upgrade an installed tool to the newest version its installation allows.
 
-    A tool installed from a git tag stays at that tag.
+    A tool installed from a git tag stays at that tag. Cooldowns that `uv` stored
+    with the tool still apply where `cooldowns` has none.
 
     Args:
         tool_name: Name of the tool, as `uv tool list` reports it. Works for tools
             that no configuration references, too.
+        cooldowns: The release cooldowns that apply to the tool and to what it needs.
         executables: The program files of the installed tool. Nothing is changed if
             one of them is in use.
 
@@ -139,13 +203,15 @@ def upgrade(tool_name: str, *, executables: Iterable[Path]) -> None:
         UvNotFoundError: If `uv` is not installed.
         UvError: If the upgrade fails.
     """
-    _run(["tool", "upgrade", tool_name], tool_name, "updated", executables)
+    arguments = ["tool", "upgrade", *cooldowns.arguments(), tool_name]
+    _run(arguments, tool_name, "updated", executables)
 
 
 def update_to_newest_tag(
     package: PackageDefinition,
     installed_tag: str | None,
     *,
+    cooldowns: Cooldowns,
     executables: Iterable[Path],
 ) -> None:
     """Reinstall a git package that follows release tags at its newest one.
@@ -157,6 +223,7 @@ def update_to_newest_tag(
         package: Definition of a git package without a `tag`.
         installed_tag: Tag that the package is installed at as configured, or
             None if it is not, for example after an installation change.
+        cooldowns: The release cooldowns that apply to what the package needs.
         executables: The program files of the installed tool. Nothing is changed if
             one of them is in use.
 
@@ -176,6 +243,7 @@ def update_to_newest_tag(
         replace(package, tag=tag),
         option="--reinstall",
         verb="updated",
+        cooldowns=cooldowns,
         executables=executables,
     )
 
@@ -185,6 +253,7 @@ def _run_install(
     *,
     option: str | None = None,
     verb: str,
+    cooldowns: Cooldowns,
     executables: Iterable[Path],
 ) -> None:
     if package.follows_tags:
@@ -192,7 +261,7 @@ def _run_install(
     arguments = ["tool", "install", "--managed-python"]
     if option is not None:
         arguments.append(option)
-    arguments.append(_requirement(package))
+    arguments += [*cooldowns.arguments(), _requirement(package)]
     _run(arguments, package.distribution, verb, executables)
 
 
@@ -254,11 +323,21 @@ def _failure_message(stderr: str, name: str, verb: str) -> str:
             f"{name} could not be {verb}, because the package index could not be "
             "reached. Check your network connection, then try again."
         )
-    if _EXCLUDE_NEWER in text:
+    if _HELD_BACK.search(text):
+        if _NO_UPLOAD_DATE in text:
+            return (
+                f"{name} could not be {verb}, because your package index does not "
+                "say when releases were published, so the launcher's release "
+                "cooldown holds them all back. To use this index, set the cooldown "
+                'to 0 days or "not set" in the launcher\'s menu. A package with a '
+                "cooldown of its own needs 0 days there, too."
+            )
         return (
-            f"{name} could not be {verb}, because a required release is held back "
-            "by the exclude-newer setting in your uv settings. Try again when the "
-            "release is old enough, or change that setting."
+            f"{name} could not be {verb}, because a release that it needs is too "
+            "new for the launcher's release cooldown. Try again when the release is "
+            "old enough, or change the cooldown in the launcher's menu. If that does "
+            "not help, your uv settings (uv.toml) may hold the release back. The log "
+            "has the details."
         )
     if _NO_SOLUTION.search(text):
         return (

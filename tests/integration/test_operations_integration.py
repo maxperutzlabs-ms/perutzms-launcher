@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import sys
+from datetime import UTC, datetime
 
 import pytest
 from perutzms_launcher import operations
+from perutzms_launcher.cooldown import Cooldowns
 from perutzms_launcher.definitions import ApplicationDefinition, PackageDefinition, Source
 from perutzms_launcher.installed import read_installed_tools
 
+COOLDOWNS = Cooldowns(general=7, packages={"pycowsay": 1})
 APPLICATIONS = {
     "cowsay": ApplicationDefinition(
         id="cowsay",
@@ -38,24 +41,34 @@ def pycowsay(extras: tuple[str, ...] = ()) -> PackageDefinition:
 @pytest.mark.network
 class TestPackageLifecycle:
     def test_installs_reinstalls_upgrades_and_uninstalls_a_package(self) -> None:
-        operations.install(pycowsay())
+        operations.install(pycowsay(), cooldowns=COOLDOWNS)
         assert "pycowsay" in read_installed_tools().tools["pycowsay"].executables
 
-        operations.reinstall(pycowsay(extras=("gui",)), executables=())
+        operations.reinstall(pycowsay(extras=("gui",)), cooldowns=COOLDOWNS, executables=())
         assert read_installed_tools().tools["pycowsay"].extras == ("gui",)
 
-        operations.upgrade("pycowsay", executables=())
+        operations.upgrade("pycowsay", cooldowns=COOLDOWNS, executables=())
         operations.uninstall("pycowsay", executables=())
         assert "pycowsay" not in read_installed_tools().tools
 
+    def test_update_ends_a_cooldown_that_no_longer_applies(self) -> None:
+        days_since_2023 = (datetime.now(UTC) - datetime(2023, 1, 1, tzinfo=UTC)).days
+        operations.install(pycowsay(), cooldowns=Cooldowns(general=0, packages={"pycowsay": days_since_2023}))
+        assert read_installed_tools().tools["pycowsay"].version == "0.0.0.1"
+
+        operations.update(pycowsay(), cooldowns=Cooldowns(general=0, packages={}), executables=())
+
+        assert read_installed_tools().tools["pycowsay"].version == "0.0.0.2"
+        operations.uninstall("pycowsay", executables=())
+
     def test_repairs_a_package_without_its_python(self) -> None:
-        operations.install(pycowsay())
+        operations.install(pycowsay(), cooldowns=COOLDOWNS)
         directory = read_installed_tools().tools["pycowsay"].directory
         python = directory / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
         python.unlink()
         assert read_installed_tools().broken == ("pycowsay",)
 
-        operations.repair(pycowsay())
+        operations.repair(pycowsay(), cooldowns=COOLDOWNS)
 
         installed = read_installed_tools()
         assert (list(installed.tools), installed.broken) == (["pycowsay"], ())

@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from packaging.specifiers import SpecifierSet
 from perutzms_launcher import operations
+from perutzms_launcher.cooldown import Cooldowns
 from perutzms_launcher.definitions import ApplicationDefinition, PackageDefinition, Source
 from perutzms_launcher.errors import ToolInUseError, UvError, UvTimeoutError
 
@@ -20,6 +21,8 @@ APPLICATIONS = {
     )
 }
 GIT_URL = "https://example.org/lab/demo-tool"
+COOLDOWNS = Cooldowns(general=7, packages={"demo-lib": 1})
+COOLDOWN_ARGUMENTS = COOLDOWNS.arguments()
 
 
 def package(
@@ -91,17 +94,17 @@ class TestCommands:
             ),
         ],
     )
-    def test_install_reinstall_and_repair_use_managed_python(
+    def test_installing_operations_use_managed_python_and_the_cooldowns(
         self, uv_calls: list[list[str]], definition: PackageDefinition, requirement: str
     ) -> None:
-        operations.install(definition)
-        operations.reinstall(definition, executables=())
-        operations.repair(definition)
+        operations.install(definition, cooldowns=COOLDOWNS)
+        operations.reinstall(definition, cooldowns=COOLDOWNS, executables=())
+        operations.repair(definition, cooldowns=COOLDOWNS)
 
         assert uv_calls == [
-            ["tool", "install", "--managed-python", requirement],
-            ["tool", "install", "--managed-python", "--reinstall", requirement],
-            ["tool", "install", "--managed-python", "--force", requirement],
+            ["tool", "install", "--managed-python", *COOLDOWN_ARGUMENTS, requirement],
+            ["tool", "install", "--managed-python", "--reinstall", *COOLDOWN_ARGUMENTS, requirement],
+            ["tool", "install", "--managed-python", "--force", *COOLDOWN_ARGUMENTS, requirement],
         ]
 
     def test_install_and_reinstall_follow_the_newest_release_tag(
@@ -110,13 +113,13 @@ class TestCommands:
         fake_tags("v0.9", "v1.1", "v2.0")
         definition = package(Source.GIT, url=GIT_URL, version="<2")
 
-        operations.install(definition)
-        operations.reinstall(definition, executables=())
+        operations.install(definition, cooldowns=COOLDOWNS)
+        operations.reinstall(definition, cooldowns=COOLDOWNS, executables=())
 
         requirement = f"demo-tool @ git+{GIT_URL}@v1.1"
         assert uv_calls == [
-            ["tool", "install", "--managed-python", requirement],
-            ["tool", "install", "--managed-python", "--reinstall", requirement],
+            ["tool", "install", "--managed-python", *COOLDOWN_ARGUMENTS, requirement],
+            ["tool", "install", "--managed-python", "--reinstall", *COOLDOWN_ARGUMENTS, requirement],
         ]
 
     @pytest.mark.parametrize(
@@ -128,30 +131,39 @@ class TestCommands:
     ) -> None:
         fake_tags("v1.0", "v1.1")
 
-        operations.update_to_newest_tag(package(Source.GIT, url=GIT_URL), installed_tag, executables=())
+        operations.update_to_newest_tag(
+            package(Source.GIT, url=GIT_URL), installed_tag, cooldowns=COOLDOWNS, executables=()
+        )
 
-        reinstall = ["tool", "install", "--managed-python", "--reinstall", f"demo-tool @ git+{GIT_URL}@v1.1"]
+        requirement = f"demo-tool @ git+{GIT_URL}@v1.1"
+        reinstall = ["tool", "install", "--managed-python", "--reinstall", *COOLDOWN_ARGUMENTS, requirement]
         assert uv_calls == ([reinstall] if expected else [])
+
+    def test_update_installs_the_definition_with_upgrade(self, uv_calls: list[list[str]]) -> None:
+        operations.update(package(version="<2"), cooldowns=COOLDOWNS, executables=())
+
+        assert uv_calls == [["tool", "install", "--managed-python", "--upgrade", *COOLDOWN_ARGUMENTS, "demo-tool<2"]]
 
     def test_uninstall_and_upgrade_use_the_tool_name(self, uv_calls: list[list[str]]) -> None:
         operations.uninstall("pycowsay", executables=())
-        operations.upgrade("pycowsay", executables=())
+        operations.upgrade("pycowsay", cooldowns=COOLDOWNS, executables=())
 
-        assert uv_calls == [["tool", "uninstall", "pycowsay"], ["tool", "upgrade", "pycowsay"]]
+        assert uv_calls == [["tool", "uninstall", "pycowsay"], ["tool", "upgrade", *COOLDOWN_ARGUMENTS, "pycowsay"]]
 
 
 class TestRunningTool:
     @pytest.mark.parametrize(
         "operation",
         [
-            lambda executables: operations.reinstall(package(), executables=executables),
+            lambda executables: operations.reinstall(package(), cooldowns=COOLDOWNS, executables=executables),
+            lambda executables: operations.update(package(), cooldowns=COOLDOWNS, executables=executables),
             lambda executables: operations.uninstall("demo-tool", executables=executables),
-            lambda executables: operations.upgrade("demo-tool", executables=executables),
+            lambda executables: operations.upgrade("demo-tool", cooldowns=COOLDOWNS, executables=executables),
             lambda executables: operations.update_to_newest_tag(
-                package(Source.GIT, url=GIT_URL), "v1.0", executables=executables
+                package(Source.GIT, url=GIT_URL), "v1.0", cooldowns=COOLDOWNS, executables=executables
             ),
         ],
-        ids=["reinstall", "uninstall", "upgrade", "update-to-newest-tag"],
+        ids=["reinstall", "update", "uninstall", "upgrade", "update-to-newest-tag"],
     )
     def test_is_not_changed(
         self,
@@ -175,17 +187,43 @@ class TestFailures:
     @pytest.mark.parametrize(
         ("recording", "operation", "hint"),
         [
-            ("install-git-git-missing", lambda: operations.install(GIT_PACKAGE), "Install Git"),
-            ("install-git-no-credentials", lambda: operations.install(GIT_PACKAGE), "could not be reached"),
-            ("install-git-repository-not-found", lambda: operations.install(GIT_PACKAGE), "could not be reached"),
-            ("install-git-tag-not-found", lambda: operations.install(GIT_PACKAGE), "'tag'"),
-            ("install-git-no-network", lambda: operations.install(GIT_PACKAGE), "could not be contacted"),
-            ("install-no-network", lambda: operations.install(package()), "package index"),
-            ("install-exclude-newer", lambda: operations.install(package()), "exclude-newer"),
-            ("install-no-matching-version", lambda: operations.install(package()), "no release"),
-            ("install-executable-exists", lambda: operations.install(package()), "pycowsay.exe already exist"),
-            ("upgrade-no-network", lambda: operations.upgrade("demo-tool", executables=()), "package index"),
-            ("upgrade-no-matching-version", lambda: operations.upgrade("demo-tool", executables=()), "no release"),
+            ("install-git-git-missing", lambda: operations.install(GIT_PACKAGE, cooldowns=COOLDOWNS), "Install Git"),
+            (
+                "install-git-no-credentials",
+                lambda: operations.install(GIT_PACKAGE, cooldowns=COOLDOWNS),
+                "could not be reached",
+            ),
+            (
+                "install-git-repository-not-found",
+                lambda: operations.install(GIT_PACKAGE, cooldowns=COOLDOWNS),
+                "could not be reached",
+            ),
+            ("install-git-tag-not-found", lambda: operations.install(GIT_PACKAGE, cooldowns=COOLDOWNS), "'tag'"),
+            (
+                "install-git-no-network",
+                lambda: operations.install(GIT_PACKAGE, cooldowns=COOLDOWNS),
+                "could not be contacted",
+            ),
+            ("install-no-network", lambda: operations.install(package(), cooldowns=COOLDOWNS), "package index"),
+            ("install-exclude-newer", lambda: operations.install(package(), cooldowns=COOLDOWNS), "too new"),
+            ("install-exclude-newer-package", lambda: operations.install(package(), cooldowns=COOLDOWNS), "too new"),
+            ("install-no-upload-date", lambda: operations.install(package(), cooldowns=COOLDOWNS), "0 days"),
+            ("install-no-matching-version", lambda: operations.install(package(), cooldowns=COOLDOWNS), "no release"),
+            (
+                "install-executable-exists",
+                lambda: operations.install(package(), cooldowns=COOLDOWNS),
+                "pycowsay.exe already exist",
+            ),
+            (
+                "upgrade-no-network",
+                lambda: operations.upgrade("demo-tool", cooldowns=COOLDOWNS, executables=()),
+                "package index",
+            ),
+            (
+                "upgrade-no-matching-version",
+                lambda: operations.upgrade("demo-tool", cooldowns=COOLDOWNS, executables=()),
+                "no release",
+            ),
             ("uninstall-running", lambda: operations.uninstall("demo-tool", executables=()), "in use"),
         ],
     )
@@ -213,7 +251,7 @@ class TestFailures:
         monkeypatch.setattr("perutzms_launcher.uv.run_uv", run_uv)
 
         with pytest.raises(UvError) as error_info:
-            operations.install(package())
+            operations.install(package(), cooldowns=COOLDOWNS)
 
         message = str(error_info.value)
         assert "pycowsay.exe" in message
@@ -234,7 +272,7 @@ class TestFailures:
         monkeypatch.setattr("perutzms_launcher.uv.run_uv", run_uv)
 
         with pytest.raises(UvError) as error_info:
-            operations.install(package())
+            operations.install(package(), cooldowns=COOLDOWNS)
 
         message = str(error_info.value)
         assert "demo-a.exe" in message
@@ -268,7 +306,7 @@ class TestFailures:
         monkeypatch.setattr("perutzms_launcher.uv.run_uv", run_uv)
 
         with pytest.raises(UvError) as error_info:
-            operations.install(package())
+            operations.install(package(), cooldowns=COOLDOWNS)
 
         message = str(error_info.value)
         assert expected in message
@@ -288,7 +326,7 @@ class TestFailures:
         monkeypatch.setattr("perutzms_launcher.uv.run_uv", run_uv)
 
         with pytest.raises(UvError) as error_info:
-            operations.install(package())
+            operations.install(package(), cooldowns=COOLDOWNS)
 
         assert "broken-tool" in str(error_info.value)
 
@@ -301,7 +339,7 @@ class TestFailures:
         failing_uv("error: something unexpected", error_class, returncode)
 
         with pytest.raises(error_class) as error_info:
-            operations.upgrade("demo-tool", executables=())
+            operations.upgrade("demo-tool", cooldowns=COOLDOWNS, executables=())
 
         assert "demo-tool" in str(error_info.value)
         assert hint in str(error_info.value)

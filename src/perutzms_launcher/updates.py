@@ -23,6 +23,7 @@ from perutzms_launcher.configuration import (
     DownloadedConfiguration,
     download_default_configuration,
 )
+from perutzms_launcher.cooldown import Cooldowns
 from perutzms_launcher.definitions import PackageDefinition, Source
 from perutzms_launcher.errors import (
     DefaultConfigurationError,
@@ -33,7 +34,7 @@ from perutzms_launcher.errors import (
 from perutzms_launcher.installed import (
     GitRequirement,
     InstalledTool,
-    read_installed_tools,
+    read_outdated_tools,
 )
 from perutzms_launcher.reconcile import PackageState, PackageStatus
 from perutzms_launcher.self_update import find_update
@@ -104,14 +105,16 @@ class UpdateCheck:
 
 
 def check_for_updates(
-    statuses: Iterable[PackageStatus], configuration_address: str
+    statuses: Iterable[PackageStatus],
+    configuration_address: str,
+    cooldowns: Cooldowns,
 ) -> UpdateCheck:
     """Find newer versions of the launcher, the packages and the default configuration.
 
     Only packages that are installed as configured are checked, from a package
     index or from git following release tags. A package from a package index has
-    an update if `uv tool upgrade` would install a newer version: with a version
-    constraint, only if the newest version on the index satisfies it. A git
+    an update if the index has a newer version that its release cooldown allows: with
+    a version constraint, only if that version satisfies it. A git
     package has an update if its newest release tag that `version` allows is a
     newer version than the installed tag; a repository without such a tag fails
     the package.
@@ -126,12 +129,13 @@ def check_for_updates(
     Args:
         statuses: The configured packages with their state.
         configuration_address: The address of the default configuration in use.
+        cooldowns: The release cooldowns.
 
     Returns:
         The updates found, and what failed.
     """
     try:
-        outdated = read_installed_tools(outdated=True)
+        outdated = read_outdated_tools(cooldowns)
     except (UvNotFoundError, UvError) as error:
         _logger.warning("The check for updates with uv failed: %s", error)
         outdated = None

@@ -16,6 +16,7 @@ from packaging.utils import canonicalize_name
 
 from perutzms_launcher import DISTRIBUTION
 from perutzms_launcher.configuration import load_configuration
+from perutzms_launcher.cooldown import Cooldowns
 from perutzms_launcher.definitions import (
     ApplicationDefinition,
     PackageDefinition,
@@ -40,6 +41,7 @@ from perutzms_launcher.operations import (
     reinstall,
     repair,
     uninstall,
+    update,
     update_to_newest_tag,
     upgrade,
 )
@@ -64,8 +66,8 @@ class Action(StrEnum):
     applied by a reinstall, not by an update."""
     REINSTALL = "reinstall"
     """Install the package again, for example to apply an installation change or
-    to repair a tool. Also installs the newest version that the definition
-    allows."""
+    to repair a tool. Also installs the newest version that the definition and
+    the release cooldown allow, which can be older than the installed one."""
     UNINSTALL = "uninstall"
 
 
@@ -127,6 +129,8 @@ class StripState:
             launcher's. None if starting at sign-in cannot be turned on or off:
             outside Windows, if the running launcher is not the installed `uv`
             tool, or if the installed tools are unknown.
+        cooldowns: Release cooldowns from the list of tools in days, keyed by
+            canonical package name.
     """
 
     applications: tuple[StripApplication, ...]
@@ -136,6 +140,7 @@ class StripState:
     broken: tuple[str, ...]
     uv_problem: UvNotFoundError | UvError | None
     autostart_executable: Path | None
+    cooldowns: Mapping[str, int]
 
 
 def refresh() -> StripState:
@@ -178,6 +183,7 @@ def refresh() -> StripState:
             broken=(),
             uv_problem=error,
             autostart_executable=None,
+            cooldowns=configuration.cooldowns,
         )
     reconciliation = reconcile(configuration, installed)
     return StripState(
@@ -200,6 +206,7 @@ def refresh() -> StripState:
         broken=reconciliation.broken,
         uv_problem=None,
         autostart_executable=_autostart_executable(installed),
+        cooldowns=configuration.cooldowns,
     )
 
 
@@ -318,7 +325,7 @@ def updatable(state: StripState) -> tuple[StripApplication, ...]:
 
 
 def update_packages(
-    applications: Iterable[StripApplication],
+    applications: Iterable[StripApplication], cooldowns: Cooldowns
 ) -> tuple[tuple[StripApplication, LauncherError], ...]:
     """Update the packages of the applications, one after another.
 
@@ -327,6 +334,7 @@ def update_packages(
 
     Args:
         applications: One application per package to update.
+        cooldowns: The release cooldowns.
 
     Returns:
         The applications whose update failed, with the error.
@@ -334,7 +342,7 @@ def update_packages(
     failures = []
     for application in applications:
         try:
-            run_operation(application, Action.UPDATE)
+            run_operation(application, Action.UPDATE, cooldowns)
         except LauncherError as error:
             failures.append((application, error))
     return tuple(failures)
@@ -360,7 +368,9 @@ def check_status(check: UpdateCheck, checked_at: datetime, now: datetime) -> str
     return f"Updates checked at {when}"
 
 
-def run_operation(application: StripApplication, action: Action) -> None:
+def run_operation(
+    application: StripApplication, action: Action, cooldowns: Cooldowns
+) -> None:
     """Install, update, reinstall or uninstall the package of an application.
 
     A reinstall of a broken package repairs it. Blocks until `uv` has finished,
@@ -369,6 +379,7 @@ def run_operation(application: StripApplication, action: Action) -> None:
     Args:
         application: The application whose package the operation acts on.
         action: One of `OPERATIONS`.
+        cooldowns: The release cooldowns. An uninstall does not use them.
 
     Raises:
         ValueError: If the action is not an operation, updates, reinstalls or
@@ -383,29 +394,34 @@ def run_operation(application: StripApplication, action: Action) -> None:
     package = application.package
     if application.state is PackageState.BROKEN:
         if action is Action.REINSTALL:
-            repair(package)
+            repair(package, cooldowns=cooldowns)
         elif action is Action.UNINSTALL:
             uninstall(package.distribution, executables=())
         else:
             raise ValueError(f"{package.id} is broken.")
         return
     if action is Action.INSTALL:
-        install(package)
+        install(package, cooldowns=cooldowns)
         return
     tool = application.installed
     if tool is None:
         raise ValueError(f"{package.id} is not installed.")
     executables = tuple(tool.executables.values())
     if action is Action.REINSTALL:
-        reinstall(package, executables=executables)
+        reinstall(package, cooldowns=cooldowns, executables=executables)
     elif action is Action.UNINSTALL:
         uninstall(tool.name, executables=tool.programs)
     elif package.follows_tags:
         update_to_newest_tag(
-            package, _installed_tag(application.state, tool), executables=executables
+            package,
+            _installed_tag(application.state, tool),
+            cooldowns=cooldowns,
+            executables=executables,
         )
+    elif package.source is Source.PYPI and application.state is PackageState.INSTALLED:
+        update(package, cooldowns=cooldowns, executables=executables)
     else:
-        upgrade(tool.name, executables=executables)
+        upgrade(tool.name, cooldowns=cooldowns, executables=executables)
 
 
 def _update(

@@ -16,6 +16,7 @@ import pytest
 from perutzms_launcher import TITLE, __version__, strip
 from perutzms_launcher.changelog import CHANGELOG_ADDRESS, RELEASES_URL
 from perutzms_launcher.configuration import DownloadedConfiguration, accepted_default_configuration_path
+from perutzms_launcher.cooldown import Cooldowns
 from perutzms_launcher.definitions import Source
 from perutzms_launcher.errors import (
     TRY_AGAIN,
@@ -129,14 +130,17 @@ def fake_update(monkeypatch: pytest.MonkeyPatch):
 
     The outcome takes the fields of `UpdateCheck`, and `wait`, an event the
     check waits for. The calls are the IDs of the packages checked; each check
-    sets "address" in the outcome to the address of the default configuration.
+    sets "address" and "cooldowns" in the outcome to its other arguments.
     """
     calls: list[list[str]] = []
     outcome: dict[str, object] = {}
 
-    def check_for_updates(statuses: tuple[PackageStatus, ...], configuration_address: str) -> UpdateCheck:
+    def check_for_updates(
+        statuses: tuple[PackageStatus, ...], configuration_address: str, cooldowns: Cooldowns
+    ) -> UpdateCheck:
         calls.append([status.package.id for status in statuses])
         outcome["address"] = configuration_address
+        outcome["cooldowns"] = cooldowns
         if "wait" in outcome:
             outcome["wait"].wait(5)
         return UpdateCheck(
@@ -925,8 +929,9 @@ def fake_operation(monkeypatch: pytest.MonkeyPatch):
     calls: list[tuple[str, Action]] = []
     outcome: dict[str, object] = {}
 
-    def run(name: str, action: Action) -> None:
+    def run(name: str, action: Action, cooldowns: Cooldowns | None = None) -> None:
         calls.append((name, action))
+        outcome["cooldowns"] = cooldowns
         if "wait" in outcome:
             outcome["wait"].wait(5)
         if "error" in outcome and name in outcome.get("failing", [name]):
@@ -935,7 +940,7 @@ def fake_operation(monkeypatch: pytest.MonkeyPatch):
     for module in ("ui.window", "strip"):
         monkeypatch.setattr(
             f"perutzms_launcher.{module}.run_operation",
-            lambda application, action: run(application.application.name, action),
+            lambda application, action, cooldowns: run(application.application.name, action, cooldowns),
         )
     monkeypatch.setattr(
         "perutzms_launcher.ui.window.uninstall", lambda name, *, executables: run(name, Action.UNINSTALL)
@@ -1087,6 +1092,24 @@ class TestOperations:
 
         assert calls == ([(name, action)] if accept else [])
 
+    def test_check_and_operation_use_the_cooldowns_of_the_window_and_the_list_of_tools(
+        self, qt_application, fake_installed, fake_operation, fake_update, refreshed, window
+    ) -> None:
+        path = accepted_default_configuration_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(DEMO_DEFINITION + "[cooldowns]\ndemo-tool = 1\n", encoding="utf-8")
+        fake_installed(tool("demo-tool"))
+        window._settings = Settings(cooldown=None, package_cooldowns={"demo-lib": 0})
+        expected = Cooldowns(general=None, packages={"perutzms-launcher": 1, "demo-tool": 1, "demo-lib": 0})
+
+        refreshed()
+        assert fake_update[1]["cooldowns"] == expected
+        menu_action(window.application_buttons[0], "Update").trigger()
+        answer(question(window), "Update")
+        wait_until(qt_application, window.refresh_action.isEnabled)
+
+        assert fake_operation[1]["cooldowns"] == expected
+
     def test_click_on_a_broken_tool_offers_the_repair(
         self, qt_application, fake_installed, fake_operation, refreshed
     ) -> None:
@@ -1114,7 +1137,9 @@ class TestOperations:
 
         menu_action(window.application_buttons[0], "Reinstall").trigger()
 
-        assert expected in question(window).informativeText()
+        details = question(window).informativeText()
+        assert expected in details
+        assert "older version" in details
 
     def test_uninstall_lists_every_application_of_the_package(
         self, fake_installed, fake_operation, refreshed, demo_definition
@@ -1613,8 +1638,8 @@ class TestToolUpdates:
         calls, _outcome = fake_operation
         original_run = strip.run_operation
 
-        def run_and_update(application: strip.StripApplication, action: Action) -> None:
-            original_run(application, action)
+        def run_and_update(application: strip.StripApplication, action: Action, cooldowns: Cooldowns) -> None:
+            original_run(application, action, cooldowns)
             current[:] = [replace(tool("rawtrace-qc", ("gui",)), version="2.0")]
 
         monkeypatch.setattr("perutzms_launcher.strip.run_operation", run_and_update)
@@ -1693,8 +1718,8 @@ class TestToolUpdates:
         window = refreshed()
         original_run = strip.run_operation
 
-        def run_and_change(application: strip.StripApplication, action: Action) -> None:
-            original_run(application, action)
+        def run_and_change(application: strip.StripApplication, action: Action, cooldowns: Cooldowns) -> None:
+            original_run(application, action, cooldowns)
             if refresh_error is not None:
                 fail_refresh[0] = True
             elif new_version is not None:

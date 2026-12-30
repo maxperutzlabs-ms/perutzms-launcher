@@ -33,12 +33,15 @@ from perutzms_launcher import (
     operations,
     system,
 )
+from perutzms_launcher.configuration import load_default_configuration
+from perutzms_launcher.cooldown import combine_cooldowns
 from perutzms_launcher.errors import TRY_AGAIN, LauncherError, LaunchError
 from perutzms_launcher.installed import (
     InstalledTool,
     InstalledTools,
 )
 from perutzms_launcher.logs import configure_logging
+from perutzms_launcher.settings import load_settings
 from perutzms_launcher.start import STARTUP_FAILED_EXIT_CODE
 
 CHECK_INTERVAL = 24 * 60 * 60
@@ -69,8 +72,8 @@ def find_update(outdated: InstalledTools) -> InstalledTool | None:
     """Return the installed launcher if a newer version of it is available.
 
     Args:
-        outdated: The outdated tools, as `read_installed_tools(outdated=True)`
-            returns them. Without network and without a cached answer, `uv`
+        outdated: The outdated tools, as `read_outdated_tools()` returns
+            them. Without network and without a cached answer, `uv`
             leaves the launcher out of them, which gives None.
 
     Returns:
@@ -197,7 +200,8 @@ def apply_update(
     only when all of the launcher's processes have exited, and until the
     launcher's lock is free. Holds the lock during the upgrade, so that a
     launcher started meanwhile does not show its strip; it still holds its
-    executable until it has exited, and then nothing is upgraded. The
+    executable until it has exited, and then nothing is upgraded. The release
+    cooldowns are those of the saved settings and the default configuration. The
     launcher is started again also when the upgrade fails, with
     `UPDATED_FROM_OPTION` and `version`, so that it can tell whether it was
     updated. If the launcher does not exit within
@@ -239,7 +243,14 @@ def apply_update(
         time.sleep(_RETRY_INTERVAL)
     try:
         _logger.info("Updating the launcher from %s", version)
-        operations.upgrade(DISTRIBUTION, executables=[executable])
+        settings = load_settings()
+        default_configuration, _ = load_default_configuration()
+        cooldowns = combine_cooldowns(
+            settings.cooldown,
+            default_configuration.cooldowns,
+            settings.package_cooldowns,
+        )
+        operations.upgrade(DISTRIBUTION, cooldowns=cooldowns, executables=[executable])
     except LauncherError as error:
         _logger.warning("The launcher could not be updated: %s", error)
     except Exception:

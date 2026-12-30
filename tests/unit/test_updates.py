@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from packaging.specifiers import SpecifierSet
 from perutzms_launcher.configuration import DownloadedConfiguration, accepted_default_configuration_path
+from perutzms_launcher.cooldown import Cooldowns
 from perutzms_launcher.definitions import ApplicationDefinition, PackageDefinition, Source
 from perutzms_launcher.errors import DefaultConfigurationError, UvError, UvNotFoundError, UvTimeoutError
 from perutzms_launcher.installed import (
@@ -22,6 +23,7 @@ from perutzms_launcher.merge import ConfigurationChanges
 from perutzms_launcher.reconcile import PackageState, PackageStatus
 from perutzms_launcher.updates import PackageUpdate, UpdateCheck, check_for_updates
 
+COOLDOWNS = Cooldowns(general=7, packages={"demo-tool": 1})
 ADDRESS = "https://example.org/default_configuration.toml"
 CONTENT = b'[packages.demo]\nsource = "pypi"\n'
 
@@ -74,13 +76,13 @@ def fake_outdated(monkeypatch: pytest.MonkeyPatch):
     """Replace `uv tool list --outdated` with the given tools, or an error."""
 
     def install(*tools: InstalledTool, error: Exception | None = None) -> None:
-        def read_installed_tools(*, outdated: bool = False) -> InstalledTools:
-            assert outdated
+        def read_outdated_tools(cooldowns: Cooldowns) -> InstalledTools:
+            assert cooldowns == COOLDOWNS
             if error is not None:
                 raise error
             return InstalledTools(tools={t.name: t for t in tools}, broken=())
 
-        monkeypatch.setattr("perutzms_launcher.updates.read_installed_tools", read_installed_tools)
+        monkeypatch.setattr("perutzms_launcher.updates.read_outdated_tools", read_outdated_tools)
 
     return install
 
@@ -125,7 +127,7 @@ class TestCheckForUpdates:
         fake_outdated(*([] if latest is None else [tool("Demo_Tool", requirement, latest=latest)]))
 
         check = check_for_updates(
-            [status(package("demo-tool", version=version), tool("Demo_Tool", requirement))], ADDRESS
+            [status(package("demo-tool", version=version), tool("Demo_Tool", requirement))], ADDRESS, COOLDOWNS
         )
 
         expected_updates = {} if expected is None else {"demo-tool": PackageUpdate(Source.PYPI, expected)}
@@ -138,7 +140,7 @@ class TestCheckForUpdates:
         same = git_status("same", "https://a.example/same")
         fake_outdated()
 
-        check = check_for_updates([newer, same], ADDRESS)
+        check = check_for_updates([newer, same], ADDRESS, COOLDOWNS)
 
         assert check.updates == {"newer": PackageUpdate(Source.GIT, "v1.1")}
         assert check.failed == ()
@@ -155,7 +157,7 @@ class TestCheckForUpdates:
     def test_does_not_check_packages_without_update(self, fake_outdated, fake_git, skipped) -> None:
         fake_outdated(tool("changed", latest="2.0"))
 
-        check = check_for_updates([skipped], ADDRESS)
+        check = check_for_updates([skipped], ADDRESS, COOLDOWNS)
 
         assert (check.updates, check.failed, fake_git[1]) == ({}, (), [])
 
@@ -164,7 +166,7 @@ class TestCheckForUpdates:
         fake_git[0]["https://a.example/newer"] = "v2.0"
 
         check = check_for_updates(
-            [status(package("pypi"), tool("pypi")), git_status("newer", "https://a.example/newer")], ADDRESS
+            [status(package("pypi"), tool("pypi")), git_status("newer", "https://a.example/newer")], ADDRESS, COOLDOWNS
         )
 
         assert check == UpdateCheck(
@@ -185,7 +187,7 @@ class TestCheckForUpdates:
             }
         )
 
-        check = check_for_updates([git_status(url.rsplit("/", 1)[1], url) for url in repositories], ADDRESS)
+        check = check_for_updates([git_status(url.rsplit("/", 1)[1], url) for url in repositories], ADDRESS, COOLDOWNS)
 
         assert check.updates == {"other": PackageUpdate(Source.GIT, "v2.0")}
         assert check.failed == ("private", "slow", "skipped")
@@ -198,7 +200,7 @@ class TestCheckForUpdates:
         monkeypatch.setattr(sys, "prefix", str(tmp_path))
         fake_outdated(launcher)
 
-        assert check_for_updates([], ADDRESS).launcher == launcher
+        assert check_for_updates([], ADDRESS, COOLDOWNS).launcher == launcher
 
     @pytest.mark.parametrize(
         ("download", "expected"),
@@ -219,7 +221,7 @@ class TestCheckForUpdates:
         fake_outdated(error=UvNotFoundError("uv is missing"))
         default_configuration_download["outcome"] = download
 
-        check = check_for_updates([], ADDRESS)
+        check = check_for_updates([], ADDRESS, COOLDOWNS)
 
         assert check == expected
         assert not accepted_default_configuration_path().exists()

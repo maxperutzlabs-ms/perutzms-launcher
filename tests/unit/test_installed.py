@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from packaging.specifiers import SpecifierSet
+from perutzms_launcher.cooldown import Cooldowns
 from perutzms_launcher.errors import UnreadableToolListError
 from perutzms_launcher.installed import (
     GitRequirement,
@@ -16,8 +17,10 @@ from perutzms_launcher.installed import (
     UrlRequirement,
     find_programs,
     read_installed_tools,
+    read_outdated_tools,
 )
 
+COOLDOWNS = Cooldowns(general=7, packages={"pycowsay": 1})
 RECORDINGS = Path(__file__).parents[1] / "data" / "uv-0.13.13"
 
 
@@ -69,9 +72,9 @@ class TestReadInstalledTools:
     def test_reads_latest_version_of_outdated_tools(self, fake_uv) -> None:
         calls = fake_uv(*recorded("outdated"))
 
-        tool = read_installed_tools(outdated=True).tools["pycowsay"]
+        tool = read_outdated_tools(COOLDOWNS).tools["pycowsay"]
 
-        assert "--outdated" in calls[0]
+        assert calls[0][-5:] == ["--outdated", *COOLDOWNS.arguments()]
         assert (tool.version, tool.requirement, tool.extras, tool.latest) == (
             "0.0.0.1",
             SpecifierSet("<0.0.0.2"),
@@ -80,10 +83,7 @@ class TestReadInstalledTools:
         )
         assert tool.upgrade_version is None
 
-    @pytest.mark.parametrize(("outdated", "environment"), [(True, {"UV_HTTP_RETRIES": "0"}), (False, None)])
-    def test_disables_retries_only_for_outdated(
-        self, outdated: bool, environment: dict[str, str] | None, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_disables_retries_only_for_outdated(self, monkeypatch: pytest.MonkeyPatch) -> None:
         environments = []
 
         def run_uv(arguments: Sequence[str], **options: object) -> subprocess.CompletedProcess[str]:
@@ -92,9 +92,10 @@ class TestReadInstalledTools:
 
         monkeypatch.setattr("perutzms_launcher.uv.run_uv", run_uv)
 
-        read_installed_tools(outdated=outdated)
+        read_installed_tools()
+        read_outdated_tools(COOLDOWNS)
 
-        assert environments == [environment]
+        assert environments == [None, {"UV_HTTP_RETRIES": "0"}]
 
     def test_reads_git_install_with_extras(self, fake_uv) -> None:
         fake_uv(*recorded("git"))

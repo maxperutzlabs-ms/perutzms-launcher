@@ -1,0 +1,5 @@
+error: No solution found when resolving dependencies
+  cause: Because there are no versions of demo-lib and all versions of demo-tool depend on demo-lib, we can conclude that all versions of demo-tool cannot be used.
+         And because you require demo-tool, we can conclude that your requirements are unsatisfiable.
+
+hint: `demo-lib` was filtered by `exclude-newer-package` to only include packages uploaded before 2026-10-31T09:29:28.8930669Z. The latest version satisfying the requirement is v1.1, published at 2026-12-27T09:26:39Z. Consider removing the setting or updating it to a later date.

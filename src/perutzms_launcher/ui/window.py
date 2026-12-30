@@ -50,6 +50,7 @@ from perutzms_launcher.configuration import (
     accept_default_configuration,
     download_default_configuration,
 )
+from perutzms_launcher.cooldown import Cooldowns, combine_cooldowns
 from perutzms_launcher.definitions import Source
 from perutzms_launcher.errors import (
     AutostartError,
@@ -946,9 +947,17 @@ class StripWindow(QWidget):
                 check_for_updates,
                 packages,
                 self._settings.default_configuration_address_in_use,
+                self._cooldowns(),
             ),
             self._show_updates,
             self._update_check_failed,
+        )
+
+    def _cooldowns(self) -> Cooldowns:
+        return combine_cooldowns(
+            self._settings.cooldown,
+            {} if self._state is None else self._state.cooldowns,
+            self._settings.package_cooldowns,
         )
 
     def _show_updates(self, check: UpdateCheck) -> None:
@@ -1381,7 +1390,7 @@ class StripWindow(QWidget):
                     if action is Action.UPDATE and application.installed is not None
                     else None,
                 ),
-                partial(run_operation, application, action),
+                partial(run_operation, application, action, self._cooldowns()),
             ),
             default_cancel=action is Action.UNINSTALL,
         )
@@ -1446,7 +1455,7 @@ class StripWindow(QWidget):
                     if len(applications) != 1 or applications[0].installed is None
                     else applications[0].installed.display_version,
                 ),
-                partial(strip.update_packages, applications),
+                partial(strip.update_packages, applications, self._cooldowns()),
                 self._updates_finished,
             ),
         )
@@ -1743,6 +1752,11 @@ def _confirmation(application: StripApplication, action: Action) -> tuple[str, s
                     "This removes these applications from this computer: "
                     f"{', '.join(names)}. You can install them again later."
                 )
+    if action is Action.REINSTALL and application.package.source is Source.PYPI:
+        details += (
+            " The launcher's release cooldown applies: it leaves out releases that "
+            "are too new, so this can bring back an older version."
+        )
     if action is Action.UPDATE and application.update is not None:
         return f"Update {name} to {application.update.version}?", details
     return f"{_ACTION_TEXT[action]} {name}?", details

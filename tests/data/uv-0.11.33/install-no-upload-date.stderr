@@ -1,0 +1,7 @@
+warning: demo_tool-2.0-py3-none-any.whl is missing an upload date, but user provided: 2026-12-23T09:29:27.6288504Z
+warning: demo_tool-1.0-py3-none-any.whl is missing an upload date, but user provided: 2026-12-23T09:29:27.6288504Z
+  × No solution found when resolving dependencies:
+  ╰─▶ Because there are no versions of demo-tool and you require demo-tool, we
+      can conclude that your requirements are unsatisfiable.
+
+hint: `demo-tool` was filtered by `exclude-newer` to only include packages uploaded before 2026-12-23T09:29:27.6295169Z. The latest version satisfying the requirement is v2.0. Consider using `exclude-newer-package` to override the cutoff for this package.
