@@ -417,7 +417,12 @@ class TestRunOperation:
         run_operation(application, action)
 
         expected = application.package if argument == "package" else argument
-        options = {} if action is Action.INSTALL else {"executables": (Path("bin") / "demo-tool.exe",)}
+        executable = Path("bin") / "demo-tool.exe"
+        scripts = Path("tools") / "demo-tool" / "Scripts"
+        options = {
+            Action.INSTALL: {},
+            Action.UNINSTALL: {"executables": (executable, scripts / "python.exe", scripts / "pythonw.exe")},
+        }.get(action, {"executables": (executable,)})
         assert calls == [(function, expected, options)]
 
     @pytest.mark.parametrize(

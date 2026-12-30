@@ -110,9 +110,10 @@ def uninstall(tool_name: str, *, executables: Iterable[Path]) -> None:
     Args:
         tool_name: Name of the tool, as `uv tool list` reports it. Works for tools
             that no configuration references, too.
-        executables: The program files of the installed tool. Nothing is changed if
-            one of them is in use. Empty for a broken tool, whose program files
-            are not known.
+        executables: The program files of the installed tool, including its
+            Python, as `InstalledTool.programs` returns them. Nothing is changed
+            if one of them is in use. Empty for a broken tool, whose program
+            files are not known.
 
     Raises:
         ToolInUseError: If the tool is running.

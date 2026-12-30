@@ -399,7 +399,7 @@ def run_operation(application: StripApplication, action: Action) -> None:
     if action is Action.REINSTALL:
         reinstall(package, executables=executables)
     elif action is Action.UNINSTALL:
-        uninstall(tool.name, executables=executables)
+        uninstall(tool.name, executables=tool.programs)
     elif package.follows_tags:
         update_to_newest_tag(
             package, _installed_tag(application.state, tool), executables=executables

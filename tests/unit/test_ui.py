@@ -1294,12 +1294,14 @@ class TestOtherTools:
         assert calls == ([(name, Action.UNINSTALL)] if accept else [])
         assert window.done_notice.isVisible() is accept
 
-    def test_running_tool_is_not_uninstalled(self, qt_application, fake_installed, refreshed, monkeypatch) -> None:
-        ruff = replace(tool("ruff"), executables={"ruff": Path("bin") / "ruff.exe"})
-        fake_installed(ruff)
+    def test_tool_running_through_its_python_is_not_uninstalled(
+        self, qt_application, fake_installed, refreshed, monkeypatch
+    ) -> None:
+        fake_installed(tool("ruff"))
+        python = Path("tools") / "ruff" / "Scripts" / "pythonw.exe"
         uv_calls = []
         monkeypatch.setattr("perutzms_launcher.uv.run_uv", lambda *args, **_: uv_calls.append(args))
-        monkeypatch.setattr("perutzms_launcher.system.is_in_use", lambda path: path in ruff.executables.values())
+        monkeypatch.setattr("perutzms_launcher.system.is_in_use", lambda path: path == python)
         window = refreshed()
 
         window.other_tools_menu.actions()[0].trigger()

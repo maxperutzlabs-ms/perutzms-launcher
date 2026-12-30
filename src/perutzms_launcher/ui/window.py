@@ -1229,7 +1229,7 @@ class StripWindow(QWidget):
                 tool.name,
                 f"Uninstall {tool.name} {tool.display_version}…",
                 broken=False,
-                executables=tuple(tool.executables.values()),
+                executables=tool.programs,
             )
         for name in state.broken:
             self._add_other_tool(

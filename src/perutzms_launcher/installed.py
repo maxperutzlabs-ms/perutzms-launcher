@@ -121,6 +121,21 @@ class InstalledTool:
         return self.version
 
     @property
+    def programs(self) -> tuple[Path, ...]:
+        """The files that are in use while the tool runs, in whichever way it runs.
+
+        These are the executables, and the Python programs of the tool's
+        environment on Windows, which can run the tool without its executables.
+        The files may not exist.
+        """
+        scripts = self.directory / "Scripts"
+        return (
+            *self.executables.values(),
+            scripts / "python.exe",
+            scripts / "pythonw.exe",
+        )
+
+    @property
     def upgrade_version(self) -> str | None:
         """The newer version that `uv tool upgrade` installs, as far as `latest` tells.
 
