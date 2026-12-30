@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- An `entry_point` that ends in `.exe` in a definition file is now reported when the file is loaded, with the name to write instead. The ending was never allowed, but the launcher accepted it, and the tool then failed when it was started. The launcher does not use the file until you correct it.
+
 ## [0.4.0] - 2026-12-30
 
 The launcher now waits before it installs new releases, as a protection against faulty or malicious ones: updates arrive up to 7 days after their release. It also needs uv 0.11.33 or newer, and says more clearly what went wrong and how to repair it.

@@ -525,6 +525,11 @@ def _check_entry_point(value: Any) -> str | None:
             f"{value!r}. Use only letters, digits, '.', '_' and '-', without a "
             "folder, spaces or arguments."
         )
+    if value.lower().endswith(".exe"):
+        return (
+            "must be the name of the program without '.exe': write "
+            f"{value[:-4]!r}, not {value!r}."
+        )
     return None
 
 

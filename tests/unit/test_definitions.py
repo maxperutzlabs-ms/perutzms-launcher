@@ -137,6 +137,13 @@ class TestLoadDefinitionFile:
 
         assert error_info.value.paths == (path,)
 
+    @pytest.mark.parametrize("entry_point", ["my-tool.exe", "my-tool.EXE"])
+    def test_names_the_entry_point_to_write_without_exe(self, tmp_path: Path, entry_point: str) -> None:
+        path = write_definition_file(tmp_path, f"[packages.p.applications.a]\nentry_point = '{entry_point}'")
+
+        with pytest.raises(DefinitionError, match="write 'my-tool'"):
+            load_definition_file(path, Level.USER)
+
     @pytest.mark.parametrize(
         "text", ["unknown = 1", "[packages.p]\nvisibile = false", "[packages.p.applications.a]\nvisibile = false"]
     )
