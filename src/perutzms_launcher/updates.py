@@ -42,6 +42,9 @@ from perutzms_launcher.operations import is_held_back
 from perutzms_launcher.reconcile import PackageState, PackageStatus
 from perutzms_launcher.self_update import find_update
 
+CHECK_INTERVAL = 24 * 60 * 60
+"""Seconds between two checks for updates while the launcher runs."""
+
 _VERB = "checked for updates"
 
 _logger = logging.getLogger(__name__)
@@ -168,7 +171,7 @@ def check_for_updates(
                 try:
                     if not is_held_back(newer, cooldowns=cooldowns):
                         updates[package.id] = PackageUpdate(
-                            Source.PYPI, str(newer.latest)
+                            Source.PYPI, str(newer.upgrade_version)
                         )
                 except (UvNotFoundError, UvError) as error:
                     _logger.warning("%s", error)

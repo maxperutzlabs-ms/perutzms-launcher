@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 from urllib.parse import urlsplit
 
 import tomli_w
@@ -240,7 +240,21 @@ def save_settings(settings: Settings) -> None:
         ) from error
 
 
-def follow_shipped_address(settings: Settings) -> tuple[Settings, bool]:
+class FollowedAddress(NamedTuple):
+    """The result of `follow_shipped_address()`.
+
+    Attributes:
+        settings: The settings to use.
+        ask_user: Whether to ask the user whether to switch from their address to
+            `DEFAULT_CONFIGURATION_ADDRESS`. It does not say whether the settings
+            changed.
+    """
+
+    settings: Settings
+    ask_user: bool
+
+
+def follow_shipped_address(settings: Settings) -> FollowedAddress:
     """Follow a new address of the default configuration that ships with the launcher.
 
     An address in the settings that equals the address shipped when it was
@@ -259,7 +273,7 @@ def follow_shipped_address(settings: Settings) -> tuple[Settings, bool]:
     address = settings.default_configuration_address
     shipped = settings.shipped_configuration_address
     if address is None or shipped in (None, DEFAULT_CONFIGURATION_ADDRESS):
-        return settings, False
+        return FollowedAddress(settings, ask_user=False)
     own = address not in (shipped, DEFAULT_CONFIGURATION_ADDRESS)
     if own:
         _logger.info(
@@ -276,7 +290,7 @@ def follow_shipped_address(settings: Settings) -> tuple[Settings, bool]:
     settings = settings.with_default_configuration_address(
         address if own else DEFAULT_CONFIGURATION_ADDRESS
     )
-    return settings, own
+    return FollowedAddress(settings, ask_user=own)
 
 
 def find_address_problem(address: str) -> str | None:

@@ -66,7 +66,7 @@ from perutzms_launcher.launch import LaunchedApplication, launch
 from perutzms_launcher.logs import log_file
 from perutzms_launcher.operations import uninstall
 from perutzms_launcher.reconcile import PackageState
-from perutzms_launcher.self_update import CHECK_INTERVAL, start_update
+from perutzms_launcher.self_update import start_update
 from perutzms_launcher.settings import (
     DEFAULT_CONFIGURATION_ADDRESS,
     Behaviour,
@@ -99,7 +99,7 @@ from perutzms_launcher.ui.messages import (
     show_message,
 )
 from perutzms_launcher.ui.worker import run_in_background
-from perutzms_launcher.updates import UpdateCheck, check_for_updates
+from perutzms_launcher.updates import CHECK_INTERVAL, UpdateCheck, check_for_updates
 
 _STATE_TEXT = {
     PackageState.INSTALLED: "Installed",
@@ -520,11 +520,11 @@ class StripWindow(QWidget):
         address. Only the address changes, not the default configuration in
         use. Call it before the first refresh.
         """
-        settings, ask_user = follow_shipped_address(self._settings)
-        if settings != self._settings:
-            self._settings = settings
+        followed = follow_shipped_address(self._settings)
+        if followed.settings != self._settings:
+            self._settings = followed.settings
             self._save_settings()
-        if not ask_user:
+        if not followed.ask_user:
             return
         self._asking_for_address = True
         ask(
@@ -1043,7 +1043,7 @@ class StripWindow(QWidget):
         update = self._launcher_update()
         if update is not None:
             self.update_notice.setToolTip(
-                f"Version {update.latest} of the launcher is available. "
+                f"Version {update.upgrade_version} of the launcher is available. "
                 "Click to update."
             )
         self.update_notice.setVisible(update is not None)
@@ -1088,7 +1088,7 @@ class StripWindow(QWidget):
         changes = ask_about_document(
             self,
             TITLE,
-            f"Update the launcher to version {update.latest}?",
+            f"Update the launcher to version {update.upgrade_version}?",
             details=(
                 "The launcher closes, updates itself and starts again. This may take a "
                 "few minutes, and you see nothing of it meanwhile. Do not start the "
@@ -1115,7 +1115,7 @@ class StripWindow(QWidget):
         # The update helper waits only a limited time for the launcher to exit.
         run_in_background(
             changes,
-            partial(download_new_entries, update.version, str(update.latest)),
+            partial(download_new_entries, update.version, str(update.upgrade_version)),
             show_entries,
             show_failure,
             finish_on_quit=False,

@@ -274,7 +274,7 @@ def update_to_newest_tag(
 
 
 def is_held_back(tool: InstalledTool, *, cooldowns: Cooldowns) -> bool:
-    """Return whether a cooldown holds back the newest version of an installed tool.
+    """Return whether a cooldown holds back the newer version of an installed tool.
 
     That is also the case if the new version needs a release of another package that
     is too new. `uv` tries the installation without changing the tool. If it fails
@@ -282,20 +282,20 @@ def is_held_back(tool: InstalledTool, *, cooldowns: Cooldowns) -> bool:
     index here that the user gave by hand when installing the tool.
 
     Args:
-        tool: A tool from a package index with its newest version in `latest`, as
-            `read_outdated_tools()` returns it.
+        tool: A tool with an `upgrade_version`, as `read_outdated_tools()` returns it
+            if an update would install a newer version.
         cooldowns: The release cooldowns that apply to the tool and to what it needs.
 
     Raises:
-        ValueError: If the newest version of the tool is not known.
+        ValueError: If the tool has no `upgrade_version`.
         UvNotFoundError: If `uv` is not installed.
         UvError: If the package index does not say when releases were published, so
             that every release is held back.
     """
-    if tool.latest is None:
-        raise ValueError(f"The newest version of {tool.name} is not known.")
+    if tool.upgrade_version is None:
+        raise ValueError(f"No newer version of {tool.name} to update to is known.")
     extras = f"[{','.join(tool.extras)}]" if tool.extras else ""
-    requirement = f"{tool.name}{extras}=={tool.latest}"
+    requirement = f"{tool.name}{extras}=={tool.upgrade_version}"
     arguments = [
         # `uv pip` also reads the uv settings of the working folder and its parents.
         "--directory",

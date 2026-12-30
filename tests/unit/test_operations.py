@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import subprocess
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -163,7 +164,7 @@ class TestIsHeldBack:
         latest="2.0",
     )
 
-    def test_tries_the_newest_version_outside_the_working_folder(self, uv_calls: list[list[str]]) -> None:
+    def test_tries_the_newer_version_outside_the_working_folder(self, uv_calls: list[list[str]]) -> None:
         assert not operations.is_held_back(self.TOOL, cooldowns=COOLDOWNS)
 
         dry_run = ["pip", "install", "--dry-run", "--python", str(self.TOOL.directory)]
@@ -194,6 +195,12 @@ class TestIsHeldBack:
 
         with pytest.raises(UvError, match="0 days"):
             operations.is_held_back(self.TOOL, cooldowns=COOLDOWNS)
+
+    def test_rejects_a_version_that_an_update_does_not_install(self, uv_calls: list[list[str]]) -> None:
+        with pytest.raises(ValueError, match="demo-tool"):
+            operations.is_held_back(replace(self.TOOL, requirement=SpecifierSet("<2")), cooldowns=COOLDOWNS)
+
+        assert uv_calls == []
 
 
 class TestRunningTool:

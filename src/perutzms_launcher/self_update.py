@@ -49,9 +49,6 @@ from perutzms_launcher.logs import configure_logging
 from perutzms_launcher.settings import load_settings
 from perutzms_launcher.start import STARTUP_FAILED_EXIT_CODE
 
-CHECK_INTERVAL = 24 * 60 * 60
-"""Seconds between two checks for a newer version while the launcher runs."""
-
 WAIT_TIMEOUT = 60.0
 """Seconds the helper waits for the launcher to exit before it gives up."""
 
@@ -83,9 +80,9 @@ def find_update(outdated: InstalledTools) -> InstalledTool | None:
 
     Returns:
         The installed tool of the running launcher, with the newer version in
-        `latest`. None if the launcher is up to date, if the running launcher is
-        not the installed tool, if the tool has no executable named after the
-        launcher's package, which the helper needs to start it again, or if an
+        `upgrade_version`. None if the launcher is up to date, if the running
+        launcher is not the installed tool, if the tool has no executable named after
+        the launcher's package, which the helper needs to start it again, or if an
         update would not install the newer version: with a version constraint that
         excludes it, or for an installation from git or from a folder.
     """

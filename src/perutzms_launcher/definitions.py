@@ -117,8 +117,8 @@ class DefinitionFile:
 
     path: Path
     level: Level
-    packages: dict[str, dict[str, Any]]
-    cooldowns: dict[str, int] = field(default_factory=dict)
+    packages: Mapping[str, Mapping[str, Any]]
+    cooldowns: Mapping[str, int] = field(default_factory=dict)
 
     @property
     def display_name(self) -> str:
