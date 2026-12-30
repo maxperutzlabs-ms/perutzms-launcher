@@ -99,7 +99,7 @@ dev = [
 requires-dist = [
     { name = "packaging", specifier = ">=26.4" },
     { name = "platformdirs", specifier = ">=4.14.9" },
-    { name = "pyside6-essentials", specifier = ">=6.12.1" },
+    { name = "pyside6-essentials", specifier = ">=6.12.1,<7" },
     { name = "tomli-w", specifier = ">=1.2.0" },
 ]
 
