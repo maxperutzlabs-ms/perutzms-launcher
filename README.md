@@ -56,7 +56,7 @@ The launcher runs on Windows. You do not need to install Python yourself.
 
 ## Use the launcher
 
-Press `Win+R`, type `perutzms-launcher` and press Enter. The strip appears at the left edge of the screen.
+Press `Win+R`, type `perutzms-launcher` and press Enter. The strip appears at the left edge of the screen. The first time, a message explains how to get it back when other windows cover it, and what its menu offers.
 
 | What you want to do | How |
 | --- | --- |

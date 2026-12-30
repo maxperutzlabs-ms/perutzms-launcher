@@ -137,6 +137,15 @@ _NOTHING_INSTALLED = (
     "menu."
 )
 
+_FIRST_START_DETAILS = (
+    "Other windows can cover the strip. To bring it back, click the launcher in the "
+    "taskbar or start the launcher again.\n\n"
+    "The ☰ menu at the end of the strip has more, for example:\n"
+    '- "Window behaviour" can keep the strip above other windows.\n'
+    '- "Start at sign-in" starts the launcher when you sign in to Windows.\n'
+    '- "Help & documentation" explains how to use the launcher.'
+)
+
 _SEE_RELEASES = f"See the [releases page on GitHub]({RELEASES_URL}) for what is new."
 
 _DONE_DISPLAY_TIME = 5000
@@ -544,6 +553,20 @@ class StripWindow(QWidget):
             on_accept=partial(self._answer_address_question, switch=True),
             on_cancel=partial(self._answer_address_question, switch=False),
         )
+
+    def explain_first_start(self) -> None:
+        """Show where the strip is, how to get it back and what its menu offers.
+
+        Saves the settings, so that `is_first_start()` is False at the next start.
+        """
+        show_message(
+            self,
+            TITLE,
+            "Your tools are in the strip at the left edge of the screen.",
+            QMessageBox.Icon.Information,
+            details=_FIRST_START_DETAILS,
+        )
+        self._save_settings()
 
     def refresh(self) -> None:
         """Read the configuration and the installed tools again, off the UI thread.

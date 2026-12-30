@@ -113,6 +113,15 @@ class Settings:
         )
 
 
+def is_first_start() -> bool:
+    """Return whether the launcher has never saved its settings.
+
+    Only a missing settings file counts, not one that cannot be read, because
+    `load_settings()` returns the defaults for both.
+    """
+    return not _settings_path().exists()
+
+
 def load_settings() -> Settings:
     """Read the settings file.
 

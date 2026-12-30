@@ -2467,6 +2467,56 @@ class TestUvProblem:
         assert (code, opened, messages) == (0, [], [])
 
 
+class TestFirstStart:
+    @pytest.fixture
+    def start(self, qt_application, monkeypatch: pytest.MonkeyPatch) -> Callable[..., list[str]]:
+        """Start the launcher with command line arguments and return the messages it shows."""
+        messages: list[str] = []
+
+        def show_message(_parent, _title, text, _icon=None, *, details="") -> None:
+            messages.append(f"{text}\n{details}")
+
+        def start(*arguments: str) -> list[str]:
+            messages.clear()
+            monkeypatch.setattr(qt_application, "arguments", lambda: ["perutzms-launcher", *arguments], raising=False)
+            assert app_module.main() == 0
+            return list(messages)
+
+        monkeypatch.setattr(sys, "excepthook", sys.excepthook)
+        monkeypatch.setattr(app_module, "lock_instance", object)
+        monkeypatch.setattr(app_module, "QApplication", lambda _argv: qt_application)
+        monkeypatch.setattr(qt_application, "exec", lambda: 0)
+        monkeypatch.setattr(app_module, "find_uv_problem", lambda: None)
+        monkeypatch.setattr(app_module, "show_message", show_message)
+        monkeypatch.setattr(window_module, "show_message", show_message)
+        monkeypatch.setattr(StripWindow, "refresh", lambda _self: None)
+        return start
+
+    def test_explains_the_strip_only_once(self, start) -> None:
+        (message,) = start()
+
+        assert "Window behaviour" in message
+        assert start() == []
+
+    @pytest.mark.parametrize("content", ['placement = "bottom"\n', "placement = \n"], ids=["valid", "unreadable"])
+    def test_existing_settings_file_is_no_first_start_and_stays(
+        self, start, user_config_directory: Path, content: str
+    ) -> None:
+        user_config_directory.mkdir()
+        path = user_config_directory / "settings.toml"
+        path.write_text(content, encoding="utf-8")
+
+        assert start() == []
+        assert path.read_text(encoding="utf-8") == content
+
+    def test_waits_for_the_next_start_after_a_self_update(self, start) -> None:
+        (message,) = start("--updated-from", "0.0.1")
+        (hint,) = start()
+
+        assert "was updated" in message
+        assert "Window behaviour" in hint
+
+
 class TestStartupErrors:
     @pytest.fixture(autouse=True)
     def usable_uv(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -2511,6 +2561,7 @@ class TestStartupErrors:
 
         monkeypatch.setattr(sys, "excepthook", sys.excepthook)
         monkeypatch.setattr(app_module, "configure_logging", raise_os_error)
+        monkeypatch.setattr(app_module, "is_first_start", lambda: False)
         monkeypatch.setattr(app_module, "lock_instance", object)
         monkeypatch.setattr(app_module, "QApplication", lambda _argv: qt_application)
         monkeypatch.setattr(qt_application, "exec", lambda: 0)

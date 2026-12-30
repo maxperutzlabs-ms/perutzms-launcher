@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 from perutzms_launcher import REPAIR_COMMAND, TITLE, __version__, system
 from perutzms_launcher.logs import configure_logging
 from perutzms_launcher.self_update import restart_outcome
-from perutzms_launcher.settings import load_settings
+from perutzms_launcher.settings import is_first_start, load_settings
 from perutzms_launcher.start import STARTUP_FAILED_EXIT_CODE
 from perutzms_launcher.system import activate_window, lock_instance
 from perutzms_launcher.ui.messages import install_excepthook, show_message
@@ -36,7 +36,7 @@ def main() -> int:
     exits, or says that it is already running if no strip window is open. The
     lock is held until the process exits, also while an operation finishes after
     Quit. After a restart by the update helper, the launcher says whether it was
-    updated.
+    updated. Otherwise, it explains the strip at the first start.
 
     The strip opens only if `uv` can be used. Otherwise, a dialog says what to do
     until `uv` can be used or the user quits.
@@ -129,4 +129,6 @@ def _run(log_file: Path | None) -> int:
             _logger.warning(outcome.message)
             icon = QMessageBox.Icon.Warning
         show_message(window, TITLE, outcome.message, icon)
+    elif is_first_start():
+        window.explain_first_start()
     return application.exec()
