@@ -100,7 +100,7 @@ class TestCommands:
         self, uv_calls: list[list[str]], definition: PackageDefinition, requirement: str
     ) -> None:
         operations.install(definition, cooldowns=COOLDOWNS)
-        operations.reinstall(definition, cooldowns=COOLDOWNS, executables=(), programs=())
+        operations.reinstall(definition, cooldowns=COOLDOWNS, executables=())
         operations.repair(definition, cooldowns=COOLDOWNS)
 
         assert uv_calls == [
@@ -116,7 +116,7 @@ class TestCommands:
         definition = package(Source.GIT, url=GIT_URL, version="<2")
 
         operations.install(definition, cooldowns=COOLDOWNS)
-        operations.reinstall(definition, cooldowns=COOLDOWNS, executables=(), programs=())
+        operations.reinstall(definition, cooldowns=COOLDOWNS, executables=())
 
         requirement = f"demo-tool @ git+{GIT_URL}@v1.1"
         assert uv_calls == [
@@ -207,9 +207,7 @@ class TestRunningTool:
     @pytest.mark.parametrize(
         "operation",
         [
-            lambda executables: operations.reinstall(
-                package(), cooldowns=COOLDOWNS, executables=executables, programs=()
-            ),
+            lambda executables: operations.reinstall(package(), cooldowns=COOLDOWNS, executables=executables),
             lambda executables: operations.update(package(), cooldowns=COOLDOWNS, executables=executables),
             lambda executables: operations.uninstall("demo-tool", executables=executables),
             lambda executables: operations.upgrade("demo-tool", cooldowns=COOLDOWNS, executables=executables),
@@ -239,64 +237,43 @@ class TestRunningTool:
 @pytest.mark.parametrize("version", ["0.11.33", "0.13.13", "0.14.0"])
 class TestReinstallOfADamagedTool:
     @pytest.fixture
-    def commands(self, monkeypatch: pytest.MonkeyPatch, version: str, recording: str) -> list[list[str]]:
-        commands: list[list[str]] = []
+    def options(self, monkeypatch: pytest.MonkeyPatch, version: str, recording: str) -> list[str]:
+        options: list[str] = []
         stderr = (DATA / f"uv-{version}" / f"{recording}.stderr").read_text(encoding="utf-8")
 
         def run_uv(arguments: Sequence[str], **_: object) -> subprocess.CompletedProcess[str]:
             command = ["uv", *arguments]
-            commands.append(list(arguments))
-            if "--reinstall" in arguments:
+            options.append(arguments[3])
+            if "--force" not in arguments:
                 raise UvError("generic", command=command, returncode=2, stdout="", stderr=stderr)
             return subprocess.CompletedProcess(command, 0, "", "")
 
         monkeypatch.setattr("perutzms_launcher.uv.run_uv", run_uv)
-        return commands
+        return options
 
     @pytest.mark.parametrize("recording", ["reinstall-damaged"])
-    def test_uninstalls_and_installs_without_force(self, commands: list[list[str]]) -> None:
-        operations.reinstall(package(), cooldowns=COOLDOWNS, executables=(), programs=())
+    def test_installs_again_with_force(self, options: list[str]) -> None:
+        operations.reinstall(package(), cooldowns=COOLDOWNS, executables=())
 
-        assert commands[1:] == [
-            ["tool", "uninstall", "demo-tool"],
-            ["tool", "install", "--managed-python", *COOLDOWN_ARGUMENTS, "demo-tool"],
-        ]
-
-    @pytest.mark.parametrize("recording", ["reinstall-damaged"])
-    def test_says_that_the_tool_is_gone_if_the_new_installation_fails(
-        self, monkeypatch: pytest.MonkeyPatch, version: str, recording: str
-    ) -> None:
-        def run_uv(arguments: Sequence[str], **_: object) -> subprocess.CompletedProcess[str]:
-            command = ["uv", *arguments]
-            if "uninstall" in arguments:
-                return subprocess.CompletedProcess(command, 0, "", "")
-            stderr = "error: unknown"
-            if "--reinstall" in arguments:
-                stderr = (DATA / f"uv-{version}" / f"{recording}.stderr").read_text(encoding="utf-8")
-            raise UvError("generic", command=command, returncode=2, stdout="", stderr=stderr)
-
-        monkeypatch.setattr("perutzms_launcher.uv.run_uv", run_uv)
-
-        with pytest.raises(UvError, match="no longer installed"):
-            operations.reinstall(package(), cooldowns=COOLDOWNS, executables=(), programs=())
+        assert options == ["--reinstall", "--force"]
 
     @pytest.mark.parametrize("recording", ["reinstall-file-in-use", "reinstall-damaged-file-in-use"])
-    def test_does_not_uninstall_while_a_file_is_in_use(self, commands: list[list[str]]) -> None:
+    def test_does_not_use_force_while_a_file_is_in_use(self, options: list[str]) -> None:
         with pytest.raises(UvError, match="in use"):
-            operations.reinstall(package(), cooldowns=COOLDOWNS, executables=(), programs=())
+            operations.reinstall(package(), cooldowns=COOLDOWNS, executables=())
 
-        assert len(commands) == 1
+        assert options == ["--reinstall"]
 
     @pytest.mark.parametrize("recording", ["reinstall-damaged"])
-    def test_does_not_uninstall_while_a_program_of_the_tool_runs(
-        self, commands: list[list[str]], monkeypatch: pytest.MonkeyPatch
+    def test_does_not_use_force_if_the_tool_was_started_meanwhile(
+        self, options: list[str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr("perutzms_launcher.system.is_in_use", lambda path: path.name == "pythonw.exe")
+        monkeypatch.setattr("perutzms_launcher.system.is_in_use", lambda _: bool(options))
 
         with pytest.raises(ToolInUseError):
-            operations.reinstall(package(), cooldowns=COOLDOWNS, executables=(), programs=[Path("pythonw.exe")])
+            operations.reinstall(package(), cooldowns=COOLDOWNS, executables=iter([Path("demo-tool.exe")]))
 
-        assert len(commands) == 1
+        assert options == ["--reinstall"]
 
 
 class TestFailures:

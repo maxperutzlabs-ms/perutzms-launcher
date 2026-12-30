@@ -72,11 +72,7 @@ def install(package: PackageDefinition, *, cooldowns: Cooldowns) -> None:
 
 
 def reinstall(
-    package: PackageDefinition,
-    *,
-    cooldowns: Cooldowns,
-    executables: Iterable[Path],
-    programs: Iterable[Path],
+    package: PackageDefinition, *, cooldowns: Cooldowns, executables: Iterable[Path]
 ) -> None:
     """Install a package again, for example to apply a change or repair it.
 
@@ -86,10 +82,8 @@ def reinstall(
     without a `tag` is installed at its newest release tag.
 
     A reinstallation that failed because a file was in use can leave a tool that `uv`
-    still lists, but cannot reinstall. If `uv` reports such damage, this uninstalls the
-    tool and installs the package anew. It does not use `--force`, which would also
-    overwrite programs of the same name that belong to other tools. If the new
-    installation fails, the tool is no longer installed, and the message says so.
+    still lists, but cannot reinstall. If `uv` reports such damage, this installs the
+    package once more with `--force`, as `repair()` does.
 
     Args:
         package: Definition of the package.
@@ -97,9 +91,6 @@ def reinstall(
             needs.
         executables: The program files of the installed tool. Nothing is changed if
             one of them is in use.
-        programs: The program files of the installed tool, including its Python, as
-            `InstalledTool.programs` returns them. A damaged tool is not uninstalled
-            if one of them is in use.
 
     Raises:
         ToolInUseError: If the tool is running.
@@ -107,8 +98,7 @@ def reinstall(
         UvError: If the installation fails, or the newest release tag cannot be
             found.
     """
-    if package.follows_tags:
-        package = replace(package, tag=_newest_tag(package, "reinstalled"))
+    executables = tuple(executables)
     try:
         _run_install(
             package,
@@ -121,16 +111,15 @@ def reinstall(
         if not _DAMAGED.search(_unwrap(error.stderr)):
             raise
         _logger.warning(
-            "The installation of %s is damaged, uninstalling it to install it anew",
+            "The installation of %s is damaged, installing it with --force",
             package.distribution,
         )
-        name = package.distribution
-        _run(["tool", "uninstall", name], name, "reinstalled", programs)
         _run_install(
             package,
-            verb="reinstalled and is no longer installed",
+            option="--force",
+            verb="reinstalled",
             cooldowns=cooldowns,
-            executables=(),
+            executables=executables,
         )
 
 
