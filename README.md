@@ -89,7 +89,7 @@ Only one launcher runs at a time. If you start it again while its strip is open,
 
 The launcher looks for newer versions of itself and of the tools when it starts, once a day while it runs, and when you choose "Refresh" in the strip's menu.
 
-- **A tool:** its icon gets a small arrow in the upper left corner. Right-click the icon and choose "Update to" the new version, or choose "Update all" in the strip's menu.
+- **A tool:** its icon gets a round grey badge with an upward arrow in the lower right corner. Right-click the icon and choose "Update to" the new version, or choose "Update all" in the strip's menu.
 - **The launcher:** an arrow appears at the end of the strip. Click it to see what is new, and confirm. The launcher closes, updates itself and starts again. This can take a few minutes, during which you see nothing of the launcher; don't start it yourself in that time. If no arrow appears or the update fails, you can [update it by hand](#the-launcher-cannot-update-itself).
 
 [Updates](https://github.com/maxperutzlabs-ms/perutzms-launcher/blob/main/docs/updates.md) describes the details, for example how tools from a git repository are updated.
@@ -159,7 +159,7 @@ Quit it (strip menu, "Quit"), then update it by hand in PowerShell:
 uv tool install --managed-python --upgrade perutzms-launcher
 ```
 
-### A red sign appears and the icons are grey
+### A red sign appears and the icons have a question mark
 
 The launcher cannot check which tools are installed. Click the red sign at the end of the strip to see the reason, and choose "Refresh" in the strip's menu to check again. Until the check works, you cannot install, update or uninstall tools. Tools can still be started with a click if an earlier check has worked since the launcher was started, or if uv answered but the launcher cannot read its list; their tooltip says so.
 

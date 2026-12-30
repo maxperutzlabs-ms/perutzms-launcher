@@ -15,6 +15,7 @@ from perutzms_launcher.merge import ConfigurationChanges
 from perutzms_launcher.reconcile import PackageState
 from perutzms_launcher.strip import (
     Action,
+    Badge,
     StripState,
     check_status,
     known_updates,
@@ -112,6 +113,32 @@ def demo_applications(state: StripState) -> dict[str, tuple[PackageState | None,
         for app in state.applications
         if app.package.id == "demo"
     }
+
+
+class TestStripApplicationBadge:
+    @pytest.mark.parametrize(
+        ("installed", "broken", "error", "badge"),
+        [
+            ((tool("demo-tool"),), (), None, Badge.UPDATE),
+            ((), (), None, Badge.NOT_INSTALLED),
+            ((tool("demo-tool", extras=()),), (), None, Badge.INSTALLATION_CHANGE),
+            ((), ("demo-tool",), None, Badge.BROKEN),
+            ((), (), UvNotFoundError("uv is missing"), Badge.UNKNOWN),
+        ],
+    )
+    def test_an_update_shows_only_on_a_tool_installed_as_defined(
+        self, fake_installed, installed, broken, error, badge
+    ) -> None:
+        fake_installed(*installed, broken=broken, error=error)
+
+        state = with_updates(refresh(), {"demo": PackageUpdate(Source.PYPI, "2.0")})
+
+        assert {app.badge for app in state.applications if app.package.id == "demo"} == {badge}
+
+    def test_installed_tool_without_an_update_has_no_badge(self, fake_installed) -> None:
+        fake_installed(tool("demo-tool"))
+
+        assert {app.badge for app in refresh().applications if app.package.id == "demo"} == {None}
 
 
 class TestRefresh:

@@ -19,6 +19,7 @@ from PySide6.QtGui import (
     QContextMenuEvent,
     QEnterEvent,
     QGuiApplication,
+    QIcon,
     QPainter,
     QPaintEvent,
     QRegion,
@@ -88,7 +89,7 @@ from perutzms_launcher.system import (
     enable_autostart,
 )
 from perutzms_launcher.ui.cooldowns import ask_for_cooldowns
-from perutzms_launcher.ui.icons import ICON_SIZE, application_icon
+from perutzms_launcher.ui.icons import ICON_SIZE, application_icon, initials_picture
 from perutzms_launcher.ui.messages import (
     ask,
     ask_about_document,
@@ -238,7 +239,7 @@ class StripWindow(QWidget):
     where the last refresh says that this is possible.
 
     One install, update, reinstall or uninstall runs at a time, and not while a
-    refresh runs. Meanwhile the icons of its package are greyed out, and the
+    refresh runs. Meanwhile the icons of its package cannot be used, and the
     other operations and refresh are unavailable; launching stays available.
 
     The launcher checks for newer versions of itself and of the configured
@@ -479,6 +480,7 @@ class StripWindow(QWidget):
         application = cast(QGuiApplication, QGuiApplication.instance())
         application.screenAdded.connect(self._screen_added)
         application.screenRemoved.connect(self._screen_removed)
+        application.styleHints().colorSchemeChanged.connect(self._redraw_icons)
 
     def choose_placement(self, placement: Placement) -> None:
         """Show the strip at another place, and save it in the settings.
@@ -1325,6 +1327,14 @@ class StripWindow(QWidget):
         for button in self.application_buttons:
             self._application_layout.addWidget(button)
 
+    def _redraw_icons(self) -> None:
+        if self._state is None:
+            return
+        for application, button in zip(
+            self._state.applications, self.application_buttons, strict=True
+        ):
+            button.setIcon(_icon(application))
+
     def _set_autostart(self, enable: bool) -> None:
         executable = None if self._state is None else self._state.autostart_executable
         if executable is not None:
@@ -1419,11 +1429,7 @@ class StripWindow(QWidget):
         button = QToolButton(self)
         name = application.application.name
         button.setAccessibleName(name)
-        button.setIcon(
-            application_icon(
-                name, application.state, update=application.update is not None
-            )
-        )
+        button.setIcon(_icon(application))
         button.setIconSize(QSize(ICON_SIZE, ICON_SIZE))
         button.setAutoRaise(True)
         button.setStyleSheet(_NO_MENU_INDICATOR)
@@ -1789,6 +1795,14 @@ def _join(names: Sequence[str]) -> str:
 
 def _key(application: StripApplication) -> tuple[str, str]:
     return application.package.id, application.application.id
+
+
+def _icon(application: StripApplication) -> QIcon:
+    return application_icon(
+        initials_picture(application.application.name),
+        application.badge,
+        pale=application.state is None and application.click is not Action.LAUNCH,
+    )
 
 
 def _action_text(application: StripApplication, action: Action) -> str:

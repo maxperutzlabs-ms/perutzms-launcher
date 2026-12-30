@@ -1,77 +1,138 @@
 """Drawn application icons.
 
-Until the launcher ships real icons, every application shows the initials of
-its name on a coloured square. A badge in a corner marks every state except
-installed, and another badge an available update. The states differ
-by more than colour: by the shape of the badge, or by a grey icon.
+An icon is the picture of a tool, with a round badge in the lower right corner
+for every state that the user should notice. The states differ by more than
+color: by the sign in the badge, or by a pale picture.
 """
 
 from __future__ import annotations
 
 import zlib
-from collections.abc import Callable
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QIcon, QImage, QPainter, QPixmap, QPolygonF
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QIcon,
+    QImage,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPixmap,
+)
 
-from perutzms_launcher.reconcile import PackageState
+from perutzms_launcher.strip import Badge
+from perutzms_launcher.ui.colors import current_colors
 
 ICON_SIZE = 48
 
-_HUES = (210, 150, 30, 280, 0, 180, 330, 90)
-_BADGE_SIZE = 18
 _SCALE = 2
 """Drawn at twice the size, so that icons stay sharp with display scaling."""
-_BADGE_COLOR = QColor("#c0392b")
-_UPDATE_BADGE_COLOR = QColor("#1f6fb2")
+_PICTURE = QRectF(2, 2, 44, 44)
+_PICTURE_PIXELS = round(_PICTURE.width()) * _SCALE
+_CORNER_RADIUS = 0.2 * _PICTURE.width()
+_OUTLINE_COLOR = QColor(128, 128, 128, 115)
+_GREY_OPACITY = 0.45
+_PALE_OPACITY = 0.55
+
+_BADGE = QRectF(28, 28, 20, 20)
+_BADGE_GAP = 2.5
+_SIGN_SCALE = 0.5
+"""The signs are defined on a square of 24 units and drawn on 12 pixels."""
+_SIGN_WIDTH = {
+    Badge.UPDATE: 3.6,
+    Badge.NOT_INSTALLED: 3.2,
+    Badge.INSTALLATION_CHANGE: 3.0,
+    Badge.BROKEN: 4.4,
+    Badge.UNKNOWN: 3.6,
+}
+
+_INITIALS_COLORS = (
+    "#7A4FB0",
+    "#3E7D3A",
+    "#5560B8",
+    "#A24A86",
+    "#8A5A2B",
+    "#4A6378",
+    "#2C7A6B",
+    "#2F6DB5",
+)
+"""White letters have a contrast of at least 4.5 to 1 on each of them."""
 
 
 def application_icon(
-    name: str, state: PackageState | None, *, update: bool = False
+    picture: QImage, badge: Badge | None, *, pale: bool = False
 ) -> QIcon:
-    """Draw the icon of an application.
+    """Draw the icon of an application in the colors of the current mode.
 
-    Installed applications are in full colour. Not installed ones are grey with
-    a triangle in the lower right corner, an installation change has a round
-    badge in the upper right corner, a broken installation is grey with the same
-    round badge, and an unknown state (None) is grey with a square badge. An
-    available update adds an upward arrow in the upper left corner.
+    The corners of the picture are rounded. A picture that fills its square gets
+    a thin outline, so that it stays visible on a background of its own color.
+    The picture of a tool that is not installed or broken is grey. The badge is
+    separated from the picture by a transparent gap.
 
     Args:
-        name: Name of the application, whose initials are drawn.
-        state: Installation state of the application's package, or None if it
-            is unknown.
-        update: Whether a newer version of the package is available.
+        picture: Square picture of the tool. It is scaled to the size of the icon.
+        badge: The badge, or None for an icon without one.
+        pale: If True, the picture is partly transparent but keeps its colors.
+            Has no effect on a picture that is grey. Defaults to False.
 
     Returns:
-        The icon, ICON_SIZE pixels square.
+        The icon, `ICON_SIZE` pixels square. It looks the same on a disabled button.
     """
-    size = ICON_SIZE * _SCALE
-    image = QImage(size, size, QImage.Format.Format_ARGB32)
-    image.fill(Qt.GlobalColor.transparent)
+    picture = _finished_picture(picture)
+    opacity = _PALE_OPACITY if pale else 1.0
+    if badge in (Badge.NOT_INSTALLED, Badge.BROKEN):
+        picture = _greyed(picture)
+        opacity = _GREY_OPACITY
+    image = _transparent_image(ICON_SIZE * _SCALE)
     painter = _painter(image)
-    _draw_initials(painter, name)
-    painter.end()
-    if state not in (PackageState.INSTALLED, PackageState.INSTALLATION_CHANGE):
-        image = _greyed(image)
-    painter = _painter(image)
-    if state is PackageState.NOT_INSTALLED:
-        _draw_triangle_badge(painter)
-    elif state in (PackageState.INSTALLATION_CHANGE, PackageState.BROKEN):
-        _draw_round_badge(painter)
-    elif state is None:
-        _draw_square_badge(painter)
-    if update:
-        _draw_arrow_badge(painter)
+    painter.scale(_SCALE, _SCALE)
+    painter.setOpacity(opacity)
+    painter.drawImage(_PICTURE, picture)
+    painter.setOpacity(1)
+    if badge is not None:
+        _draw_badge(painter, badge)
     painter.end()
     image.setDevicePixelRatio(_SCALE)
-    return QIcon(QPixmap.fromImage(image))
+    pixmap = QPixmap.fromImage(image)
+    icon = QIcon(pixmap)
+    icon.addPixmap(pixmap, QIcon.Mode.Disabled)
+    return icon
+
+
+def initials_picture(name: str) -> QImage:
+    """Draw the picture of a tool that has no icon: its initials on a color.
+
+    Args:
+        name: Name of the application.
+
+    Returns:
+        A square picture that fills its square.
+    """
+    image = _transparent_image(_PICTURE_PIXELS)
+    index = zlib.crc32(name.encode()) % len(_INITIALS_COLORS)
+    image.fill(QColor(_INITIALS_COLORS[index]))
+    painter = _painter(image)
+    font = QFont()
+    font.setWeight(QFont.Weight.DemiBold)
+    font.setPixelSize(round(_PICTURE_PIXELS * 0.36))
+    painter.setFont(font)
+    painter.setPen(QColor("white"))
+    painter.drawText(image.rect(), Qt.AlignmentFlag.AlignCenter, _initials(name))
+    painter.end()
+    return image
+
+
+def _transparent_image(size: int) -> QImage:
+    image = QImage(size, size, QImage.Format.Format_ARGB32)
+    image.fill(Qt.GlobalColor.transparent)
+    return image
 
 
 def _painter(image: QImage) -> QPainter:
     painter = QPainter(image)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.scale(_SCALE, _SCALE)
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
     return painter
 
 
@@ -82,93 +143,111 @@ def _initials(name: str) -> str:
     return name[:2].upper()
 
 
-def _draw_initials(painter: QPainter, name: str) -> None:
-    hue = _HUES[zlib.crc32(name.encode()) % len(_HUES)]
-    painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor.fromHsv(hue, 170, 190))
-    painter.drawRoundedRect(QRectF(2, 2, ICON_SIZE - 4, ICON_SIZE - 4), 8, 8)
-    font = QFont()
-    font.setBold(True)
-    font.setPixelSize(ICON_SIZE // 3)
-    painter.setFont(font)
-    painter.setPen(QColor("white"))
-    painter.drawText(
-        QRectF(0, 0, ICON_SIZE, ICON_SIZE),
-        Qt.AlignmentFlag.AlignCenter,
-        _initials(name),
-    )
-
-
-def _greyed(image: QImage) -> QImage:
-    grey = image.convertToFormat(QImage.Format.Format_Grayscale8).convertToFormat(
-        QImage.Format.Format_ARGB32
-    )
-    result = QImage(image.size(), QImage.Format.Format_ARGB32)
-    result.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(result)
-    painter.setOpacity(0.6)
-    painter.drawImage(0, 0, grey)
-    painter.setOpacity(1)
-    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
-    painter.drawImage(0, 0, image)
+def _finished_picture(picture: QImage) -> QImage:
+    scaled = picture.scaled(
+        _PICTURE_PIXELS,
+        _PICTURE_PIXELS,
+        Qt.AspectRatioMode.IgnoreAspectRatio,
+        Qt.TransformationMode.SmoothTransformation,
+    ).convertToFormat(QImage.Format.Format_ARGB32)
+    radius = _CORNER_RADIUS * _SCALE
+    corners = QPainterPath()
+    corners.addRoundedRect(QRectF(scaled.rect()), radius, radius)
+    result = _transparent_image(_PICTURE_PIXELS)
+    painter = _painter(result)
+    painter.fillPath(corners, QColor("black"))
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+    painter.drawImage(0, 0, scaled)
+    if _fills_square(scaled):
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+        painter.setPen(QPen(_OUTLINE_COLOR, _SCALE))
+        inset = _SCALE / 2
+        painter.drawRoundedRect(
+            QRectF(scaled.rect()).adjusted(inset, inset, -inset, -inset),
+            radius - inset,
+            radius - inset,
+        )
     painter.end()
     return result
 
 
-def _draw_triangle_badge(painter: QPainter) -> None:
-    painter.setPen(QColor("white"))
-    painter.setBrush(_BADGE_COLOR)
-    painter.drawPolygon(
-        QPolygonF(
-            [
-                QPointF(ICON_SIZE, ICON_SIZE - _BADGE_SIZE),
-                QPointF(ICON_SIZE, ICON_SIZE),
-                QPointF(ICON_SIZE - _BADGE_SIZE, ICON_SIZE),
-            ]
-        )
+def _fills_square(picture: QImage) -> bool:
+    """Check that the picture is opaque along its four edges, except the corners."""
+    last = picture.width() - 1
+    quarter = picture.width() // 4
+    return all(
+        picture.pixelColor(x, y).alpha() > 127
+        for position in range(quarter, last - quarter + 1)
+        for x, y in ((position, 0), (position, last), (0, position), (last, position))
     )
 
 
-def _draw_arrow_badge(painter: QPainter) -> None:
-    painter.setPen(QColor("white"))
-    painter.setBrush(_UPDATE_BADGE_COLOR)
-    half, shaft = _BADGE_SIZE / 2, _BADGE_SIZE / 5
-    painter.drawPolygon(
-        QPolygonF(
-            [
-                QPointF(half, 0),
-                QPointF(_BADGE_SIZE, half),
-                QPointF(half + shaft, half),
-                QPointF(half + shaft, _BADGE_SIZE),
-                QPointF(half - shaft, _BADGE_SIZE),
-                QPointF(half - shaft, half),
-                QPointF(0, half),
-            ]
-        )
+def _greyed(picture: QImage) -> QImage:
+    grey = picture.convertToFormat(QImage.Format.Format_Grayscale8).convertToFormat(
+        QImage.Format.Format_ARGB32
     )
+    grey.setAlphaChannel(picture.convertToFormat(QImage.Format.Format_Alpha8))
+    return grey
 
 
-def _draw_round_badge(painter: QPainter) -> None:
-    rectangle = QRectF(ICON_SIZE - _BADGE_SIZE, 0, _BADGE_SIZE, _BADGE_SIZE)
-    _draw_badge(painter, rectangle, "!", painter.drawEllipse)
+def _draw_badge(painter: QPainter, badge: Badge) -> None:
+    colors = current_colors()
+    match badge:
+        case Badge.INSTALLATION_CHANGE:
+            background, sign = colors.warning, colors.on_warning
+        case Badge.BROKEN:
+            background, sign = colors.error, colors.on_error
+        case _:
+            background, sign = colors.neutral, colors.on_neutral
+    painter.save()
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(background)
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Clear)
+    painter.drawEllipse(
+        _BADGE.adjusted(-_BADGE_GAP, -_BADGE_GAP, _BADGE_GAP, _BADGE_GAP)
+    )
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+    painter.drawEllipse(_BADGE)
+    painter.translate(_BADGE.center())
+    painter.scale(_SIGN_SCALE, _SIGN_SCALE)
+    painter.translate(-12, -12)
+    painter.strokePath(
+        _sign(badge),
+        QPen(
+            sign,
+            _SIGN_WIDTH[badge],
+            Qt.PenStyle.SolidLine,
+            Qt.PenCapStyle.RoundCap,
+            Qt.PenJoinStyle.RoundJoin,
+        ),
+    )
+    painter.restore()
 
 
-def _draw_square_badge(painter: QPainter) -> None:
-    rectangle = QRectF(ICON_SIZE - _BADGE_SIZE, 0, _BADGE_SIZE, _BADGE_SIZE)
-    _draw_badge(painter, rectangle, "?", painter.drawRect)
+def _sign(badge: Badge) -> QPainterPath:
+    match badge:
+        case Badge.UPDATE:
+            return _lines([(12, 20), (12, 5)], [(5, 12), (12, 5), (19, 12)])
+        case Badge.NOT_INSTALLED:
+            return _lines(
+                [(12, 3), (12, 15)], [(6, 10), (12, 16), (18, 10)], [(5, 21), (19, 21)]
+            )
+        case Badge.INSTALLATION_CHANGE:
+            return _lines([(4, 9), (20, 9)], [(4, 15), (20, 15)], [(16, 4), (8, 20)])
+        case Badge.BROKEN:
+            return _lines([(12, 3), (12, 14)], [(12, 20), (12, 20.5)])
+        case Badge.UNKNOWN:
+            path = _lines([(12, 20), (12, 20.2)])
+            path.moveTo(8, 8.5)
+            path.arcTo(QRectF(8, 4.5, 8, 8), 180, -243)
+            path.cubicTo(12.5, 12.8, 12, 13.4, 12, 15)
+            return path
 
 
-def _draw_badge(
-    painter: QPainter,
-    rectangle: QRectF,
-    text: str,
-    draw_shape: Callable[[QRectF], None],
-) -> None:
-    painter.setPen(QColor("white"))
-    painter.setBrush(_BADGE_COLOR)
-    draw_shape(rectangle)
-    font = QFont()
-    font.setBold(True)
-    font.setPixelSize(_BADGE_SIZE - 6)
-    painter.setFont(font)
-    painter.drawText(rectangle, Qt.AlignmentFlag.AlignCenter, text)
+def _lines(*lines: list[tuple[float, float]]) -> QPainterPath:
+    path = QPainterPath()
+    for first, *others in lines:
+        path.moveTo(QPointF(*first))
+        for point in others:
+            path.lineTo(QPointF(*point))
+    return path

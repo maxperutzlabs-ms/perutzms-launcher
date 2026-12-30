@@ -77,6 +77,16 @@ OPERATIONS = frozenset(
 """The actions that change installed tools. Only one of them runs at a time."""
 
 
+class Badge(StrEnum):
+    """What the badge on the icon of an application says."""
+
+    UPDATE = "update"
+    NOT_INSTALLED = "not-installed"
+    INSTALLATION_CHANGE = "installation-change"
+    BROKEN = "broken"
+    UNKNOWN = "unknown"
+
+
 @dataclass(frozen=True)
 class StripApplication:
     """An application shown in the strip, with its state and actions.
@@ -106,6 +116,20 @@ class StripApplication:
     actions: tuple[Action, ...]
     update: PackageUpdate | None = None
     executables: Mapping[str, Path] = field(default_factory=dict)
+
+    @property
+    def badge(self) -> Badge | None:
+        """The badge of the icon, or None if the tool is installed and up to date."""
+        match self.state:
+            case PackageState.NOT_INSTALLED:
+                return Badge.NOT_INSTALLED
+            case PackageState.INSTALLATION_CHANGE:
+                return Badge.INSTALLATION_CHANGE
+            case PackageState.BROKEN:
+                return Badge.BROKEN
+            case None:
+                return Badge.UNKNOWN
+        return None if self.update is None else Badge.UPDATE
 
 
 @dataclass(frozen=True)

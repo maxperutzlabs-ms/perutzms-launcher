@@ -8,6 +8,10 @@
 - "Help & documentation" in the strip's menu opens the launcher's documentation on GitHub, which also has the troubleshooting section.
 - At the first start, a message explains where the strip is, how to get it back when other windows cover it, and what its menu offers. If you have used the launcher before but never changed a setting, you see the message once, too.
 
+### Changed
+
+- The icons show the state of a tool more clearly. Each has at most one round badge, in the lower right corner: grey with an upward arrow for an update, grey with a download arrow for a tool that is not installed, amber with "≠" for a tool that is installed differently from its definition, red with "!" for a damaged one, and grey with "?" if the state is unknown. The icon of a tool that is not installed or damaged is grey. The colours fit the light and the dark mode of Windows.
+
 ### Fixed
 
 - An `entry_point` that ends in `.exe` in a definition file is now reported when the file is loaded, with the name to write instead. The ending was never allowed, but the launcher accepted it, and the tool then failed when it was started. The launcher does not use the file until you correct it.

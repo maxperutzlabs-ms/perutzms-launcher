@@ -9,7 +9,6 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import replace
-from itertools import combinations
 from pathlib import Path
 
 import pytest
@@ -31,7 +30,7 @@ from perutzms_launcher.git import DOWNLOAD_URL
 from perutzms_launcher.installed import GitRequirement, InstalledTool, InstalledTools
 from perutzms_launcher.launch import LaunchedApplication
 from perutzms_launcher.merge import ConfigurationChanges
-from perutzms_launcher.reconcile import PackageState, PackageStatus
+from perutzms_launcher.reconcile import PackageStatus
 from perutzms_launcher.settings import (
     DEFAULT_CONFIGURATION_ADDRESS,
     Behaviour,
@@ -42,7 +41,7 @@ from perutzms_launcher.settings import (
     save_settings,
 )
 from perutzms_launcher.start import STARTUP_FAILED_EXIT_CODE
-from perutzms_launcher.strip import Action
+from perutzms_launcher.strip import Action, Badge
 from perutzms_launcher.updates import PackageUpdate, UpdateCheck
 from perutzms_launcher.uv import INSTALL_URL, UvProblem
 
@@ -50,8 +49,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import shiboken6
 from perutzms_launcher.ui import app as app_module
+from perutzms_launcher.ui import icons as icons_module
 from perutzms_launcher.ui import window as window_module
-from perutzms_launcher.ui.icons import ICON_SIZE, application_icon
+from perutzms_launcher.ui.colors import DARK, LIGHT
+from perutzms_launcher.ui.icons import ICON_SIZE, application_icon, initials_picture
 from perutzms_launcher.ui.messages import (
     ask,
     ask_about_list,
@@ -81,6 +82,10 @@ def tool(name: str, extras: tuple[str, ...] = (), version: str = "1.0") -> Insta
 
 def image(icon) -> object:
     return icon.pixmap(ICON_SIZE, ICON_SIZE).toImage()
+
+
+def drawn(name: str, badge: Badge | None, *, pale: bool = False) -> object:
+    return image(application_icon(initials_picture(name), badge, pale=pale))
 
 
 def wait_until(application, condition: Callable[[], bool]) -> None:
@@ -252,25 +257,25 @@ def menu_action(button: QtWidgets.QToolButton, text: str) -> QtGui.QAction:
 
 class TestStripWindow:
     @pytest.mark.parametrize(
-        ("tools", "error", "rawtrace_state", "xlsxpress_state"),
+        ("tools", "error", "rawtrace_badge", "xlsxpress_badge"),
         [
-            ((tool("rawtrace-qc", ("gui",)), tool("xlsxpress")), None, PackageState.INSTALLED, PackageState.INSTALLED),
-            ((tool("rawtrace-qc"),), None, PackageState.INSTALLATION_CHANGE, PackageState.NOT_INSTALLED),
-            ((), UV_PROBLEM, None, None),
+            ((tool("rawtrace-qc", ("gui",)), tool("xlsxpress")), None, None, None),
+            ((tool("rawtrace-qc"),), None, Badge.INSTALLATION_CHANGE, Badge.NOT_INSTALLED),
+            ((), UV_PROBLEM, Badge.UNKNOWN, Badge.UNKNOWN),
         ],
     )
     def test_shows_one_icon_per_application_with_its_state(
-        self, fake_installed, refreshed, tools, error, rawtrace_state, xlsxpress_state
+        self, fake_installed, refreshed, tools, error, rawtrace_badge, xlsxpress_badge
     ) -> None:
         fake_installed(*tools, error=error)
 
         window = refreshed()
 
-        expected = [("RawTrace QC", rawtrace_state), ("XlsxPress", xlsxpress_state)]
+        expected = [("RawTrace QC", rawtrace_badge), ("XlsxPress", xlsxpress_badge)]
         buttons = window.application_buttons
         assert [button.toolTip().splitlines()[0] for button in buttons] == ["RawTrace QC", "XlsxPress"]
-        for button, (name, state) in zip(buttons, expected, strict=True):
-            assert image(button.icon()) == image(application_icon(name, state))
+        for button, (name, badge) in zip(buttons, expected, strict=True):
+            assert image(button.icon()) == drawn(name, badge, pale=error is not None)
         assert ("unknown" in buttons[0].toolTip().splitlines()[-1].lower()) is (error is not None)
         assert window.uv_notice.isVisibleTo(window) is (error is not None)
 
@@ -283,13 +288,17 @@ class TestStripWindow:
         assert [button.accessibleName() for button in window.application_buttons] == ["RawTrace QC", "XlsxPress"]
         assert all(names)
 
-    def test_each_state_has_its_own_icon(self, qt_application) -> None:
-        states = [None, *PackageState]
+    def test_icons_follow_the_mode_of_windows(self, qt_application, monkeypatch, fake_installed, refreshed) -> None:
+        monkeypatch.setattr(icons_module, "current_colors", lambda: LIGHT)
+        fake_installed()
+        button = refreshed().application_buttons[0]
+        light = image(button.icon())
 
-        images = [image(application_icon("Demo", state)) for state in states]
-        images.append(image(application_icon("Demo", PackageState.INSTALLED, update=True)))
+        monkeypatch.setattr(icons_module, "current_colors", lambda: DARK)
+        qt_application.styleHints().colorSchemeChanged.emit(QtCore.Qt.ColorScheme.Dark)
 
-        assert all(a != b for a, b in combinations(images, 2))
+        assert image(button.icon()) != light
+        assert image(button.icon()) == drawn("RawTrace QC", Badge.NOT_INSTALLED)
 
     @pytest.mark.parametrize("notice", ["uv_notice", "problems_notice"])
     def test_notice_shows_its_problem(self, fake_installed, refreshed, user_config_directory, notice) -> None:
@@ -1084,7 +1093,7 @@ class TestUvTimeout:
 
         assert fake_launch[0] == ["RawTrace QC"]
         assert "can be started" in button.toolTip().lower()
-        assert image(button.icon()) == image(application_icon("RawTrace QC", None))
+        assert image(button.icon()) == drawn("RawTrace QC", Badge.UNKNOWN)
         assert not timed_out.autostart_action.isEnabled()
 
     def test_refreshes_once_more_and_then_waits_for_the_user_or_the_daily_check(
@@ -1620,7 +1629,7 @@ class TestToolUpdates:
         window = refreshed()
         button = window.application_buttons[0]
         assert len(calls) == 1
-        assert image(button.icon()) == image(application_icon("RawTrace QC", PackageState.INSTALLED, update=True))
+        assert image(button.icon()) == drawn("RawTrace QC", Badge.UPDATE)
         assert "2.0" in button.toolTip()
 
         menu_action(button, "Update to 2.0").trigger()
@@ -1632,7 +1641,7 @@ class TestToolUpdates:
 
         assert fake_operation[0] == [("RawTrace QC", Action.UPDATE)]
         button = window.application_buttons[0]
-        assert image(button.icon()) == image(application_icon("RawTrace QC", PackageState.INSTALLED))
+        assert image(button.icon()) == drawn("RawTrace QC", None)
 
     def test_check_keeps_the_strip_busy_and_the_menu_shows_its_status(
         self, qt_application, fake_installed, fake_update, window
