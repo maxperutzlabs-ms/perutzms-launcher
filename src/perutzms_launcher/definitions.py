@@ -321,7 +321,11 @@ def find_package_problem(fields: Mapping[str, Any]) -> str | None:
         complete.
     """
     if "distribution" not in fields:
-        return "Add the field 'distribution' with the name of the package to install."
+        return (
+            "Add the field 'distribution' with the name of the package to install. "
+            "If you want to change a package that another file defines, check the "
+            "spelling of the package ID."
+        )
     if "source" not in fields:
         return "Add the field 'source' with the value 'pypi' or 'git'."
     if fields["source"] == Source.GIT:

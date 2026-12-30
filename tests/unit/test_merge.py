@@ -235,6 +235,37 @@ class TestMergeDefinitions:
         (problem,) = configuration.problems
         assert problem.paths == (Path("default.toml"), Path("user.toml"))
 
+    @pytest.mark.parametrize(
+        "package_id", ["rawtrace_qc", "rawtrce-qc"], ids=["underscore-instead-of-hyphen", "typing-mistake"]
+    )
+    def test_names_the_similar_package_id_if_an_id_is_misspelled(self, package_id: str) -> None:
+        user = user_file("user.toml", {package_id: {"applications": {"gui": {"visible": False}}}})
+
+        configuration = merge_definitions([DEFAULT, user])
+
+        assert configuration.packages == merge_definitions([DEFAULT]).packages
+        (problem,) = configuration.problems
+        assert problem.paths == (Path("user.toml"),)
+        assert f"{package_id!r}" in str(problem)
+        assert "Did you mean 'rawtrace-qc'?" in str(problem)
+
+    @pytest.mark.parametrize(
+        ("package_id", "package", "expected"),
+        [
+            ("my-tool", {"applications": {"gui": {"visible": False}}}, ["'distribution'", "spelling"]),
+            ("rawtrace_qc", {"distribution": "my-tool", "applications": {"gui": {"name": "QC"}}}, ["'source'"]),
+        ],
+        ids=["no-similar-id", "only-another-field-missing"],
+    )
+    def test_names_the_missing_field_of_an_incomplete_package(
+        self, package_id: str, package: dict[str, Any], expected: list[str]
+    ) -> None:
+        configuration = merge_definitions([DEFAULT, user_file("user.toml", {package_id: package})])
+
+        (problem,) = configuration.problems
+        assert all(text in str(problem) for text in expected)
+        assert "Did you mean" not in str(problem)
+
 
 def default_file(packages: dict[str, Any], cooldowns: dict[str, int] | None = None) -> DefinitionFile:
     return DefinitionFile(path=Path("default.toml"), level=Level.DEFAULT, packages=packages, cooldowns=cooldowns or {})

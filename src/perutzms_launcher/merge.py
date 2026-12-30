@@ -31,6 +31,7 @@ import json
 from collections import defaultdict
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
+from difflib import get_close_matches
 from itertools import chain, groupby
 from typing import Any
 
@@ -133,11 +134,17 @@ def merge_definitions(files: Iterable[DefinitionFile]) -> Configuration:
                 problems.extend(level_conflicts)
                 continue
             kept = len(levels)
+        fields = _merge_levels(package_id, levels[:kept])
+        if "distribution" not in fields:
+            similar_id = _find_similar_id(package_id, contributions)
+            if similar_id is not None:
+                problems.append(
+                    _misspelled_id_error(package_id, similar_id, package_files)
+                )
+                continue
         try:
             packages[package_id] = build_package(
-                package_id,
-                _merge_levels(package_id, levels[:kept]),
-                chain.from_iterable(levels[:kept]),
+                package_id, fields, chain.from_iterable(levels[:kept])
             )
         except DefinitionError as error:
             problems.append(error)
@@ -454,6 +461,34 @@ def _merge_tables(
         else:
             merged[key] = value
     return merged
+
+
+def _find_similar_id(
+    package_id: str, contributions: Mapping[str, list[DefinitionFile]]
+) -> str | None:
+    ids_by_name: dict[str, str] = {
+        canonicalize_name(other_id): other_id
+        for other_id, files in contributions.items()
+        if any("distribution" in file.packages[other_id] for file in files)
+    }
+    matches = get_close_matches(
+        canonicalize_name(package_id), ids_by_name, n=1, cutoff=0.8
+    )
+    return ids_by_name[matches[0]] if matches else None
+
+
+def _misspelled_id_error(
+    package_id: str, similar_id: str, files: list[DefinitionFile]
+) -> DefinitionError:
+    names = ", ".join(file.display_name for file in files)
+    return DefinitionError(
+        f"The settings for the package {package_id!r} are not applied (definition "
+        f"files: {names}), because no other file defines a package with this ID. "
+        f"Did you mean {similar_id!r}? Then correct the package ID. If it is a new "
+        "package, add the field 'distribution' with the name of the package to "
+        "install.",
+        paths=[file.path for file in files],
+    )
 
 
 def _conflict_error(
