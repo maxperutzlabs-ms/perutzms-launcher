@@ -22,7 +22,7 @@ from packaging.utils import canonicalize_name
 
 from perutzms_launcher import system
 from perutzms_launcher.cooldown import DEFAULT_COOLDOWN, is_valid_cooldown
-from perutzms_launcher.definitions import is_url, is_valid_name
+from perutzms_launcher.definitions import has_valid_port, is_url, is_valid_name
 from perutzms_launcher.errors import SettingsError
 from perutzms_launcher.files import replace_file
 
@@ -300,7 +300,7 @@ def find_address_problem(address: str) -> str | None:
             "have, such as letters with accents. Copy the address from the address "
             "bar of the browser, which writes such characters with '%'."
         )
-    if not is_url(address, {"https"}) or not _has_valid_port(address):
+    if not is_url(address, {"https"}) or not has_valid_port(address):
         return (
             f"The address {address!r} is not a web address that starts with "
             "'https://'. Enter the full address of the file."
@@ -330,14 +330,6 @@ def _read_package_cooldowns(data: Mapping[str, Any], path: Path) -> dict[str, in
                 path,
             )
     return cooldowns
-
-
-def _has_valid_port(address: str) -> bool:
-    try:
-        _ = urlsplit(address).port
-    except ValueError:
-        return False
-    return True
 
 
 def _settings_path() -> Path:

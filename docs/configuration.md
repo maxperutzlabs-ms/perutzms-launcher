@@ -35,7 +35,7 @@ The launcher rejects a field it does not know, so that a misspelled field is not
 | --- | --- | --- |
 | `distribution` | yes | Name of the Python package to install, for example `"rawtrace-qc"`. Letters, digits, `.`, `_` and `-`, starting and ending with a letter or digit. |
 | `source` | yes | `"pypi"` to install from the Python Package Index (PyPI), or `"git"` to install from a git repository. |
-| `url` | for `git` | Address of the git repository. Starts with `https://` or `ssh://`, without a password or access token. |
+| `url` | for `git` | Address of the git repository. Starts with `https://` or `ssh://`, without a password or access token. An `ssh://` address has a `/` before the path, not a `:`, for example `ssh://git@github.com/my-group/my-tool`. |
 | `tag` | no | Only for `git`: release tag of the git repository to install, for example `"v0.4.0"`. Without it, the launcher installs the newest release tag. |
 | `extras` | no | List of optional features (extras) of the package to install, for example `["gui"]`. |
 | `version` | no | Versions to allow, for example `">=0.3, <0.4"`. For exactly one version, write `"==0.3"`. Without it, every version is allowed. For `git`, it limits the release tags to install, and only without `tag`. For `pypi`, the strip marks an update only if the newest version is allowed and no [release cooldown](#release-cooldowns) holds it back; "Update" still installs the newest allowed version. |

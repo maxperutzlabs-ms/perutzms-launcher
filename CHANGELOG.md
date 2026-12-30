@@ -5,6 +5,7 @@
 ### Fixed
 
 - An `entry_point` that ends in `.exe` in a definition file is now reported when the file is loaded, with the name to write instead. The ending was never allowed, but the launcher accepted it, and the tool then failed when it was started. The launcher does not use the file until you correct it.
+- An `ssh://` address with a `:` before the path in a definition file, such as `ssh://git@github.com:my-group/my-tool`, is now reported when the file is loaded, with the right form `ssh://git@github.com/my-group/my-tool`. Such an address was never valid, and installing the tool failed.
 
 ## [0.4.0] - 2026-12-30
 

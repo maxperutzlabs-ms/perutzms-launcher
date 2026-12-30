@@ -300,6 +300,15 @@ def is_url(value: Any, schemes: set[str]) -> bool:
     return parts.scheme in schemes and bool(parts.netloc)
 
 
+def has_valid_port(url: str) -> bool:
+    """Return whether a web address has no port or one that is a valid number."""
+    try:
+        _ = urlsplit(url).port
+    except ValueError:
+        return False
+    return True
+
+
 def find_package_problem(fields: Mapping[str, Any]) -> str | None:
     """Return what makes a merged package incomplete or contradictory, if anything.
 
@@ -480,6 +489,14 @@ def _check_git_url(value: Any) -> str | None:
     if parts.query or parts.fragment:
         return (
             f"must be the address of the repository without '?' or '#', not {value!r}."
+        )
+    if parts.scheme == "ssh" and not has_valid_port(value):
+        host, _, path_start = parts.netloc.rpartition(":")
+        if path_start.isdecimal():
+            return f"must have a port number from 0 to 65535, not {value!r}."
+        return (
+            "must have '/' and not ':' before the path: write "
+            f"{f'ssh://{host}/{path_start}{parts.path}'!r}, not {value!r}."
         )
     return None
 

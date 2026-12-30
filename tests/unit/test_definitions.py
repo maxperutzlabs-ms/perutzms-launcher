@@ -112,6 +112,7 @@ class TestLoadDefinitionFile:
             ("[packages.p]\nurl = 'https://github.com/org/repo#readme'", "url"),
             ("[packages.p]\nurl = 'https://user:token@github.com/org/repo'", "url"),
             ("[packages.p]\nurl = 'https://token@github.com/org/repo'", "url"),
+            ("[packages.p]\nurl = 'ssh://git@example.org:222222/org/repo'", "url"),
             ("[packages.p]\ntag = 'v1 0'", "tag"),
             ("[packages.p]\ntag = 'v1#0'", "tag"),
             ("[packages.p]\nextras = 'gui'", "extras"),
@@ -143,6 +144,17 @@ class TestLoadDefinitionFile:
 
         with pytest.raises(DefinitionError, match="write 'my-tool'"):
             load_definition_file(path, Level.USER)
+
+    def test_names_the_right_form_of_an_ssh_address_with_a_colon_before_the_path(self, tmp_path: Path) -> None:
+        path = write_definition_file(tmp_path, "[packages.p]\nurl = 'ssh://git@github.com:org/repo.git'")
+
+        with pytest.raises(DefinitionError, match="write 'ssh://git@github.com/org/repo.git'"):
+            load_definition_file(path, Level.USER)
+
+    def test_accepts_an_ssh_address_with_a_port(self, tmp_path: Path) -> None:
+        path = write_definition_file(tmp_path, "[packages.p]\nurl = 'ssh://git@example.org:2222/org/repo'")
+
+        assert load_definition_file(path, Level.USER).packages["p"]["url"] == "ssh://git@example.org:2222/org/repo"
 
     @pytest.mark.parametrize(
         "text", ["unknown = 1", "[packages.p]\nvisibile = false", "[packages.p.applications.a]\nvisibile = false"]
