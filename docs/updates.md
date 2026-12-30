@@ -22,13 +22,13 @@ A tool from a git repository follows the newest release tag of the repository th
 
 A new release of a package can be faulty or even malicious. Such a release is often noticed and removed within a few days. Therefore the launcher installs a release from PyPI only when it is at least 7 days old. This applies to every installation, reinstallation and update, to the packages that a tool needs, and to the check for updates. The launcher itself has a cooldown of 1 day. The list of tools can set the cooldown of single packages; the facility's list sets 1 day for RawTrace QC and XlsxPress.
 
-To change this, choose "Release cooldown…" in the strip's menu:
+To change this, choose "Settings…" in the strip's menu and open the page "Release cooldown":
 
-- The general cooldown applies to every package without a cooldown of its own. Every cooldown can be at most 99 days. 0 days switches the protection off. With "Set no general cooldown and use uv's own settings", the launcher leaves the general cooldown to your uv settings (`uv.toml`).
-- The table shows the packages with a cooldown of their own, their defaults, and which of them you have changed. You can change the days, or add a package by its name on PyPI, for example to get the releases of a library sooner. The cooldown applies wherever the package is installed, also when another tool needs it. "Use default" brings the default back, and "Remove" removes a package that you added.
+- "Install releases that are at least … days old" is the general cooldown. It applies to every package without a cooldown of its own. Every cooldown can be at most 99 days. 0 days switches the protection off, and the page warns you. With "Use the settings of uv instead", the launcher leaves the general cooldown to your uv settings (`uv.toml`).
+- "Exceptions" lists the packages with a cooldown of their own, and says which of them you have changed or added. You can change the days, or add a package by its name on PyPI, for example to get the releases of a library sooner. The cooldown applies wherever the package is installed, also when another tool needs it. "Reset to" brings the default back, and "Remove" removes a package that you added.
 
-When you save a change, the launcher checks for updates again.
+Your changes count when you open another page or close the window. The launcher then checks for updates again. A name that you typed but did not add counts as added, unless it is not a valid package name: then it stays in the field, marked as wrong, and is not used.
 
-What you set in the launcher goes before your uv settings. However, an entry for a package under `exclude-newer-package` in your `uv.toml` still applies to a package that is not in the launcher's table. A tool from a git repository has no cooldown itself, but the packages that it needs do.
+What you set in the launcher goes before your uv settings. However, an entry for a package under `exclude-newer-package` in your `uv.toml` still applies to a package that is not in the launcher's list of exceptions. A tool from a git repository has no cooldown itself, but the packages that it needs do.
 
-uv remembers the cooldowns with which a tool was installed. After you remove a package from the table or choose uv's own settings, the check for updates can therefore still use the earlier cooldown for an installed tool. "Update" in the menu of the tool uses the new settings at once, and so does the check from then on.
+uv remembers the cooldowns with which a tool was installed. After you remove a package from the exceptions or choose uv's own settings, the check for updates can therefore still use the earlier cooldown for an installed tool. "Update" in the menu of the tool uses the new settings at once, and so does the check from then on.

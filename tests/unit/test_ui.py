@@ -58,7 +58,6 @@ from perutzms_launcher.ui.icons import ICON_SIZE, application_icon, initials_pic
 from perutzms_launcher.ui.messages import (
     ask,
     ask_about_changes,
-    ask_for_text,
     install_excepthook,
     open_web_page,
     report_unexpected_error,
@@ -171,6 +170,7 @@ def fake_update(monkeypatch: pytest.MonkeyPatch):
 def window(qt_application, monkeypatch: pytest.MonkeyPatch) -> Iterator[StripWindow]:
     window = StripWindow()
     yield window
+    window.settings_window.close()
     for dialog in window.findChildren(QtWidgets.QDialog):
         dialog.close()
     # Undo patches of the window first: undoing them after the delete crashes.
@@ -206,6 +206,18 @@ def dialog_buttons(dialog: QtWidgets.QDialog) -> dict[str, QtWidgets.QPushButton
 def question(window: StripWindow) -> QtWidgets.QDialog:
     [dialog] = [dialog for dialog in window.findChildren(QtWidgets.QDialog) if dialog.isVisible()]
     return dialog
+
+
+def page_text(widget: QtWidgets.QWidget) -> str:
+    return "\n".join(label.text() for label in widget.findChildren(QtWidgets.QLabel) if not label.isHidden())
+
+
+def open_page(window: StripWindow, page: QtWidgets.QWidget) -> None:
+    window.settings_action.trigger()
+    pages = window.settings_window.findChild(QtWidgets.QListWidget)
+    [item] = pages.findItems(page.title, QtCore.Qt.MatchFlag.MatchExactly)
+    pages.setCurrentItem(item)
+    assert page.isVisible()
 
 
 def operation_button(dialog: QtWidgets.QDialog, text: str) -> QtWidgets.QPushButton | None:
@@ -1130,22 +1142,20 @@ class TestApplicationActions:
 
         assert opened_urls == ["https://github.com/maxperutzlabs-ms/rawtrace-qc"]
 
-    @pytest.mark.parametrize(("text", "is_file"), [("Show log", True), ("Open log folder", False)])
-    def test_strip_menu_opens_the_log(self, window, opened_urls, user_log_directory, text, is_file) -> None:
-        next(action for action in window.menu.actions() if action.text() == text).trigger()
+    def test_strip_menu_opens_the_log(self, window, opened_urls, user_log_directory) -> None:
+        window.log_action.trigger()
 
-        expected = user_log_directory / "perutzms-launcher.log" if is_file else user_log_directory
-        assert [Path(url) for url in opened_urls] == [expected]
+        assert [Path(url) for url in opened_urls] == [user_log_directory / "perutzms-launcher.log"]
 
     @pytest.mark.parametrize("blocked", [False, True])
-    def test_strip_menu_creates_and_opens_the_definitions_folder(
+    def test_tools_page_creates_and_opens_the_definitions_folder(
         self, window, opened_urls, user_config_directory, blocked
     ) -> None:
         folder = user_config_directory / "definitions"
         if blocked:
             user_config_directory.write_text("")
 
-        next(action for action in window.menu.actions() if action.text() == "Open definitions folder").trigger()
+        window.settings_window.tools.folder_button.click()
 
         assert folder.is_dir() != blocked
         assert [Path(url) for url in opened_urls] == ([] if blocked else [folder])
@@ -1155,6 +1165,17 @@ class TestApplicationActions:
         next(action for action in window.menu.actions() if action.text() == "Help && documentation").trigger()
 
         assert opened_urls == [HELP_URL]
+
+    def test_about_page_opens_the_pages_and_the_log(self, window, opened_urls, user_log_directory) -> None:
+        for button in window.settings_window.about.buttons.values():
+            button.click()
+
+        assert opened_urls[0] == HELP_URL
+        assert [Path(url) for url in opened_urls[1:3]] == [
+            user_log_directory / "perutzms-launcher.log",
+            user_log_directory,
+        ]
+        assert opened_urls[3] == REPORT_URL
 
     def test_strip_menu_shows_the_launcher_version(self, window) -> None:
         action = window.menu.actions()[0]
@@ -1570,41 +1591,31 @@ class TestDetails:
 
 
 class TestOtherTools:
-    @pytest.mark.parametrize(
-        ("tools", "broken", "title", "entries"),
-        [
-            ((), (), "Other installed tools (0)", []),
-            (UV_PROBLEM, (), "Other installed tools", []),
-            (
-                (
-                    tool("rawtrace-qc", ("gui",)),
-                    tool("ruff"),
-                    replace(tool("git-tool"), requirement=GitRequirement("https://example.org/lab/tool", "v1.0")),
-                ),
-                ("cowsay",),
-                "Other installed tools (3)",
-                ["Uninstall ruff 1.0…", "Uninstall git-tool v1.0…", "Uninstall cowsay (broken)…"],
-            ),
-        ],
-    )
-    def test_menu_lists_tools_that_no_definition_uses(
-        self, fake_installed, refreshed, tools, broken, title, entries
-    ) -> None:
-        if isinstance(tools, Exception):
-            fake_installed(error=tools)
-        else:
-            fake_installed(*tools, broken=broken)
+    def test_page_lists_tools_that_no_definition_uses(self, fake_installed, refreshed) -> None:
+        git_tool = replace(tool("git-tool"), requirement=GitRequirement("https://example.org/lab/tool", "v1.0"))
+        fake_installed(tool("rawtrace-qc", ("gui",)), tool("ruff"), git_tool, broken=("cowsay",))
 
-        window = refreshed()
+        page = refreshed().settings_window.tools
 
-        menu = window.other_tools_menu
-        assert menu.title() == title
-        assert menu.menuAction().isEnabled() is bool(entries)
-        assert [action.text() for action in menu.actions()] == entries
+        assert list(page.uninstall_buttons) == ["ruff", "git-tool", "cowsay"]
+        [_, ruff, git_row, cowsay] = [page_text(row) for row in page.findChildren(CardRow)]
+        assert "ruff 1.0" in ruff
+        assert "git-tool v1.0" in git_row
+        assert "damaged" in cowsay
+        assert "damaged" not in ruff
 
-    @pytest.mark.parametrize(("index", "name", "accept"), [(0, "ruff", True), (1, "cowsay", True), (0, "ruff", False)])
+    @pytest.mark.parametrize(("error", "text"), [(None, "None."), (UV_PROBLEM, "Unknown")])
+    def test_page_says_why_it_lists_no_tools(self, fake_installed, refreshed, error, text) -> None:
+        fake_installed(error=error)
+
+        page = refreshed().settings_window.tools
+
+        assert page.uninstall_buttons == {}
+        assert text in page_text(page)
+
+    @pytest.mark.parametrize(("name", "accept"), [("ruff", True), ("cowsay", True), ("ruff", False)])
     def test_uninstall_asks_first_and_blocks_other_operations(
-        self, qt_application, fake_installed, fake_operation, refreshed, index, name, accept
+        self, qt_application, fake_installed, fake_operation, refreshed, name, accept
     ) -> None:
         fake_installed(tool("rawtrace-qc", ("gui",)), tool("ruff"), broken=("cowsay",))
         calls, outcome = fake_operation
@@ -1612,7 +1623,8 @@ class TestOtherTools:
         outcome["wait"] = release
         window = refreshed()
 
-        window.other_tools_menu.actions()[index].trigger()
+        page = window.settings_window.tools
+        page.uninstall_buttons[name].click()
         box = question(window)
         assert name in dialog_text(box)
         assert dialog_buttons(box)["Cancel"].isDefault()
@@ -1620,7 +1632,7 @@ class TestOtherTools:
 
         busy = accept
         assert window.refresh_action.isEnabled() is not busy
-        assert window.other_tools_menu.menuAction().isEnabled() is not busy
+        assert page.uninstall_buttons[name].isEnabled() is not busy
         assert menu_action(window.application_buttons[0], "Uninstall…").isEnabled() is not busy
         assert window.application_buttons[0].isEnabled()
         release.set()
@@ -1638,7 +1650,7 @@ class TestOtherTools:
         monkeypatch.setattr("perutzms_launcher.system.is_in_use", lambda path: path == python)
         window = refreshed()
 
-        window.other_tools_menu.actions()[0].trigger()
+        window.settings_window.tools.uninstall_buttons["ruff"].click()
         answer(question(window), "Uninstall")
         wait_until(qt_application, window.refresh_action.isEnabled)
 
@@ -2139,53 +2151,92 @@ class TestAutostart:
 
 class TestCooldowns:
     @pytest.fixture
-    def cooldown_dialog(self, fake_installed, refreshed) -> QtWidgets.QDialog:
+    def page(self, fake_installed, refreshed) -> QtWidgets.QWidget:
         path = accepted_default_configuration_path()
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(DEMO_DEFINITION + "[cooldowns]\ndemo-tool = 2\n", encoding="utf-8")
         fake_installed(tool("demo-tool"))
         window = refreshed()
         window._settings = replace(window._settings, package_cooldowns={"demo-lib": 0, "demo-tool": 5})
-        window.cooldown_action.trigger()
-        return question(window)
+        open_page(window, window.settings_window.cooldowns)
+        return window.settings_window.cooldowns
 
-    def test_changes_are_saved_and_checked(self, qt_application, fake_update, cooldown_dialog, window) -> None:
-        table = cooldown_dialog.findChild(QtWidgets.QTableWidget)
-        assert [table.item(row, 0).text() for row in range(3)] == ["demo-lib", "demo-tool", "perutzms-launcher"]
-        assert [table.item(row, 2).text() for row in range(3)] == ["none", "2", "1"]
-        assert [table.item(row, 3).text() for row in range(3)] == ["yes", "yes", "no"]
+    @pytest.mark.parametrize("leave", ["other page", "close", "quit"])
+    def test_changes_count_when_the_user_leaves_the_page(
+        self, qt_application, fake_update, page, window, leave
+    ) -> None:
+        checks, outcome = fake_update
+        before = len(checks)
 
-        table.cellWidget(2, 1).setValue(100)
-        assert table.cellWidget(2, 1).value() == 99
-        table.cellWidget(2, 1).setValue(3)
-        table.cellWidget(1, 4).click()
-        table.cellWidget(0, 4).click()
-        cooldown_dialog.findChild(QtWidgets.QCheckBox).setChecked(True)
-        answer(cooldown_dialog, "Save")
-        wait_until(qt_application, window.refresh_action.isEnabled)
+        page.package_rows["perutzms-launcher"].days.setValue(3)
+        page.package_rows["demo-tool"].button.click()
+        page.package_rows["demo-lib"].button.click()
+        page.uv_box.setChecked(True)
+        assert load_settings() == Settings()
+        if leave == "other page":
+            window.settings_window.findChild(QtWidgets.QListWidget).setCurrentRow(0)
+        elif leave == "close":
+            window.settings_window.close()
+        else:
+            window.close()
 
         assert load_settings() == Settings(cooldown=None, package_cooldowns={"perutzms-launcher": 3})
-        assert fake_update[1]["cooldowns"] == Cooldowns(None, {"perutzms-launcher": 3, "demo-tool": 2})
+        if leave == "quit":
+            qt_application.processEvents()
+            assert len(checks) == before
+        else:
+            wait_until(qt_application, lambda: len(checks) == before + 1 and window.refresh_action.isEnabled())
+            assert outcome["cooldowns"] == Cooldowns(None, {"perutzms-launcher": 3, "demo-tool": 2})
 
-    def test_enter_adds_the_package_and_save_includes_a_name_not_added_yet(self, cooldown_dialog, window) -> None:
-        name = next(
-            field
-            for field in cooldown_dialog.findChildren(QtWidgets.QLineEdit)
-            if field.placeholderText() == "Package name"
+    def test_leaving_the_page_without_a_change_saves_nothing(self, fake_installed, fake_update, refreshed) -> None:
+        fake_installed()
+        window = refreshed()
+        page = window.settings_window.cooldowns
+        open_page(window, page)
+        shown = page.general_row.days.value()
+
+        window.settings_window.close()
+
+        assert shown == 7
+        assert window._settings == Settings()
+        assert len(fake_update[0]) == 1
+
+    def test_rows_offer_a_reset_only_for_changes_and_warn_at_0_days(self, page) -> None:
+        rows = {"general": page.general_row, **page.package_rows}
+
+        assert {name: row.button.text() for name, row in rows.items() if row.button.isVisible()} == {
+            "demo-lib": "Remove",
+            "demo-tool": "Reset to 2",
+        }
+        assert [name for name, row in rows.items() if row.warning.isVisible()] == ["demo-lib"]
+        page.general_row.days.setValue(0)
+        assert page.general_row.warning.isVisible()
+        page.general_row.button.click()
+        assert page.general_row.days.value() == 7
+        assert not page.general_row.warning.isVisible()
+
+    @pytest.mark.parametrize(("name", "added"), [("pending", {"pending": 1}), ("no name", {})])
+    def test_enter_adds_a_package_and_leaving_adds_only_a_valid_name(self, page, window, name, added) -> None:
+        page.name_field.setText("Added_By.Enter")
+        QtTest.QTest.keyClick(page.name_field, QtCore.Qt.Key.Key_Return)
+        assert page.name_field.text() == ""
+        page.name_field.setText(name)
+        window.settings_window.close()
+
+        assert load_settings().package_cooldowns == {"demo-lib": 0, "demo-tool": 5, "added-by-enter": 1, **added}
+        assert page.name_field.text() == ("" if added else name)
+        assert page.problem_label.isHidden() is bool(added)
+
+    def test_refresh_keeps_changes_that_do_not_count_yet(self, page, refreshed) -> None:
+        page.general_row.days.setValue(30)
+        accepted_default_configuration_path().write_text(
+            DEMO_DEFINITION + "[cooldowns]\ndemo-tool = 4\n", encoding="utf-8"
         )
-        buttons = cooldown_dialog.findChild(QtWidgets.QDialogButtonBox)
-        save = next(button for button in buttons.buttons() if button.text() == "Save")
 
-        name.setText("Added_By.Enter")
-        QtTest.QTest.keyClick(name, QtCore.Qt.Key.Key_Return)
-        assert cooldown_dialog.isVisible()
-        assert name.text() == ""
-        name.setText("no name")
-        assert not save.isEnabled()
-        name.setText("pending")
-        save.click()
+        refreshed()
 
-        assert load_settings().package_cooldowns == {"demo-lib": 0, "demo-tool": 5, "added-by-enter": 1, "pending": 1}
+        assert page.general_row.days.value() == 30
+        assert page.package_rows["demo-tool"].button.text() == "Reset to 4"
 
     def test_changed_cooldowns_of_the_list_of_tools_start_a_check(self, fake_installed, fake_update, refreshed) -> None:
         fake_installed()
@@ -2226,10 +2277,10 @@ class TestCooldowns:
         window._check_timer.timeout.emit()
         wait_until(qt_application, lambda: len(generals) == 2)
 
-        window.cooldown_action.trigger()
-        dialog = question(window)
-        dialog.findChild(QtWidgets.QSpinBox).setValue(30)
-        answer(dialog, "Save")
+        page = window.settings_window.cooldowns
+        open_page(window, page)
+        page.general_row.days.setValue(30)
+        window.settings_window.close()
         assert not offers_update()
         release.set()
         wait_until(qt_application, window.refresh_action.isEnabled)
@@ -2413,7 +2464,7 @@ OLD_DEFAULT = "https://example.org/old/default_configuration.toml"
 
 @pytest.fixture
 def fake_download(monkeypatch: pytest.MonkeyPatch):
-    """Replace the download of "Tool list source…".
+    """Replace the download of the page "Tool list".
 
     The outcome takes "result", the download or the error to return, and "wait",
     an event the download waits for. Without a result, the real download runs.
@@ -2437,15 +2488,12 @@ def fake_download(monkeypatch: pytest.MonkeyPatch):
     return calls, outcome
 
 
-def address_dialog(window: StripWindow) -> QtWidgets.QDialog:
-    dialog = question(window)
-    assert dialog.findChild(QtWidgets.QLineEdit) is not None
-    return dialog
-
-
-def enter_address(dialog: QtWidgets.QDialog, address: str) -> None:
-    dialog.findChild(QtWidgets.QLineEdit).setText(f" {address} ")
-    answer(dialog, "Download")
+def check_address(window: StripWindow, address: str) -> None:
+    page = window.settings_window.tool_list
+    open_page(window, page)
+    page.other_button.click()
+    page.address_field.setText(f" {address} ")
+    page.check_button.click()
 
 
 class TestDefaultConfigurationAddress:
@@ -2474,11 +2522,9 @@ class TestDefaultConfigurationAddress:
         outcome["wait"] = release
         window = refreshed()
 
-        window.configuration_action.trigger()
-        dialog = address_dialog(window)
-        assert dialog.findChild(QtWidgets.QLineEdit).text() == DEFAULT_CONFIGURATION_ADDRESS
-        enter_address(dialog, OTHER_ADDRESS)
-        assert not window.configuration_action.isEnabled()
+        check_address(window, OTHER_ADDRESS)
+        page = window.settings_window.tool_list
+        assert not page.check_button.isEnabled()
         assert not window.refresh_action.isEnabled()
         release.set()
         wait_until(qt_application, window.refresh_action.isEnabled)
@@ -2489,6 +2535,8 @@ class TestDefaultConfigurationAddress:
             assert window.configuration_notice.isVisibleTo(window)
         answer(dialog, "Accept" if accept else "Cancel")
         wait_until(qt_application, window.refresh_action.isEnabled)
+        assert page.other_button.isChecked() is accept
+        assert page.address_field.text() == (OTHER_ADDRESS if accept else "")
         update_outcome.update(configuration=None, configuration_failed=True)
         window._check_timer.timeout.emit()
         wait_until(qt_application, lambda: len(checks) == 2 and window.refresh_action.isEnabled())
@@ -2506,7 +2554,7 @@ class TestDefaultConfigurationAddress:
             (OTHER_ADDRESS, DefaultConfigurationError("No connection.")),
         ],
     )
-    def test_refused_address_or_failed_download_asks_again_and_changes_nothing(
+    def test_refused_address_or_failed_download_shows_the_problem_and_changes_nothing(
         self, qt_application, fake_installed, fake_download, refreshed, address, error
     ) -> None:
         fake_installed()
@@ -2514,20 +2562,65 @@ class TestDefaultConfigurationAddress:
         if error is not None:
             outcome["result"] = error
         window = refreshed()
+        page = window.settings_window.tool_list
 
-        window.configuration_action.trigger()
-        enter_address(address_dialog(window), address)
+        check_address(window, address)
         wait_until(qt_application, window.refresh_action.isEnabled)
 
-        dialog = address_dialog(window)
-        assert dialog.findChild(QtWidgets.QLineEdit).text() == address
-        assert str(error or find_address_problem(address)) in dialog_text(dialog)
-        answer(dialog, "Facility address")
-        assert dialog.findChild(QtWidgets.QLineEdit).text() == DEFAULT_CONFIGURATION_ADDRESS
-        answer(dialog, "Cancel")
+        assert page.problem_label.text() == str(error or find_address_problem(address))
+        assert message_texts(window) == []
+        assert page.address_field.text().strip() == address
+        page.address_field.setText(OTHER_ADDRESS)
+        assert not page.problem_label.isVisible()
         assert downloads == [address]
         assert load_settings() == Settings()
         assert not accepted_default_configuration_path().exists()
+
+    def test_failed_download_shows_a_message_when_the_window_was_closed(
+        self, qt_application, fake_installed, fake_download, refreshed
+    ) -> None:
+        fake_installed()
+        _, outcome = fake_download
+        outcome["result"] = DefaultConfigurationError("No connection.")
+        outcome["wait"] = threading.Event()
+        window = refreshed()
+
+        check_address(window, OTHER_ADDRESS)
+        window.settings_window.close()
+        outcome["wait"].set()
+        wait_until(qt_application, window.refresh_action.isEnabled)
+
+        assert "No connection." in dialog_text(question(window))
+
+    @pytest.mark.parametrize(("button", "expected"), [("Accept", DEFAULT_CONFIGURATION_ADDRESS), ("Cancel", None)])
+    def test_choosing_the_facility_list_downloads_it_and_asks(
+        self, qt_application, fake_installed, fake_download, refreshed, button, expected
+    ) -> None:
+        fake_installed()
+        downloads, outcome = fake_download
+        outcome["result"] = replace(NEW_CONFIGURATION, address=DEFAULT_CONFIGURATION_ADDRESS)
+        window = refreshed()
+        window._settings = Settings(default_configuration_address=OTHER_ADDRESS)
+        page = window.settings_window.tool_list
+        open_page(window, page)
+        assert page.other_button.isChecked()
+
+        page.facility_button.click()
+        wait_until(qt_application, window.refresh_action.isEnabled)
+        answer(question(window), button)
+        wait_until(qt_application, window.refresh_action.isEnabled)
+
+        assert downloads == [DEFAULT_CONFIGURATION_ADDRESS]
+        assert load_settings().default_configuration_address == expected
+        assert page.facility_button.isChecked() is (button == "Accept")
+
+    def test_problem_with_an_address_has_a_button_for_it(self, window, opened_urls) -> None:
+        page = window.settings_window.tool_list
+        page.show_problem(TRY_AGAIN)
+
+        next(b for b in page.findChildren(QtWidgets.QPushButton) if b.text() == "Report a problem").click()
+
+        assert opened_urls == [REPORT_URL]
 
 
 class TestShippedAddress:
@@ -2567,7 +2660,7 @@ class TestShippedAddress:
 
 
 class TestMessages:
-    @pytest.mark.parametrize("kind", ["message", "ask", "list", "text"])
+    @pytest.mark.parametrize("kind", ["message", "ask", "list"])
     def test_dialogs_open_centred_on_the_strips_screen(
         self, qt_application, monkeypatch: pytest.MonkeyPatch, kind: str
     ) -> None:
@@ -2587,7 +2680,7 @@ class TestMessages:
                 accept_text="Accept",
                 on_accept=lambda: None,
             )
-        elif kind == "list":
+        else:
             ask_about_changes(
                 window,
                 "Title",
@@ -2597,18 +2690,6 @@ class TestMessages:
                 note="",
                 accept_text="Accept",
                 on_accept=lambda: None,
-            )
-        else:
-            ask_for_text(
-                window,
-                "Title",
-                "Question?",
-                details="Details",
-                text="value",
-                default="default",
-                default_text="Default",
-                accept_text="Accept",
-                on_accept=lambda _text: None,
             )
         dialog = question(window)
         qt_application.processEvents()
@@ -2703,25 +2784,6 @@ class TestMessages:
         [box] = window.findChildren(QtWidgets.QDialog)
         assert REPORT_URL in dialog_text(box)
         assert list(dialog_buttons(box)) == ["OK"]
-
-    def test_ask_for_text_has_a_button_for_an_address_in_the_problem(self, window, opened_urls) -> None:
-        ask_for_text(
-            window,
-            "Title",
-            "Question?",
-            details="",
-            text="",
-            default="",
-            default_text="Default",
-            accept_text="Accept",
-            on_accept=lambda _: None,
-            problem=TRY_AGAIN,
-        )
-
-        [dialog] = window.findChildren(QtWidgets.QDialog)
-        answer(dialog, "Report a problem")
-        assert opened_urls == [REPORT_URL]
-        assert dialog.isVisible()
 
 
 class TestSecondStart:

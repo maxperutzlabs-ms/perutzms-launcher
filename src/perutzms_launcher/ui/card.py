@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import (
     QColor,
@@ -50,7 +52,7 @@ class CardRow(QWidget):
     """A row of a `Card`.
 
     Args:
-        title: The text of the row, shown as plain text.
+        title: The text of the row, shown as plain text. Hidden while it is empty.
         detail: Text below the title, shown in grey as plain text. Hidden while it
             is empty. Defaults to `''`.
         side: Widget at the right end, or None. Defaults to None.
@@ -63,14 +65,14 @@ class CardRow(QWidget):
         self._title = TextLabel("")
         self._detail = MutedLabel("")
         self._tag = side if isinstance(side, Tag) else None
-        texts = QVBoxLayout()
-        texts.setSpacing(2)
-        texts.addWidget(self._title)
-        texts.addWidget(self._detail)
+        self._texts = QVBoxLayout()
+        self._texts.setSpacing(2)
+        self._texts.addWidget(self._title)
+        self._texts.addWidget(self._detail)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(14, 10, 14, 10)
         layout.setSpacing(14)
-        layout.addLayout(texts, 1)
+        layout.addLayout(self._texts, 1)
         if side is not None:
             layout.addWidget(side, alignment=Qt.AlignmentFlag.AlignVCenter)
         self.set_text(title, detail)
@@ -83,8 +85,24 @@ class CardRow(QWidget):
             detail: The new text below it, or `''` to hide it. Defaults to `''`.
         """
         self._title.setText(title)
+        self._title.setVisible(bool(title))
         self._detail.setText(detail)
         self._detail.setVisible(bool(detail))
+
+    def add_widget(self, widget: QWidget, *, indent: int = 0) -> None:
+        """Add a widget below the texts.
+
+        Args:
+            widget: The widget.
+            indent: Space on the left of the widget in pixels. Defaults to 0.
+        """
+        line = QHBoxLayout()
+        line.setContentsMargins(indent, 0, 0, 0)
+        line.addWidget(widget, 1)
+        # Without it, the line would limit the width of the row to 0 while the widget
+        # is hidden.
+        line.addStretch(0)
+        self._texts.addLayout(line)
 
     def text(self) -> str:
         """Return the title, with the text of a `Tag`, and the detail below it."""
@@ -116,6 +134,23 @@ class Card(QWidget):
         """
         self._layout.addWidget(row)
         self._rows.append(row)
+
+    def set_rows(self, rows: Sequence[CardRow]) -> None:
+        """Replace the rows.
+
+        Args:
+            rows: The new rows, which may include rows that the box already has. The
+                other old rows are deleted.
+        """
+        for row in self._rows:
+            if row not in rows:
+                self._layout.removeWidget(row)
+                row.hide()
+                row.deleteLater()
+        self._rows = list(rows)
+        for index, row in enumerate(rows):
+            self._layout.insertWidget(index, row)
+        self.update()
 
     def text(self) -> str:
         """Return the texts of the rows, separated by empty lines."""

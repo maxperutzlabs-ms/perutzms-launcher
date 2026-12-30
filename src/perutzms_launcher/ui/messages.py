@@ -18,7 +18,6 @@ from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
-    QLineEdit,
     QTextBrowser,
     QWidget,
 )
@@ -99,7 +98,7 @@ def show_message(
         dialog.add_list(items)
     actions = [] if action is None else [action]
     if address_buttons:
-        actions += _address_actions(parent, "\n".join((text, *items)))
+        actions += address_actions(parent, "\n".join((text, *items)))
     for label, callback in actions:
         button = dialog.add_button(label, QDialogButtonBox.ButtonRole.ActionRole)
         # Closing the dialog activates its parent, so a window that the callback opens
@@ -161,6 +160,7 @@ def ask_about_changes(
     note: str,
     accept_text: str,
     on_accept: Callable[[], None],
+    on_cancel: Callable[[], None] | None = None,
     cancel_text: str = "Cancel",
 ) -> None:
     """Ask the user to accept changes of the list of tools, like `ask()`.
@@ -176,7 +176,8 @@ def ask_about_changes(
         changes: The changes. Without changes, there is no box.
         note: What happens when the user accepts, shown in grey below the box.
         accept_text: Text of the button that accepts, such as "Accept".
-        on_accept: Called when the user accepts. Nothing is called on cancel.
+        on_accept: Called when the user accepts.
+        on_cancel: Called when the user cancels or closes the dialog, or None.
         cancel_text: Text of the button that cancels. Defaults to `'Cancel'`.
     """
     dialog = MessageDialog(parent, title, question, width=_WIDE)
@@ -184,6 +185,8 @@ def ask_about_changes(
     if changes:
         dialog.add_card(_changes_card(changes))
     dialog.add_text(note, muted=True)
+    if on_cancel is not None:
+        dialog.rejected.connect(on_cancel)
     _open_question(dialog, accept_text, on_accept, cancel_text=cancel_text)
 
 
@@ -239,59 +242,21 @@ def ask_about_document(
     return browser
 
 
-def ask_for_text(
-    parent: QWidget,
-    title: str,
-    question: str,
-    *,
-    details: str,
-    text: str,
-    default: str,
-    default_text: str,
-    accept_text: str,
-    on_accept: Callable[[str], None],
-    problem: str | None = None,
-) -> None:
-    """Ask the user for a line of text, without waiting for the answer.
-
-    A button labelled `default_text` fills in the default. All texts are shown
-    as plain text. An address in `problem` gets a button, as in `show_message()`,
-    which leaves the dialog open.
+def address_actions(parent: QWidget, text: str) -> list[tuple[str, Callable[[], None]]]:
+    """Return a button for each address in a message that the launcher knows.
 
     Args:
-        parent: The widget that the dialog belongs to.
-        title: Title of the window.
-        question: The question, in a short sentence.
-        details: What happens when the user accepts.
-        text: The text filled in.
-        default: The text that the button `default_text` fills in.
-        default_text: Text of the button that fills in the default, such as
-            "Facility address".
-        accept_text: Text of the button that accepts, such as "Download".
-        on_accept: Called with the text, without spaces around it, when the user
-            accepts. Nothing is called on cancel.
-        problem: What was wrong with the text entered before, shown below the
-            question with a warning sign, or None.
+        parent: The widget that the message about a failure belongs to.
+        text: The message.
+
+    Returns:
+        The text of each button, and the function that opens its page.
     """
-    field = QLineEdit(text)
-    dialog = MessageDialog(
-        parent,
-        title,
-        question,
-        picture=None if problem is None else Sign.WARNING,
-        width=_WIDE,
-    )
-    dialog.add_text(problem or "")
-    dialog.add_text(details)
-    dialog.add_widget(field, grows=False)
-    dialog.add_button(
-        default_text, QDialogButtonBox.ButtonRole.ResetRole
-    ).clicked.connect(lambda: field.setText(default))
-    for label, callback in _address_actions(parent, problem or ""):
-        dialog.add_button(
-            label, QDialogButtonBox.ButtonRole.ActionRole
-        ).clicked.connect(callback)
-    _open_question(dialog, accept_text, lambda: on_accept(field.text().strip()))
+    return [
+        (label, partial(open_web_page, parent, QUrl(url)))
+        for label, url, addresses in _ADDRESS_BUTTONS
+        if any(address in text for address in addresses)
+    ]
 
 
 def open_web_page(parent: QWidget, url: QUrl) -> None:
@@ -396,13 +361,3 @@ def _changes_card(changes: Sequence[ToolChange]) -> Card:
         tag = Tag(_KIND_TEXT[kind], warning=kind is not ChangeKind.NEW)
         card.add_row(CardRow(tool, "\n".join(texts), tag))
     return card
-
-
-def _address_actions(
-    parent: QWidget, text: str
-) -> list[tuple[str, Callable[[], None]]]:
-    return [
-        (label, partial(open_web_page, parent, QUrl(url)))
-        for label, url, addresses in _ADDRESS_BUTTONS
-        if any(address in text for address in addresses)
-    ]

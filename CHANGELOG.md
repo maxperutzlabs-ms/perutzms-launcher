@@ -4,13 +4,16 @@
 
 ### Added
 
-- "Open definitions folder" in the strip's menu opens the folder for your own definition files, and creates it if it does not exist.
+- "Open folder" on the page "Tools" of the settings opens the folder for your own definition files, and creates it if it does not exist.
 - "Help & documentation" in the strip's menu opens the launcher's documentation on GitHub, which also has the troubleshooting section.
 - At the first start, a message explains where the strip is, how to get it back when other windows cover it, and what the settings offer, and a button opens them. If you have used the launcher before but never changed a setting, you see the message once, too.
 
 ### Changed
 
 - "Settings…" in the strip's menu opens a new window for the position of the strip, its screen, its behaviour when other windows are open, and the start at sign-in. It explains the choices and says why one is not available. These settings were the menu entries "Show at", "Window behaviour" and "Start at sign-in", which are gone. Your settings stay as they are.
+- The settings window also has the pages "Tools", "Tool list", "Release cooldown" and "About". They replace the entries "Other installed tools", "Tool list source…", "Release cooldown…" and "Open log folder" of the strip's menu, which now holds only actions.
+- To use another list of tools, choose "Another list" on the page "Tool list" and click "Check list…"; "Facility list" goes back to the facility's list. A problem with the address is shown below it. As before, nothing changes until you accept.
+- The page "Release cooldown" replaces the table with a list, marks what you have changed, and warns you if a cooldown of 0 days switches the protection off. There is no "Save" any more: changes count when you open another page or close the window.
 - The icons show the state of a tool more clearly. Each has at most one round badge, in the lower right corner: grey with an upward arrow for an update, grey with a download arrow for a tool that is not installed, amber with "≠" for a tool that is installed differently from its definition, red with "!" for a damaged one, and grey with "?" if the state is unknown. The icon of a tool that is not installed or damaged is grey. The colours fit the light and the dark mode of Windows.
 - A line runs around the icon of a tool while something happens to it: green while it starts, grey while it is installed, updated, reinstalled or uninstalled. Its menu stays usable meanwhile, for example to open the documentation. If you have switched off animations in Windows, the line stands still.
 - A thin line separates the tools in the strip from the notices at its end, and every notice has a word under its sign: "New list" for a changed list of tools, "Update" for a new version of the launcher, and "Problem", with a red sign if the launcher cannot check which tools are installed and an amber one for problems with your definition files.

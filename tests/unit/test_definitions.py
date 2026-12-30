@@ -192,10 +192,10 @@ class TestLoadDefinitionFile:
 
         assert error_info.value.paths == (path,)
 
-    def test_raises_on_cooldowns_in_user_file_and_points_to_the_menu(self, tmp_path: Path) -> None:
+    def test_raises_on_cooldowns_in_user_file_and_points_to_the_settings(self, tmp_path: Path) -> None:
         path = write_definition_file(tmp_path, "[cooldowns]\nxlsxpress = 1\n")
 
-        with pytest.raises(DefinitionError, match="menu"):
+        with pytest.raises(DefinitionError, match="settings"):
             load_definition_file(path, Level.USER)
 
     @pytest.mark.parametrize(

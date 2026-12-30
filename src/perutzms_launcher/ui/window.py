@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from perutzms_launcher import HELP_URL, TITLE, __version__, strip
+from perutzms_launcher import HELP_URL, REPORT_URL, TITLE, __version__, strip
 from perutzms_launcher.changelog import RELEASES_URL, download_new_entries
 from perutzms_launcher.configuration import (
     DownloadedConfiguration,
@@ -86,9 +86,10 @@ from perutzms_launcher.system import (
     disable_autostart,
     enable_autostart,
 )
+from perutzms_launcher.ui.about_page import AboutPage
 from perutzms_launcher.ui.application_button import Activity, ApplicationButton
 from perutzms_launcher.ui.colors import LINE_STYLE, current_colors
-from perutzms_launcher.ui.cooldowns import ask_for_cooldowns
+from perutzms_launcher.ui.cooldowns import CooldownPage
 from perutzms_launcher.ui.details import DetailsDialog
 from perutzms_launcher.ui.done_notice import DoneNotice
 from perutzms_launcher.ui.icons import ICON_SIZE, application_icon, initials_picture
@@ -97,7 +98,6 @@ from perutzms_launcher.ui.messages import (
     ask,
     ask_about_changes,
     ask_about_document,
-    ask_for_text,
     open_url,
     open_web_page,
     report_unexpected_error,
@@ -109,6 +109,8 @@ from perutzms_launcher.ui.settings_window import (
     SettingsWindow,
 )
 from perutzms_launcher.ui.signs import Sign, sign_icon
+from perutzms_launcher.ui.tool_list_page import ToolListPage
+from perutzms_launcher.ui.tools_page import OtherTool, ToolsPage
 from perutzms_launcher.ui.worker import run_in_background
 from perutzms_launcher.updates import CHECK_INTERVAL, UpdateCheck, check_for_updates
 
@@ -169,7 +171,7 @@ _NOTHING_INSTALLED = (
 )
 _REMOVED_TOOLS = (
     "An installed tool that is neither in the list nor in your own definition files "
-    'moves to "Other installed tools" in the menu.'
+    'moves to the page "Tools" of the settings.'
 )
 
 _FIRST_START_DETAILS = (
@@ -181,6 +183,11 @@ _FIRST_START_DETAILS = (
 )
 
 _CHECKING_TOOLS = "Available as soon as the launcher has checked your tools."
+_TOOLS_UNKNOWN = "Unknown, because the launcher cannot check which tools are installed."
+_NO_OTHER_TOOLS = (
+    "None. A tool appears here if uv has installed it, but it is in no list or "
+    "definition file."
+)
 
 _NOT_NOW = "Not now"
 """Text of the button that cancels if a notice stays that asks again."""
@@ -277,14 +284,13 @@ class StripWindow(QWidget):
     a newer version of the launcher and for a new default configuration that waits
     for the user's confirmation, and a menu button. A notice that is unavailable is
     dimmed but keeps its place. Right-clicking the strip opens the same
-    menu; right-clicking an icon opens the actions of its application. The menu
-    also lists the installed tools that no definition uses, and the broken ones,
-    to uninstall them.
+    menu; right-clicking an icon opens the actions of its application.
 
-    "Settings…" in the menu opens the settings window, whose choices apply at
-    once. The strip owns the settings, and the window follows changes from outside,
-    such as a screen that is disconnected. The window does not keep an auto-hidden
-    strip open.
+    "Settings…" in the menu opens the settings window. The strip owns the settings,
+    and the window follows changes from outside, such as a screen that is
+    disconnected. The window does not keep an auto-hidden strip open. Its page "Tools"
+    also lists the installed tools that no definition uses, and the broken ones, to
+    uninstall them.
 
     One install, update, reinstall or uninstall runs at a time, and not while a
     refresh runs. Meanwhile the other operations and refresh are unavailable;
@@ -314,15 +320,15 @@ class StripWindow(QWidget):
     after `_RETRY_DELAY`. The check for updates needs the same folder, so it
     waits for a refresh without a timeout.
 
-    "Tool list source…" in the menu downloads the default configuration, the
-    list of tools, from an address that the user enters and shows its changes
-    against the one in use. Only accepting them changes the address and the
+    The page "Tool list" of the settings downloads the default configuration, the
+    list of tools, from an address that the user enters, and the strip shows its
+    changes against the one in use. Only accepting them changes the address and the
     file. The download keeps the strip busy like a check. When the launcher
     ships a new address, `check_shipped_address()` asks whether to switch to it
     from an address of the user's own.
 
-    "Release cooldown…" in the menu changes the release cooldowns, also while the
-    strip is busy. When the cooldowns have changed since the last check, by the
+    The page "Release cooldown" changes the release cooldowns, also while the strip
+    is busy. When the cooldowns have changed since the last check, by the
     user or with an accepted list of tools, the launcher forgets the updates that
     depend on them and checks again.
 
@@ -350,6 +356,7 @@ class StripWindow(QWidget):
         self._operation: _Operation | None = None
         self._pending_update_notice: _Operation | None = None
         self._quit_confirmed = False
+        self._closing = False
         self._checking = False
         self._downloading = False
         self._check_due = True
@@ -430,26 +437,12 @@ class StripWindow(QWidget):
         self.refresh_action = self.menu.addAction("Refresh")
         self.refresh_action.triggered.connect(self._refresh_and_check)
         self.menu.addSeparator()
-        self.other_tools_menu = self.menu.addMenu("Other installed tools")
-        self.other_tools_menu.setToolTipsVisible(True)
-        self.configuration_action = self.menu.addAction("Tool list source…")
-        self.configuration_action.triggered.connect(lambda: self._ask_for_address())
-        self.cooldown_action = self.menu.addAction("Release cooldown…")
-        self.cooldown_action.setEnabled(False)
-        self.cooldown_action.triggered.connect(self._ask_for_cooldowns)
-        self.menu.addSeparator()
         self.settings_action = self.menu.addAction("Settings…")
         self.settings_action.triggered.connect(self._open_settings)
         self.help_action = self.menu.addAction("Help && documentation")
-        self.help_action.triggered.connect(lambda: open_web_page(self, QUrl(HELP_URL)))
+        self.help_action.triggered.connect(lambda: self._open_page(HELP_URL))
         self.log_action = self.menu.addAction("Show log")
         self.log_action.triggered.connect(lambda: self._open_file(log_file()))
-        self.menu.addAction("Open log folder").triggered.connect(
-            lambda: self._open_file(log_file().parent)
-        )
-        self.menu.addAction("Open definitions folder").triggered.connect(
-            self._open_definitions_folder
-        )
         self.menu.addSeparator()
         self.quit_action = self.menu.addAction("Quit")
         self.quit_action.triggered.connect(QApplication.quit)
@@ -468,11 +461,23 @@ class StripWindow(QWidget):
 
         self.settings_window = SettingsWindow(
             self,
-            GeneralPage(
+            general=GeneralPage(
                 on_placement=self.choose_placement,
                 on_screen=lambda index: self.choose_screen(self._screens[index]),
                 on_behaviour=self.choose_behaviour,
                 on_autostart=self._set_autostart,
+            ),
+            tools=ToolsPage(
+                on_open_folder=self._open_definitions_folder,
+                on_uninstall=self._confirm_other_tool_uninstall,
+            ),
+            tool_list=ToolListPage(on_check=self._download_configuration),
+            cooldowns=CooldownPage(on_change=self._change_cooldowns),
+            about=AboutPage(
+                on_help=lambda: self._open_page(HELP_URL),
+                on_report=lambda: self._open_page(REPORT_URL),
+                on_log=lambda: self._open_file(log_file()),
+                on_log_folder=lambda: self._open_file(log_file().parent),
             ),
         )
         self.done_notice = DoneNotice(self)
@@ -578,8 +583,8 @@ class StripWindow(QWidget):
                 f"{self._settings.default_configuration_address}"
             ),
             note=(
-                "Cancel keeps your address. You can change it later with "
-                '"Tool list source…" in the menu.'
+                "Cancel keeps your address. You can change it later in the settings, "
+                'on the page "Tool list".'
             ),
             accept_text="Switch",
             on_accept=partial(self._answer_address_question, switch=True),
@@ -616,6 +621,7 @@ class StripWindow(QWidget):
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
         if self._operation is None or self._quit_confirmed:
             # The launcher quits when its last window closes.
+            self._closing = True
             self.settings_window.close()
             super().closeEvent(event)
             return
@@ -837,6 +843,9 @@ class StripWindow(QWidget):
 
     def _open_settings(self) -> None:
         self._update_settings_window()
+        self._update_tool_settings()
+        if not self.settings_window.isVisible():
+            self.settings_window.tool_list.reset()
         self.settings_window.open_on(self._current_screen())
 
     def _update_settings_window(self, *, exclude: QScreen | None = None) -> None:
@@ -866,6 +875,33 @@ class StripWindow(QWidget):
                 else self._state.autostart_problem,
             )
         )
+
+    def _update_tool_settings(self) -> None:
+        """Show the current state on the pages about the tools and their list."""
+        pages, state, busy = self.settings_window, self._state, self._busy()
+        note = _NO_OTHER_TOOLS
+        if state is None:
+            note = _CHECKING_TOOLS
+        elif state.uv_problem is not None:
+            note = _TOOLS_UNKNOWN
+        pages.tools.show_state(
+            () if state is None else _other_tools(state), note, available=not busy
+        )
+        pages.tool_list.show_state(
+            self._settings.default_configuration_address_in_use,
+            available=not busy,
+            downloading=self._downloading,
+        )
+        pages.cooldowns.show_state(
+            self._settings.cooldown,
+            {} if state is None else state.cooldowns,
+            self._settings.package_cooldowns,
+        )
+        pages.cooldowns.setEnabled(state is not None)
+
+    def _message_parent(self) -> QWidget:
+        """Return the window that a message about a setting belongs to."""
+        return self.settings_window if self.settings_window.isVisible() else self
 
     def _watch_screen(self, screen: QScreen | None) -> None:
         if screen is self._watched_screen:
@@ -1006,7 +1042,7 @@ class StripWindow(QWidget):
                 return
             self._settings_problem_shown = True
             show_message(
-                self,
+                self._message_parent(),
                 TITLE,
                 "Your settings could not be saved",
                 f"{error} Your changes apply only until the launcher closes.",
@@ -1046,6 +1082,7 @@ class StripWindow(QWidget):
     def _start_due_check(self) -> None:
         if (
             not self._check_due
+            or self._closing
             or self._asking_for_address
             or self._uv_timed_out()
             or self._busy()
@@ -1075,18 +1112,6 @@ class StripWindow(QWidget):
             self._settings.package_cooldowns,
         )
 
-    def _ask_for_cooldowns(self) -> None:
-        if self._state is None:
-            return
-        ask_for_cooldowns(
-            self,
-            TITLE,
-            self._settings.cooldown,
-            self._state.cooldowns,
-            self._settings.package_cooldowns,
-            self._change_cooldowns,
-        )
-
     def _change_cooldowns(self, general: int | None, packages: dict[str, int]) -> None:
         settings = replace(self._settings, cooldown=general, package_cooldowns=packages)
         if settings == self._settings:
@@ -1095,7 +1120,9 @@ class StripWindow(QWidget):
         self._save_settings()
         self._forget_outdated_check()
         self._show_known_updates()
-        self._start_due_check()
+        # Later, because quitting closes the settings window before the strip, and a
+        # check that has started would delay the exit.
+        QTimer.singleShot(0, self, self._start_due_check)
 
     def _forget_outdated_check(self) -> None:
         if self._checked_cooldowns in (None, self._cooldowns()):
@@ -1246,7 +1273,14 @@ class StripWindow(QWidget):
                 self._settings = self._settings.with_default_configuration_address(
                     download.address
                 )
-            show_message(self, TITLE, "The list of tools was not changed", str(error))
+            self._update_tool_settings()
+            self.settings_window.tool_list.reset()
+            show_message(
+                self._message_parent(),
+                TITLE,
+                "The list of tools was not changed",
+                str(error),
+            )
             return
         known = None if self._known is None else self._known.configuration
         if self._known is not None and known is not None:
@@ -1260,42 +1294,13 @@ class StripWindow(QWidget):
         self.configuration_notice.setVisible(False)
         self.refresh()
 
-    def _ask_for_address(
-        self, address: str | None = None, problem: str | None = None
-    ) -> None:
-        ask_for_text(
-            self,
-            TITLE,
-            "Which list of tools should the launcher use?",
-            details=(
-                "The launcher shows the tools of a list that it downloads from this "
-                "address and keeps up to date. By default, this is the facility's "
-                "list. To use another list, for example one that "
-                "your group maintains, enter the address of its file. The address "
-                "must start with https://, and anyone must be able to download the "
-                "file without signing in. For a file on GitHub, use the address of "
-                'its "Raw" view. "Facility address" fills in the address of the '
-                "facility's list.\n\n"
-                "The launcher shows how the list differs from the one in use, and "
-                "changes nothing until you accept. Your own definition files apply "
-                "on top of either list."
-            ),
-            text=self._settings.default_configuration_address_in_use
-            if address is None
-            else address,
-            default=DEFAULT_CONFIGURATION_ADDRESS,
-            default_text="Facility address",
-            accept_text="Download",
-            on_accept=self._download_configuration,
-            problem=problem,
-        )
-
     def _answer_address_question(self, *, switch: bool) -> None:
         if switch:
             self._settings = self._settings.with_default_configuration_address(
                 DEFAULT_CONFIGURATION_ADDRESS
             )
             self._save_settings()
+            self._update_tool_settings()
         self._asking_for_address = False
         self._start_due_check()
 
@@ -1309,7 +1314,7 @@ class StripWindow(QWidget):
             self,
             partial(download_default_configuration, address),
             self._confirm_downloaded_configuration,
-            partial(self._configuration_download_failed, address),
+            self._configuration_download_failed,
         )
 
     def _confirm_downloaded_configuration(
@@ -1320,7 +1325,7 @@ class StripWindow(QWidget):
         new_list = "it" if facility else f"the list at {download.address}"
         same = "" if download.changes.tools else " It has the same tools as now."
         ask_about_changes(
-            self,
+            self._message_parent(),
             TITLE,
             "Use the facility's list of tools?"
             if facility
@@ -1334,14 +1339,23 @@ class StripWindow(QWidget):
             note=_changes_note(download.changes),
             accept_text="Accept",
             on_accept=partial(self._accept_configuration, download),
+            on_cancel=self.settings_window.tool_list.reset,
         )
 
-    def _configuration_download_failed(self, address: str, error: Exception) -> None:
+    def _configuration_download_failed(self, error: Exception) -> None:
         self._download_finished()
-        if isinstance(error, DefaultConfigurationError):
-            self._ask_for_address(address, str(error))
-        else:
+        if not isinstance(error, DefaultConfigurationError):
             report_unexpected_error(self, error)
+            return
+        page = self.settings_window.tool_list
+        page.show_problem(str(error))
+        if not page.isVisible():
+            show_message(
+                self._message_parent(),
+                TITLE,
+                "The list of tools was not changed",
+                str(error),
+            )
 
     def _download_finished(self) -> None:
         self._downloading = False
@@ -1353,7 +1367,6 @@ class StripWindow(QWidget):
         self._state = state
         self._forget_outdated_check()
         self._show_known_updates()
-        self._show_other_tools(state)
         self.uv_notice.setVisible(state.uv_problem is not None)
         self.problems_notice.setVisible(bool(state.problems))
         self._update_settings_window()
@@ -1388,44 +1401,12 @@ class StripWindow(QWidget):
                     disable_autostart()
             except AutostartError as error:
                 show_message(
-                    self, TITLE, "The start at sign-in was not changed", str(error)
+                    self._message_parent(),
+                    TITLE,
+                    "The start at sign-in was not changed",
+                    str(error),
                 )
         self._update_settings_window()
-
-    def _show_other_tools(self, state: StripState) -> None:
-        self.other_tools_menu.clear()
-        for tool in state.unreferenced:
-            self._add_other_tool(
-                tool.name,
-                f"Uninstall {tool.name} {tool.display_version}…",
-                broken=False,
-                executables=tool.programs,
-            )
-        for name in state.broken:
-            self._add_other_tool(
-                name, f"Uninstall {name} (broken)…", broken=True, executables=()
-            )
-        count = len(state.unreferenced) + len(state.broken)
-        self.other_tools_menu.setTitle(
-            "Other installed tools"
-            if state.uv_problem is not None
-            else f"Other installed tools ({count})"
-        )
-
-    def _add_other_tool(
-        self, name: str, text: str, *, broken: bool, executables: tuple[Path, ...]
-    ) -> None:
-        action = self.other_tools_menu.addAction(text)
-        action.setToolTip(
-            f"The installation of {name} is broken."
-            if broken
-            else f"No definition uses {name}."
-        )
-        action.triggered.connect(
-            lambda: self._confirm_other_tool_uninstall(
-                name, broken=broken, executables=executables
-            )
-        )
 
     def _refresh_failed(self, error: Exception) -> None:
         if self._pending_update_notice is not None:
@@ -1443,14 +1424,10 @@ class StripWindow(QWidget):
     def _update_availability(self) -> None:
         busy = self._busy()
         self.refresh_action.setEnabled(not busy)
-        self.other_tools_menu.menuAction().setEnabled(
-            not busy and not self.other_tools_menu.isEmpty()
-        )
         self.update_notice.setEnabled(not busy)
         self.update_launcher_action.setEnabled(not busy)
         self.configuration_notice.setEnabled(not busy)
-        self.configuration_action.setEnabled(not busy)
-        self.cooldown_action.setEnabled(self._state is not None)
+        self._update_tool_settings()
         updatable = () if self._state is None else strip.updatable(self._state)
         self.update_all_action.setText(
             f"Update all tools…\t{len(updatable)}" if updatable else "Update all tools…"
@@ -1620,19 +1597,18 @@ class StripWindow(QWidget):
             default_cancel=action is Action.UNINSTALL,
         )
 
-    def _confirm_other_tool_uninstall(
-        self, name: str, *, broken: bool, executables: tuple[Path, ...]
-    ) -> None:
+    def _confirm_other_tool_uninstall(self, tool: OtherTool) -> None:
+        name = tool.name
         unknown = "it is in no list or definition file of the launcher"
         details = (
             f"Its installation is damaged, and {unknown}, so the launcher cannot "
             "repair it."
-            if broken
+            if tool.broken
             else f"It was installed with uv, but {unknown}, so the launcher cannot "
             "install it again."
         )
         ask(
-            self,
+            self._message_parent(),
             name,
             f"Uninstall {name}?",
             details=details,
@@ -1641,7 +1617,7 @@ class StripWindow(QWidget):
             on_accept=partial(
                 self._start_operation,
                 _Operation((name,), Action.UNINSTALL),
-                partial(uninstall, name, executables=executables),
+                partial(uninstall, name, executables=tool.executables),
             ),
             default_cancel=True,
         )
@@ -1694,7 +1670,7 @@ class StripWindow(QWidget):
         if not self._busy():
             return False
         show_message(
-            self,
+            self._message_parent(),
             title,
             "The launcher is busy",
             "It is installing, updating or uninstalling a tool, or it is checking "
@@ -1866,12 +1842,24 @@ class StripWindow(QWidget):
         try:
             path = create_user_definitions_directory()
         except DefinitionError as error:
-            show_message(self, TITLE, "The folder could not be opened", str(error))
+            show_message(
+                self._message_parent(),
+                TITLE,
+                "The folder could not be opened",
+                str(error),
+            )
             return
         self._open_file(path)
 
     def _open_file(self, path: Path) -> None:
-        open_url(self, QUrl.fromLocalFile(str(path)), advice="Open it in Explorer.")
+        open_url(
+            self._message_parent(),
+            QUrl.fromLocalFile(str(path)),
+            advice="Open it in Explorer.",
+        )
+
+    def _open_page(self, address: str) -> None:
+        open_web_page(self._message_parent(), QUrl(address))
 
     def _notice_button(self, text: str, name: str, tooltip: str) -> QToolButton:
         button = QToolButton(self)
@@ -1932,6 +1920,13 @@ class StripWindow(QWidget):
                 "",
                 items=[str(problem) for problem in self._state.problems],
             )
+
+
+def _other_tools(state: StripState) -> list[OtherTool]:
+    return [
+        OtherTool(tool.name, tool.display_version, False, tool.programs)
+        for tool in state.unreferenced
+    ] + [OtherTool(name, "", True, ()) for name in state.broken]
 
 
 def _changes_note(changes: ConfigurationChanges) -> str:

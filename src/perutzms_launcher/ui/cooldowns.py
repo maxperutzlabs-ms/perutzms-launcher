@@ -1,24 +1,18 @@
-"""The dialog in which the user sets the release cooldown."""
+"""The settings page for the release cooldown."""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from functools import partial
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QWheelEvent
+from PySide6.QtGui import QHideEvent, QWheelEvent
 from PySide6.QtWidgets import (
-    QAbstractItemView,
     QCheckBox,
-    QDialogButtonBox,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QLineEdit,
     QPushButton,
     QSpinBox,
-    QTableWidget,
-    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
@@ -30,214 +24,290 @@ from perutzms_launcher.cooldown import (
     list_package_cooldowns,
 )
 from perutzms_launcher.definitions import is_valid_name
-from perutzms_launcher.ui.message_dialog import MessageDialog
+from perutzms_launcher.ui.card import Card, CardRow
+from perutzms_launcher.ui.labels import (
+    MutedLabel,
+    ProblemLabel,
+    TextLabel,
+    WarningLabel,
+)
+from perutzms_launcher.ui.settings_page import SettingsPage
 
-_WIDTH = 600
 _NEW_PACKAGE_DAYS = 1
 
-_DETAILS = (
-    "A new release of a package can be faulty or even malicious. Such a release is "
-    "often noticed and removed within a few days. With a cooldown, the launcher "
-    "installs a release only when it is at least this many days old. This also "
-    "applies to the packages that a tool needs.\n\n"
-    "0 days switches this protection off: a release is installed as soon as it is "
-    "out."
+_EXPLANATION = (
+    "New releases can be faulty or malicious. Most of these are noticed within days, "
+    "so the launcher waits before it installs a release."
 )
-_PACKAGES = (
-    "These packages have a cooldown of their own, which replaces the general one, "
-    "also where another tool needs the package. The defaults come with the launcher "
-    "and the list of tools."
-)
-_NAME_HINT = (
-    "To add a package, enter its name on PyPI. To install its new releases sooner, "
-    "enter fewer days than the general cooldown."
-)
+_EXCEPTIONS = "Packages with their own waiting time, also when another tool needs them."
+_NO_PROTECTION = "No protection: a release is installed as soon as it is out."
 
 
-def ask_for_cooldowns(
-    parent: QWidget,
-    title: str,
-    general: int | None,
-    listed: Mapping[str, int],
-    chosen: Mapping[str, int],
-    on_accept: Callable[[int | None, dict[str, int]], None],
-) -> None:
-    """Let the user change the release cooldowns, without waiting for the answer.
+class CooldownPage(SettingsPage):
+    """The page for the general cooldown and the cooldowns of single packages.
+
+    The changes count when the user leaves the page or closes the window, so that the
+    launcher checks for updates only once. A valid package name in the field for a new
+    package then counts as added. An invalid one stays in the field and is not used.
 
     Args:
-        parent: The widget that the dialog belongs to.
-        title: Title of the dialog.
-        general: The general cooldown in days, or None if it is not set.
-        listed: The cooldowns in days from the list of tools, keyed by package
-            name.
-        chosen: The cooldowns in days from the user's settings, keyed by
-            canonical package name.
-        on_accept: Called with the general cooldown and the user's cooldowns of
-            packages when the user saves. Nothing is called on cancel.
+        on_change: Called with the general cooldown in days, or None for "not set",
+            and the user's cooldowns of packages in days, keyed by canonical package
+            name. Called when the user leaves the page after a change.
+
+    Attributes:
+        general_row: The row for the general cooldown.
+        uv_box: The check box that leaves the general cooldown to `uv`.
+        package_rows: The rows for the packages, keyed by canonical package name.
+        name_field: The field for the name of a new package.
+        new_days: The field for the days of a new package.
+        add_button: The button that adds the new package.
+        problem_label: The text that says why the name is invalid.
     """
-    form = _CooldownForm(general, listed, chosen)
-    dialog = MessageDialog(
-        parent,
-        title,
-        "How old must a release be before the launcher installs it?",
-        width=_WIDTH,
-    )
-    dialog.add_text(_DETAILS)
-    dialog.add_widget(form)
-    save = dialog.add_button("Save", QDialogButtonBox.ButtonRole.AcceptRole)
-    dialog.add_button("Cancel", QDialogButtonBox.ButtonRole.RejectRole)
-    form.connect_save_button(save)
-    dialog.accepted.connect(lambda: on_accept(form.general(), form.chosen()))
-    dialog.open_centred()
+
+    def __init__(
+        self, *, on_change: Callable[[int | None, dict[str, int]], None]
+    ) -> None:
+        super().__init__("Release cooldown")
+        self._on_change = on_change
+        self._listed: Mapping[str, int] = {}
+        self._chosen: dict[str, int] = {}
+        self._known: tuple[int | None, dict[str, int]] = (DEFAULT_COOLDOWN, {})
+
+        self.general_row = CooldownRow(
+            "Install releases that are at least",
+            "General cooldown in days",
+            after=" old",
+        )
+        self.general_row.days.setValue(DEFAULT_COOLDOWN)
+        self.general_row.days.valueChanged.connect(self._show_general)
+        self.general_row.button.clicked.connect(self._reset_general)
+        self.uv_box = QCheckBox()
+        self.uv_box.setAccessibleName("Use the settings of uv instead")
+        self.uv_box.toggled.connect(self._show_general)
+        general_card = Card()
+        general_card.add_row(self.general_row)
+        general_card.add_row(
+            CardRow(
+                "Use the settings of uv instead",
+                "For users with their own uv.toml",
+                self.uv_box,
+            )
+        )
+
+        self.package_rows: dict[str, CooldownRow] = {}
+        self.name_field = QLineEdit()
+        self.name_field.setPlaceholderText("Package name on PyPI")
+        self.name_field.setAccessibleName("Name of a new package")
+        self.name_field.textChanged.connect(self._check_name)
+        self.name_field.returnPressed.connect(self._add)
+        self.new_days = _DaysBox("Cooldown of the new package in days")
+        self.new_days.setValue(_NEW_PACKAGE_DAYS)
+        self._new_unit = QLabel(_unit(_NEW_PACKAGE_DAYS))
+        self.new_days.valueChanged.connect(
+            lambda days: self._new_unit.setText(_unit(days))
+        )
+        self.add_button = QPushButton("Add")
+        self.add_button.clicked.connect(self._add)
+        self.problem_label = ProblemLabel("")
+        fields = QWidget()
+        layout = QHBoxLayout(fields)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.name_field, 1)
+        layout.addWidget(self.new_days)
+        layout.addWidget(self._new_unit)
+        layout.addWidget(self.add_button)
+        self._new_row = CardRow("")
+        self._new_row.add_widget(fields)
+        self._new_row.add_widget(self.problem_label)
+        self._packages = Card()
+
+        heading = TextLabel("Exceptions")
+        font = heading.font()
+        font.setBold(True)
+        heading.setFont(font)
+        exceptions = QWidget()
+        texts = QVBoxLayout(exceptions)
+        texts.setContentsMargins(0, 0, 0, 0)
+        texts.setSpacing(2)
+        texts.addWidget(heading)
+        texts.addWidget(MutedLabel(_EXCEPTIONS))
+        self.add_content(MutedLabel(_EXPLANATION))
+        self.add_content(general_card)
+        self.add_content(exceptions)
+        self.add_content(self._packages)
+        self._show_general()
+        self._show_packages()
+        self._check_name()
+
+    def show_state(
+        self, general: int | None, listed: Mapping[str, int], chosen: Mapping[str, int]
+    ) -> None:
+        """Show the cooldowns in use, but keep changes that do not count yet.
+
+        Args:
+            general: The general cooldown in days, or None if it is not set.
+            listed: The cooldowns in days from the list of tools, keyed by package
+                name.
+            chosen: The cooldowns in days from the user's settings, keyed by
+                canonical package name.
+        """
+        known = (general, dict(chosen))
+        if known == self._known and listed == self._listed:
+            return
+        self._listed = dict(listed)
+        if known != self._known:
+            self._known = known
+            self._chosen = dict(chosen)
+            self.uv_box.setChecked(general is None)
+            self.general_row.days.setValue(
+                DEFAULT_COOLDOWN if general is None else general
+            )
+        self._show_packages()
+
+    def hideEvent(self, event: QHideEvent) -> None:  # noqa: N802
+        super().hideEvent(event)
+        # Minimizing the window is a spontaneous event.
+        if not event.spontaneous():
+            self._apply()
+
+    def _apply(self) -> None:
+        self._add()
+        general = None if self.uv_box.isChecked() else self.general_row.days.value()
+        cooldowns = (general, dict(self._chosen))
+        if cooldowns != self._known:
+            self._known = cooldowns
+            self._on_change(general, dict(self._chosen))
+
+    def _show_general(self) -> None:
+        limited = not self.uv_box.isChecked()
+        days = self.general_row.days.value()
+        self.general_row.show_cooldown(
+            days, DEFAULT_COOLDOWN, changed=limited and days != DEFAULT_COOLDOWN
+        )
+        self.general_row.warning.setVisible(limited and days == 0)
+        self.general_row.setEnabled(limited)
+
+    def _reset_general(self) -> None:
+        self.general_row.days.setValue(DEFAULT_COOLDOWN)
+        self.general_row.days.setFocus()
+
+    def _show_packages(self) -> None:
+        self.package_rows = {}
+        for package in list_package_cooldowns(self._listed, self._chosen):
+            row = CooldownRow(package.name, f"Cooldown of {package.name} in days")
+            row.show_cooldown(package.days, package.default, changed=package.chosen)
+            row.days.valueChanged.connect(partial(self._change, package.name))
+            row.button.clicked.connect(
+                partial(self._reset, package.name, package.default)
+            )
+            self.package_rows[package.name] = row
+        self._packages.set_rows([*self.package_rows.values(), self._new_row])
+
+    def _change(self, name: str, days: int) -> None:
+        self._chosen = choose_package_cooldown(self._listed, self._chosen, name, days)
+        [package] = [
+            package
+            for package in list_package_cooldowns(self._listed, self._chosen)
+            if package.name == name
+        ]
+        self.package_rows[name].show_cooldown(
+            package.days, package.default, changed=package.chosen
+        )
+
+    def _reset(self, name: str, default: int | None, _checked: bool = False) -> None:
+        if default is None:
+            del self._chosen[name]
+            self._show_packages()
+            self.name_field.setFocus()
+            return
+        self._change(name, default)
+        self.package_rows[name].days.setFocus()
+
+    def _add(self) -> None:
+        name = self.name_field.text().strip()
+        if not is_valid_name(name):
+            return
+        self._chosen = choose_package_cooldown(
+            self._listed, self._chosen, name, self.new_days.value()
+        )
+        self.name_field.clear()
+        self.new_days.setValue(_NEW_PACKAGE_DAYS)
+        self._show_packages()
+
+    def _check_name(self) -> None:
+        name = self.name_field.text().strip()
+        valid = is_valid_name(name)
+        self.add_button.setEnabled(valid)
+        self.problem_label.setVisible(bool(name) and not valid)
+        self.problem_label.setText(
+            ""
+            if valid or not name
+            else f"{name!r} is not a package name, so it is not added. Enter only the "
+            "name, without a version: letters, digits, '-', '_' and '.', with a letter "
+            "or digit at the start and the end."
+        )
+
+
+class CooldownRow(CardRow):
+    """A row with a number of days, and a button that brings the default back.
+
+    Args:
+        title: The text of the row.
+        name: Name of the field for screen readers.
+        after: Text after the unit. Defaults to `''`.
+
+    Attributes:
+        days: The field for the days.
+        button: The button that resets or removes the cooldown.
+        warning: The warning that is shown at 0 days.
+    """
+
+    def __init__(self, title: str, name: str, after: str = "") -> None:
+        side = QWidget()
+        super().__init__(title, side=side)
+        self._row_title = title
+        self._after = after
+        self.days = _DaysBox(name)
+        self.button = QPushButton()
+        self._unit = QLabel()
+        layout = QHBoxLayout(side)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.button)
+        layout.addWidget(self.days)
+        layout.addWidget(self._unit)
+        self.warning = WarningLabel(_NO_PROTECTION)
+        self.add_widget(self.warning)
+
+    def show_cooldown(self, days: int, default: int | None, *, changed: bool) -> None:
+        """Show a cooldown and where it comes from.
+
+        Args:
+            days: The cooldown in days.
+            default: The default in days, or None if there is none.
+            changed: Whether the user has set the cooldown.
+        """
+        self.days.setValue(days)
+        self._unit.setText(f"{_unit(days)}{self._after}")
+        self.button.setText("Remove" if default is None else f"Reset to {default}")
+        self.button.setAccessibleName(f"{self.button.text()}: {self._row_title}")
+        self.button.setVisible(changed)
+        origin = "Added by you" if default is None else "Changed by you"
+        self.set_text(self._row_title, origin if changed else "")
+        self.warning.setVisible(days == 0)
 
 
 class _DaysBox(QSpinBox):
     """A field for a number of days that the mouse wheel does not change."""
 
-    def __init__(self, days: int) -> None:
+    def __init__(self, name: str) -> None:
         super().__init__()
         self.setRange(0, MAXIMUM_COOLDOWN)
-        self.setValue(days)
+        self.setAccessibleName(name)
 
     def wheelEvent(self, event: QWheelEvent) -> None:  # noqa: N802
         event.ignore()
 
 
-class _CooldownForm(QWidget):
-    """The fields for the general cooldown and the table of packages.
-
-    A valid package name in the field for a new package counts as added, so that
-    it is not lost when the user saves without clicking "Add".
-    """
-
-    def __init__(
-        self, general: int | None, listed: Mapping[str, int], chosen: Mapping[str, int]
-    ) -> None:
-        super().__init__()
-        self._listed = listed
-        self._chosen = dict(chosen)
-        self._save_button: QPushButton | None = None
-
-        self._general = _DaysBox(DEFAULT_COOLDOWN if general is None else general)
-        self._not_set = QCheckBox("Set no general cooldown and use uv's own settings")
-        self._not_set.toggled.connect(self._general.setDisabled)
-        self._not_set.setChecked(general is None)
-        general_row = QHBoxLayout()
-        general_row.addWidget(QLabel("General cooldown:"))
-        general_row.addWidget(self._general)
-        general_row.addWidget(QLabel(f"days (default: {DEFAULT_COOLDOWN})"))
-        general_row.addStretch()
-
-        self._table = QTableWidget(0, 5)
-        self._table.setHorizontalHeaderLabels(
-            ["Package", "Days", "Default", "Changed by you", ""]
-        )
-        self._table.verticalHeader().hide()
-        self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self._table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
-        header = self._table.horizontalHeader()
-        header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-
-        self._name = QLineEdit()
-        self._name.setPlaceholderText("Package name")
-        self._name.textChanged.connect(self._check_name)
-        self._days = _DaysBox(_NEW_PACKAGE_DAYS)
-        self._add_button = QPushButton("Add")
-        self._add_button.setEnabled(False)
-        self._add_button.clicked.connect(self._add)
-        add_row = QHBoxLayout()
-        add_row.addWidget(self._name, 1)
-        add_row.addWidget(self._days)
-        add_row.addWidget(QLabel("days"))
-        add_row.addWidget(self._add_button)
-        self._hint = _text_label(_NAME_HINT)
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addLayout(general_row)
-        layout.addWidget(self._not_set)
-        layout.addSpacing(12)
-        layout.addWidget(_text_label(_PACKAGES))
-        layout.addWidget(self._table, 1)
-        layout.addLayout(add_row)
-        layout.addWidget(self._hint)
-        self._show_packages()
-
-    def connect_save_button(self, button: QPushButton) -> None:
-        """Let the form disable the button while the entered name is invalid."""
-        self._save_button = button
-        button.setDefault(True)
-
-    def general(self) -> int | None:
-        """Return the general cooldown in days, or None for "not set"."""
-        return None if self._not_set.isChecked() else self._general.value()
-
-    def chosen(self) -> dict[str, int]:
-        """Return the user's cooldowns in days, keyed by canonical package name."""
-        name = self._name.text().strip()
-        if not is_valid_name(name):
-            return self._chosen
-        return choose_package_cooldown(
-            self._listed, self._chosen, name, self._days.value()
-        )
-
-    def _check_name(self) -> None:
-        name = self._name.text().strip()
-        valid = is_valid_name(name)
-        self._add_button.setEnabled(valid)
-        self._hint.setText(
-            _NAME_HINT
-            if valid or not name
-            else f"{name!r} is not a package name. Enter only the name, without a "
-            "version: letters, digits, '-', '_' and '.', with a letter or digit at "
-            "the start and the end."
-        )
-        if self._save_button is not None:
-            self._save_button.setEnabled(valid or not name)
-            # Enter adds the package first, and saves only when nothing is left to add.
-            (self._add_button if name else self._save_button).setDefault(True)
-
-    def _add(self) -> None:
-        self._chosen = self.chosen()
-        self._name.clear()
-        self._days.setValue(_NEW_PACKAGE_DAYS)
-        self._show_packages()
-
-    def _remove(self, name: str) -> None:
-        del self._chosen[name]
-        self._show_packages()
-
-    def _show_packages(self) -> None:
-        packages = list_package_cooldowns(self._listed, self._chosen)
-        self._table.setRowCount(0)
-        self._table.setRowCount(len(packages))
-        for row, package in enumerate(packages):
-            days = _DaysBox(package.days)
-            days.valueChanged.connect(partial(self._change, row, package.name))
-            button = QPushButton("Remove" if package.default is None else "Use default")
-            button.setAutoDefault(False)
-            button.clicked.connect(
-                lambda _checked=False, name=package.name: self._remove(name)
-            )
-            self._table.setItem(row, 0, QTableWidgetItem(package.name))
-            self._table.setCellWidget(row, 1, days)
-            default = "none" if package.default is None else str(package.default)
-            self._table.setItem(row, 2, QTableWidgetItem(default))
-            self._table.setCellWidget(row, 4, button)
-            self._show_whether_changed(row, package.chosen)
-
-    def _change(self, row: int, name: str, days: int) -> None:
-        self._chosen = choose_package_cooldown(self._listed, self._chosen, name, days)
-        self._show_whether_changed(row, name in self._chosen)
-
-    def _show_whether_changed(self, row: int, changed: bool) -> None:
-        self._table.setItem(row, 3, QTableWidgetItem("yes" if changed else "no"))
-        self._table.cellWidget(row, 4).setEnabled(changed)
-
-
-def _text_label(text: str) -> QLabel:
-    label = QLabel(text)
-    label.setTextFormat(Qt.TextFormat.PlainText)
-    label.setWordWrap(True)
-    return label
+def _unit(days: int) -> str:
+    return "day" if days == 1 else "days"

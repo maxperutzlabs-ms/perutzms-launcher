@@ -14,19 +14,25 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QListWidget,
     QPushButton,
+    QScrollArea,
     QStackedWidget,
-    QVBoxLayout,
     QWidget,
 )
 
 from perutzms_launcher.settings import Behaviour, Placement
+from perutzms_launcher.ui.about_page import AboutPage
 from perutzms_launcher.ui.card import Card, CardRow
-from perutzms_launcher.ui.labels import HeadingLabel
+from perutzms_launcher.ui.cooldowns import CooldownPage
+from perutzms_launcher.ui.settings_page import SettingsPage
+from perutzms_launcher.ui.tool_list_page import ToolListPage
+from perutzms_launcher.ui.tools_page import ToolsPage
 
-_WIDTH = 680
-_HEIGHT = 440
+_WIDTH = 700
+_HEIGHT = 580
 _MARGIN = 16
 _PAGE_LIST_WIDTH = 150
+_TITLE_BAR_HEIGHT = 40
+"""Height in pixels kept free for the title bar, which Qt knows only later."""
 
 _PLACEMENT_TEXT = {
     Placement.LEFT: "Left",
@@ -79,14 +85,27 @@ class SettingsWindow(QWidget):
 
     It is not modal, and it is no `QDialog`, so that an auto-hidden strip can collapse
     while it is open. Esc closes it. The window is only hidden when it is closed, so
-    it can be opened again.
+    it can be opened again. A page that is too long for the window scrolls.
 
     Args:
         parent: The strip, which the window belongs to.
         general: The page General.
+        tools: The page Tools.
+        tool_list: The page Tool list.
+        cooldowns: The page Release cooldown.
+        about: The page About.
     """
 
-    def __init__(self, parent: QWidget, general: GeneralPage) -> None:
+    def __init__(
+        self,
+        parent: QWidget,
+        *,
+        general: GeneralPage,
+        tools: ToolsPage,
+        tool_list: ToolListPage,
+        cooldowns: CooldownPage,
+        about: AboutPage,
+    ) -> None:
         super().__init__(
             parent,
             Qt.WindowType.Window
@@ -96,6 +115,10 @@ class SettingsWindow(QWidget):
         )
         self.setWindowTitle("Settings")
         self.general = general
+        self.tools = tools
+        self.tool_list = tool_list
+        self.cooldowns = cooldowns
+        self.about = about
         self._pages = QStackedWidget()
         self._page_list = QListWidget()
         self._page_list.setAccessibleName("Pages")
@@ -108,7 +131,8 @@ class SettingsWindow(QWidget):
         layout.setSpacing(_MARGIN)
         layout.addWidget(self._page_list)
         layout.addWidget(self._pages, 1)
-        self._add_page("General", general)
+        for page in (general, tools, tool_list, cooldowns, about):
+            self._add_page(page)
         self._page_list.setCurrentRow(0)
 
     def open_on(self, screen: QScreen | None) -> None:
@@ -118,9 +142,11 @@ class SettingsWindow(QWidget):
             screen: The screen. If None, the window system chooses the position.
         """
         if not self.isVisible():
-            layout = self.layout()
-            height = 0 if layout is None else layout.totalHeightForWidth(_WIDTH)
-            self.resize(_WIDTH, max(_HEIGHT, height))
+            height = _HEIGHT
+            if screen is not None:
+                area = screen.availableGeometry()
+                height = min(height, area.height() - _TITLE_BAR_HEIGHT)
+            self.resize(_WIDTH, height)
             if screen is not None:
                 self.move(screen.availableGeometry().center() - self.rect().center())
             self.show()
@@ -137,12 +163,16 @@ class SettingsWindow(QWidget):
             return
         super().keyPressEvent(event)
 
-    def _add_page(self, title: str, page: QWidget) -> None:
-        self._page_list.addItem(title)
-        self._pages.addWidget(page)
+    def _add_page(self, page: SettingsPage) -> None:
+        area = QScrollArea()
+        area.setFrameShape(QScrollArea.Shape.NoFrame)
+        area.setWidgetResizable(True)
+        area.setWidget(page)
+        self._page_list.addItem(page.title)
+        self._pages.addWidget(area)
 
 
-class GeneralPage(QWidget):
+class GeneralPage(SettingsPage):
     """The settings for the strip's position and behaviour, and for the sign-in.
 
     Every choice of the user calls a function at once. The page itself does not
@@ -170,7 +200,7 @@ class GeneralPage(QWidget):
         on_behaviour: Callable[[Behaviour], None],
         on_autostart: Callable[[bool], None],
     ) -> None:
-        super().__init__()
+        super().__init__("General")
         placements, self.placement_buttons = _choice(
             "Position", _PLACEMENT_TEXT, on_placement
         )
@@ -196,13 +226,8 @@ class GeneralPage(QWidget):
         strip_card.add_row(self._behaviour_row)
         autostart_card = Card()
         autostart_card.add_row(self._autostart_row)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(12)
-        layout.addWidget(HeadingLabel("General"))
-        layout.addWidget(strip_card)
-        layout.addWidget(autostart_card)
-        layout.addStretch(1)
+        self.add_content(strip_card)
+        self.add_content(autostart_card)
 
     def show_state(self, state: GeneralState) -> None:
         """Show the current settings, and what can be changed now.

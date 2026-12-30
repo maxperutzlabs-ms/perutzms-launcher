@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QFont, QGuiApplication, QPalette
+from PySide6.QtGui import QColor, QFont, QGuiApplication, QPalette
 from PySide6.QtWidgets import QLabel
 
-from perutzms_launcher.ui.colors import current_colors
+from perutzms_launcher.ui.colors import Colors, current_colors
 
 _HEADING_SCALE = 1.45
 
@@ -52,7 +52,32 @@ class MutedLabel(TextLabel):
         self._apply_color()
         QGuiApplication.styleHints().colorSchemeChanged.connect(self._apply_color)
 
+    def _color(self, colors: Colors) -> QColor:
+        return colors.neutral
+
     def _apply_color(self) -> None:
         palette = self.palette()
-        palette.setColor(QPalette.ColorRole.WindowText, current_colors().neutral)
+        palette.setColor(QPalette.ColorRole.WindowText, self._color(current_colors()))
         self.setPalette(palette)
+
+
+class WarningLabel(MutedLabel):
+    """A label like `MutedLabel`, in the color of something that the user should check.
+
+    Args:
+        text: The text.
+    """
+
+    def _color(self, colors: Colors) -> QColor:
+        return colors.warning_sign
+
+
+class ProblemLabel(MutedLabel):
+    """A label like `MutedLabel`, in the color of something that is wrong.
+
+    Args:
+        text: The text.
+    """
+
+    def _color(self, colors: Colors) -> QColor:
+        return colors.error_text

@@ -75,20 +75,26 @@ The strip's menu has these entries:
 | Update launcher… | Shows what is new in a newer version of the launcher and installs it; the entry appears only when there is one |
 | Update all tools… | Updates every tool that has a newer version; the number says how many there are |
 | Refresh | Checks again which tools are installed, reads your definition files and looks for updates |
-| Other installed tools | Uninstalls tools that uv has installed but that are neither in the list of tools nor in your definition files |
-| Tool list source… | Uses [another list of tools](#the-list-of-tools) |
-| Release cooldown… | Sets [how old a release must be](#release-cooldown) before it is installed |
 | Settings… | Opens the [settings](#settings) |
 | Help & documentation | Opens this page in your web browser |
-| Show log, Open log folder | Opens the log file or its folder, for example to report a problem |
-| Open definitions folder | Opens the folder for [your own tools](#add-your-own-tools), and creates it if it does not exist |
+| Show log | Opens the log file, for example to find the reason of a problem |
 | Quit | Closes the launcher |
 
 Only one launcher runs at a time. If you start it again while its strip is open, it brings the running strip to the front instead. While it is finishing an installation or update after you quit it, or while it is updating itself, starting it again says that it is already running until that has finished.
 
 ### Settings
 
-"Settings…" in the strip's menu opens a window with these settings. A change applies at once.
+"Settings…" in the strip's menu opens a window with these pages:
+
+| Page | What it is for |
+| --- | --- |
+| General | The position and behaviour of the strip, and the start at sign-in; see below |
+| Tools | Opens the folder for [your own tools](#add-your-own-tools), and uninstalls tools that uv has installed but that are neither in the list of tools nor in your definition files |
+| Tool list | Uses [another list of tools](#the-list-of-tools) |
+| Release cooldown | Sets [how old a release must be](#release-cooldown) before it is installed |
+| About | Shows the version of the launcher, and opens its documentation, its log file and the folder of the log |
+
+The page "General" has these settings. A change applies at once.
 
 | Setting | What it does |
 | --- | --- |
@@ -110,7 +116,7 @@ The launcher looks for newer versions of itself and of the tools when it starts,
 
 A new release of a package can be faulty or even malicious. Such a release is often noticed and removed within a few days. Therefore the launcher installs a release from PyPI only when it is at least 7 days old. This also applies to the packages that a tool needs. For the launcher itself, RawTrace QC and XlsxPress, the cooldown is 1 day.
 
-To change this, choose "Release cooldown…" in the strip's menu. See [Release cooldown](https://github.com/maxperutzlabs-ms/perutzms-launcher/blob/main/docs/updates.md#release-cooldown) for the settings and how they work together with your uv settings.
+To change this, choose "Settings…" in the strip's menu and open the page "Release cooldown". See [Release cooldown](https://github.com/maxperutzlabs-ms/perutzms-launcher/blob/main/docs/updates.md#release-cooldown) for the settings and how they work together with your uv settings.
 
 ## The list of tools
 
@@ -120,7 +126,7 @@ You can also use a list of your own instead, for example one that your group mai
 
 ## Add your own tools
 
-To add a tool, or to change how a tool is shown, choose "Open definitions folder" in the strip's menu, put a definition file, a text file whose name ends in `.toml`, in the folder that opens, and choose "Refresh" in the menu. In Notepad, choose "All files" as the file type when you save the file; otherwise Notepad adds `.txt` and the launcher ignores the file.
+To add a tool, or to change how a tool is shown, choose "Settings…" in the strip's menu and click "Open folder" on the page "Tools". Put a definition file, a text file whose name ends in `.toml`, in the folder that opens, and choose "Refresh" in the strip's menu. In Notepad, choose "All files" as the file type when you save the file; otherwise Notepad adds `.txt` and the launcher ignores the file.
 
 For example, a file `my-tools.toml` with this content adds the small tool `pycowsay`:
 
@@ -181,7 +187,7 @@ The text below the setting says why: the launcher cannot check which tools are i
 
 ### Report a problem
 
-Open an [issue](https://github.com/maxperutzlabs-ms/perutzms-launcher/issues) on GitHub, for which you need a GitHub account. Describe what you did and what happened, and attach the log file `perutzms-launcher.log`. To find the file, choose "Open log folder" in the strip's menu, or open the folder `%LOCALAPPDATA%\perutzms\perutzms-launcher\Logs` if the strip does not appear.
+Open an [issue](https://github.com/maxperutzlabs-ms/perutzms-launcher/issues) on GitHub, for which you need a GitHub account. Describe what you did and what happened, and attach the log file `perutzms-launcher.log`. To find the file, choose "Settings…" in the strip's menu and click "Open log folder" on the page "About", or open the folder `%LOCALAPPDATA%\perutzms\perutzms-launcher\Logs` if the strip does not appear.
 
 Issues are public and the log file contains your Windows user name, the names and addresses of your tools, and the last output of tools that failed to start (which can include file names), so check it before you attach it.
 

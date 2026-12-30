@@ -65,7 +65,7 @@ The `icon` field names one of the launcher's own icons; it is not a file. For no
 
 ## Release cooldowns
 
-A release cooldown is the number of days that a release must be old before the launcher installs it. Only a list of tools, that is, the default configuration or a file that you use in its place with "Tool list source…", can set the cooldown of single packages. They are in the table `cooldowns` at the top level of the file:
+A release cooldown is the number of days that a release must be old before the launcher installs it. Only a list of tools, that is, the default configuration or a file that you use in its place (see [The list of tools](#the-list-of-tools)), can set the cooldown of single packages. They are in the table `cooldowns` at the top level of the file:
 
 ```toml
 [cooldowns]
@@ -76,10 +76,10 @@ my-library = 0
 - The name is that of the Python package on PyPI, as in `distribution`, not a package ID. Upper and lower case, `.`, `_` and `-` make no difference, and a package must not be listed twice in different spellings.
 - The value is a whole number of days from 0 to 99. 0 means no cooldown.
 - The cooldown applies wherever the package is installed, also as a dependency of another tool. So the package does not have to be a tool in the list, for example if it is a library that several tools share.
-- A cooldown that you set for a package with "Release cooldown…" in the strip's menu replaces the one from the list of tools.
+- A cooldown that you set for a package in the settings of the launcher replaces the one from the list of tools.
 - A package without a cooldown of its own gets the general cooldown of the launcher. However, if your uv settings (`uv.toml`) have an entry for this package in `exclude-newer-package`, uv uses that entry.
 
-Your own definition files cannot have this table: the launcher rejects a file that contains it. Set your cooldowns with "Release cooldown…" in the strip's menu instead (see [Release cooldown](updates.md#release-cooldown)).
+Your own definition files cannot have this table: the launcher rejects a file that contains it. Set your cooldowns in the settings of the launcher instead, on the page "Release cooldown" (see [Release cooldown](updates.md#release-cooldown)).
 
 When a new version of the list of tools changes a cooldown, the launcher asks you to accept the change, as for every change of what is installed.
 
@@ -93,7 +93,7 @@ Your own definition files are in the folder `definitions` inside the launcher's 
 %LOCALAPPDATA%\perutzms\perutzms-launcher\definitions
 ```
 
-To open it, choose "Open definitions folder" in the strip's menu, which also creates the folder if it does not exist. A definition file can have any name that ends in `.toml`, for example:
+To open it, choose "Settings…" in the strip's menu and click "Open folder" on the page "Tools", which also creates the folder if it does not exist. A definition file can have any name that ends in `.toml`, for example:
 
 ```
 %LOCALAPPDATA%\perutzms\perutzms-launcher\definitions\my-tools.toml
@@ -109,17 +109,17 @@ Two of your files must not set the same field of a package to different values (
 
 The facility keeps its list of tools, the default configuration, in a file on GitHub, so that it can add, change and remove tools without a new version of the launcher. The launcher comes with a copy of the list, which it shows at the first start, and downloads the current list together with its check for updates (see [Updates](updates.md)). Without network, it keeps the list that it has: the one it used last, or else its own copy.
 
-A change of names, descriptions, icons, documentation links, visibility or order applies by itself. When the list adds or removes tools, or changes what is installed or started, "New list" appears at the end of the strip. Click it to see the changes, and choose "Accept changes" to use the new list. Until you accept it, the launcher keeps the list in use, also its names and descriptions. An accepted change does not install, update or remove anything by itself: a new tool is shown as not installed, a tool that is installed differently from its new definition says so in its tooltip; choose "Reinstall" to apply the new definition, and an installed tool that is no longer in the list appears under "Other installed tools".
+A change of names, descriptions, icons, documentation links, visibility or order applies by itself. When the list adds or removes tools, or changes what is installed or started, "New list" appears at the end of the strip. Click it to see the changes, and choose "Accept changes" to use the new list. Until you accept it, the launcher keeps the list in use, also its names and descriptions. An accepted change does not install, update or remove anything by itself: a new tool is shown as not installed, a tool that is installed differently from its new definition says so in its tooltip; choose "Reinstall" to apply the new definition, and an installed tool that is no longer in the list appears on the page "Tools" of the settings, where you can uninstall it.
 
 To change a single tool, for example to hide it or to install a certain version, use a definition file of your own (see [Where the files are](#where-the-files-are)). Don't change the downloaded list, which the launcher keeps as `default_configuration.toml` in the folder `%LOCALAPPDATA%\perutzms\perutzms-launcher`: the next download replaces it, and your own files apply on top of whichever list is in use.
 
-To use a list of tools of your own instead of the facility's, for example one that your group maintains, choose "Tool list source…" in the strip's menu and enter the address of the file. The launcher downloads the file and shows how it differs from the list in use. Only when you accept does it use the file, and from then on it checks that address for changes. Your file replaces the facility's list completely: a tool that is not in it disappears from the strip, unless one of your definition files defines it completely. Remove your settings for tools that are not in the new list: a file that only changes such a tool, for example to hide it, makes the launcher show a message.
+To use a list of tools of your own instead of the facility's, for example one that your group maintains, choose "Settings…" in the strip's menu, open the page "Tool list", choose "Another list", enter the address of the file and click "Check list…". The launcher downloads the file and shows how it differs from the list in use. Only when you accept does it use the file, and from then on it checks that address for changes. Your file replaces the facility's list completely: a tool that is not in it disappears from the strip, unless one of your definition files defines it completely. Remove your settings for tools that are not in the new list: a file that only changes such a tool, for example to hide it, makes the launcher show a message.
 
 - The file has the format of a definition file (see [Definition files](#definition-files)), and it must define each of its tools completely, without help from other files.
 - The address must start with `https://`, and anyone must be able to download the file without signing in. The launcher cannot download a file from a private repository.
 - For a file on GitHub, use the address of the file itself, not of its page: open the page of the file and click "Raw", then copy the address from the address bar.
 
-To go back to the facility's list, choose "Tool list source…" again, click "Facility address", then "Download", and accept.
+To go back to the facility's list, choose "Facility list" on the same page, and accept.
 
 If a new version of the launcher downloads the facility's list from a new address, it switches to that address by itself. If you use an address of your own, it asks once whether to switch; cancelling keeps your address. Switching changes only the address: the launcher keeps the list in use until a download from the new address brings changes.
 

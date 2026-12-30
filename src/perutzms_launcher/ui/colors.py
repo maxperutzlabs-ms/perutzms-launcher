@@ -25,6 +25,7 @@ class Colors:
         warning_sign: Signs without a badge for something that the user should check.
         error: Badges and signs for something that is broken.
         on_error: Signs on `error`.
+        error_text: Text that says what is wrong.
         starting: The line around the icon of a tool that starts.
     """
 
@@ -36,6 +37,7 @@ class Colors:
     warning_sign: QColor
     error: QColor
     on_error: QColor
+    error_text: QColor
     starting: QColor
 
 
@@ -48,6 +50,7 @@ LIGHT = Colors(
     warning_sign=QColor("#a86a00"),
     error=QColor("#d8393d"),
     on_error=QColor("#ffffff"),
+    error_text=QColor("#c42b1c"),
     starting=QColor("#2f9e5b"),
 )
 DARK = replace(
@@ -56,6 +59,7 @@ DARK = replace(
     neutral=QColor("#b4b8bb"),
     on_neutral=QColor("#202020"),
     warning_sign=QColor("#f2b33d"),
+    error_text=QColor("#ff99a4"),
     starting=QColor("#5fd38d"),
 )
 
