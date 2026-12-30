@@ -64,14 +64,14 @@ def tool(name: str = "demo-tool", requirement: Requirement = None, extras: tuple
 
 
 def reconcile_one(package: PackageDefinition, installed: InstalledTool) -> Reconciliation:
-    configuration = Configuration(packages={package.id: package}, problems=())
+    configuration = Configuration(packages={package.id: package}, problems=(), cooldowns={})
     return reconcile(configuration, InstalledTools(tools={installed.name: installed}, broken=()))
 
 
 class TestReconcile:
     def test_reports_broken_and_missing_packages_and_unreferenced_and_broken_tools_except_the_launcher(self) -> None:
         missing = replace(pypi_package(), id="missing", distribution="missing-tool")
-        configuration = Configuration(packages={"demo": pypi_package(), "missing": missing}, problems=())
+        configuration = Configuration(packages={"demo": pypi_package(), "missing": missing}, problems=(), cooldowns={})
         others = [tool("pycowsay"), tool("perutzms-launcher")]
         broken = ("demo-tool", "cowsay", "perutzms-launcher")
 

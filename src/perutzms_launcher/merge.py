@@ -19,6 +19,8 @@ incomplete on its own is fine if a level above completes it. A package without a
 usable level is left out, and so are two packages that install the same
 distribution, so that the other packages can still be used.
 
+Release cooldowns are not merged, since only the default configuration can set them.
+
 `describe_changes()` compares two versions of the default configuration field by
 field, with the same comparison by meaning.
 """
@@ -48,16 +50,20 @@ from perutzms_launcher.errors import DefinitionError
 
 @dataclass(frozen=True)
 class Configuration:
-    """Resolved configuration: the packages that can be used, and the problems.
+    """Resolved configuration: usable packages, release cooldowns and problems.
 
     Attributes:
         packages: Complete package definitions, keyed by package ID.
         problems: Problems with the definition files, with a message for the
             user: packages or files left out, and settings not applied.
+        cooldowns: Release cooldowns in days from the default configuration, keyed
+            by canonical name of the PyPI package. A name does not have to belong
+            to one of the packages.
     """
 
     packages: Mapping[str, PackageDefinition]
     problems: tuple[DefinitionError, ...]
+    cooldowns: Mapping[str, int]
 
 
 @dataclass(frozen=True)
@@ -68,9 +74,9 @@ class ConfigurationChanges:
         needs_confirmation: Whether the user must accept the new configuration
             before it applies, because it changes what is installed or started.
         descriptions: The changes as sentences for the user, one per new or
-            removed package and one per changed field. If any change needs a
-            confirmation, only those changes are described. Empty if no field
-            changed.
+            removed package, one per changed field and one per changed release
+            cooldown. If any change needs a confirmation, only those changes are
+            described. Empty if nothing changed.
     """
 
     needs_confirmation: bool
@@ -98,7 +104,8 @@ def merge_definitions(files: Iterable[DefinitionFile]) -> Configuration:
         The packages that are complete and free of conflicts, and the problems:
         one for each package used without some levels, naming their settings; one
         for each conflicting field or incomplete package that is left out; and one
-        for each set of packages that install the same distribution.
+        for each set of packages that install the same distribution. The release
+        cooldowns are those of the default configuration.
     """
     files = sorted(files, key=lambda file: file.level)
     contributions: dict[str, list[DefinitionFile]] = defaultdict(list)
@@ -164,7 +171,13 @@ def merge_definitions(files: Iterable[DefinitionFile]) -> Configuration:
             for package_id in package_ids:
                 del packages[package_id]
 
-    return Configuration(packages=packages, problems=tuple(problems))
+    return Configuration(
+        packages=packages,
+        problems=tuple(problems),
+        cooldowns={
+            name: days for file in files for name, days in file.cooldowns.items()
+        },
+    )
 
 
 def describe_changes(
@@ -177,7 +190,7 @@ def describe_changes(
     and applications is not compared. A change needs a confirmation unless it
     concerns only the application fields `name`, `description`, `icon`,
     `documentation` and `visible`. A new or removed application with a program
-    to start needs one, too.
+    to start needs one, too, and so does every change of a release cooldown.
 
     Args:
         in_use: The default configuration in use. Every package in it must be
@@ -243,6 +256,12 @@ def describe_changes(
                     ),
                 )
             )
+    changes.extend(
+        (True, _describe_cooldown_change(name, old_days, new_days))
+        for name in dict.fromkeys([*new.cooldowns, *in_use.cooldowns])
+        if (old_days := in_use.cooldowns.get(name))
+        != (new_days := new.cooldowns.get(name))
+    )
     needs_confirmation = any(confirm for confirm, _ in changes)
     return ConfigurationChanges(
         needs_confirmation=needs_confirmation,
@@ -321,6 +340,35 @@ def _describe_field_change(
     if new is None:
         return f"{label}: {name} is removed; it was {_format_value(old)}."
     return f"{label}: {name} changes from {_format_value(old)} to {_format_value(new)}."
+
+
+def _describe_cooldown_change(name: str, old: int | None, new: int | None) -> str:
+    label = f"The release cooldown of the package {_format_value(name)}"
+    if new is None:
+        assert old is not None
+        return (
+            f"{label} is removed; it was {_format_days(old)}. The general release "
+            "cooldown applies instead, unless you have set one for this package."
+        )
+    if old is None:
+        change = f"is set to {_format_days(new)}"
+    else:
+        change = f"changes from {_format_days(old)} to {_format_days(new)}"
+    if new == 0:
+        effect = "New releases of it are installed without waiting"
+    else:
+        effect = (
+            "Releases of it are installed only when they are at least "
+            f"{_format_days(new)} old"
+        )
+    return (
+        f"{label} {change}. {effect}, unless you have set another cooldown for this "
+        "package."
+    )
+
+
+def _format_days(days: int) -> str:
+    return "1 day" if days == 1 else f"{days} days"
 
 
 def _format_value(value: Any) -> str:

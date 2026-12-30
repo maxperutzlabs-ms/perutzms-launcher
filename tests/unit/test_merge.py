@@ -236,8 +236,8 @@ class TestMergeDefinitions:
         assert problem.paths == (Path("default.toml"), Path("user.toml"))
 
 
-def default_file(packages: dict[str, Any]) -> DefinitionFile:
-    return DefinitionFile(path=Path("default.toml"), level=Level.DEFAULT, packages=packages)
+def default_file(packages: dict[str, Any], cooldowns: dict[str, int] | None = None) -> DefinitionFile:
+    return DefinitionFile(path=Path("default.toml"), level=Level.DEFAULT, packages=packages, cooldowns=cooldowns or {})
 
 
 def with_qc_changes(change: Callable[[dict[str, Any]], object]) -> DefinitionFile:
@@ -252,14 +252,16 @@ class TestDescribeChanges:
         in_use.write_text(
             '[packages.a]\ndistribution = "a"\nsource = "pypi"\nversion = ">=0.3, <0.4"\nextras = ["gui", "cli"]\n'
             '[packages.a.applications.gui]\nname = "A"\n'
-            '[packages.b]\ndistribution = "b"\nsource = "pypi"\n[packages.b.applications.cli]\nname = "B"\n',
+            '[packages.b]\ndistribution = "b"\nsource = "pypi"\n[packages.b.applications.cli]\nname = "B"\n'
+            "[cooldowns]\na = 1\nmy-library = 0\n",
             encoding="utf-8",
         )
         new = tmp_path / "new.toml"
         new.write_text(
             '# Comment\n[packages.b]\ndistribution = "b"\nsource = "pypi"\n[packages.b.applications.cli]\nname = "B"\n'
             '[packages.a]\ndistribution = "a"\nsource = "pypi"\nversion = "<0.4,>=0.3"\nextras = ["CLI", "gui"]\n'
-            '[packages.a.applications.gui]\nname = "A"\n',
+            '[packages.a.applications.gui]\nname = "A"\n'
+            "[cooldowns]\nMy_Library = 0\na = 1\n",
             encoding="utf-8",
         )
 
@@ -367,3 +369,15 @@ class TestDescribeChanges:
         assert changes.needs_confirmation is True
         (description,) = changes.descriptions
         assert '"QC CLI"' in description
+
+    @pytest.mark.parametrize(
+        ("old", "new"),
+        [({}, {"my-library": 1}), ({"my-library": 1}, {"my-library": 0}), ({"my-library": 0}, {})],
+        ids=["added", "changed", "removed"],
+    )
+    def test_every_change_of_a_cooldown_needs_confirmation(self, old: dict[str, int], new: dict[str, int]) -> None:
+        changes = describe_changes(default_file(DEFAULT.packages, old), default_file(DEFAULT.packages, new))
+
+        assert changes.needs_confirmation is True
+        (description,) = changes.descriptions
+        assert '"my-library"' in description

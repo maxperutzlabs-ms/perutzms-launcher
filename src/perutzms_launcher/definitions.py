@@ -2,7 +2,8 @@
 
 A definition file is TOML. Its `packages` table holds one table per package ID, and
 each package holds an `applications` table with one table per application ID. The
-format is documented for users in `docs/configuration.md`.
+default configuration can also hold a `cooldowns` table with the release cooldowns of
+PyPI packages. The format is documented for users in `docs/configuration.md`.
 
 Validation runs in two stages, because a file may set only some fields of a package
 that another file defines. `load_definition_file()` checks the type and form of every
@@ -16,7 +17,7 @@ import io
 import re
 import tomllib
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import IntEnum, StrEnum
 from pathlib import Path
 from typing import Any, NoReturn
@@ -25,6 +26,7 @@ from urllib.parse import urlsplit
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.utils import InvalidName, canonicalize_name
 
+from perutzms_launcher.cooldown import is_valid_cooldown
 from perutzms_launcher.errors import DefinitionError
 
 
@@ -101,7 +103,7 @@ class PackageDefinition:
 
 @dataclass(frozen=True)
 class DefinitionFile:
-    """Package fields as set in one definition file.
+    """Package fields and release cooldowns as set in one definition file.
 
     Attributes:
         path: Path of the definition file.
@@ -109,11 +111,14 @@ class DefinitionFile:
         packages: Fields set in the file, keyed by package ID. The `applications`
             entry of a package holds the fields of each application, keyed by
             application ID. Only the fields that the file sets are present.
+        cooldowns: Release cooldowns in days, keyed by canonical name of the PyPI
+            package. Always empty for a file of the user.
     """
 
     path: Path
     level: Level
     packages: dict[str, dict[str, Any]]
+    cooldowns: dict[str, int] = field(default_factory=dict)
 
     @property
     def display_name(self) -> str:
@@ -139,13 +144,14 @@ def load_definition_file(path: Path, level: Level) -> DefinitionFile:
         level: Priority level of the definition file.
 
     Returns:
-        The package fields that the file sets.
+        The package fields and release cooldowns that the file sets.
 
     Raises:
         DefinitionError: If the file cannot be read or is not UTF-8 text.
         DefinitionError: If the file is not valid TOML.
         DefinitionError: If the file contains an unknown field, or a field with a
             value of the wrong type or form.
+        DefinitionError: If a file of the user sets release cooldowns.
     """
     try:
         content = path.read_bytes()
@@ -170,7 +176,7 @@ def parse_definition_file(content: bytes, path: Path, level: Level) -> Definitio
         level: Priority level of the definition file.
 
     Returns:
-        The package fields that the content sets.
+        The package fields and release cooldowns that the content sets.
 
     Raises:
         DefinitionError: If the content is not UTF-8 text (chaining the
@@ -179,6 +185,8 @@ def parse_definition_file(content: bytes, path: Path, level: Level) -> Definitio
             `tomllib.TOMLDecodeError`).
         DefinitionError: If the content contains an unknown field, or a field with
             a value of the wrong type or form.
+        DefinitionError: If the content of a file of the user sets release
+            cooldowns.
     """
     try:
         text = io.TextIOWrapper(io.BytesIO(content), encoding="utf-8-sig").read()
@@ -195,7 +203,13 @@ def parse_definition_file(content: bytes, path: Path, level: Level) -> Definitio
             "Correct the file as described in the configuration documentation.",
             paths=[path],
         ) from error
-    return DefinitionFile(path=path, level=level, packages=_check_file(data, path))
+    _check_top_level(data, path, level)
+    return DefinitionFile(
+        path=path,
+        level=level,
+        packages=_check_packages(data, path),
+        cooldowns=_check_cooldowns(data, path),
+    )
 
 
 def build_package(
@@ -330,8 +344,50 @@ def find_package_problem(fields: Mapping[str, Any]) -> str | None:
     return None
 
 
-def _check_file(data: dict[str, Any], path: Path) -> dict[str, dict[str, Any]]:
-    _check_known_keys(data, {"packages"}, path, "At the top level")
+def _check_top_level(data: dict[str, Any], path: Path, level: Level) -> None:
+    known = {"packages"}
+    if level == Level.DEFAULT:
+        known.add("cooldowns")
+    elif "cooldowns" in data:
+        _raise_invalid(
+            path,
+            "At the top level",
+            "the table 'cooldowns' is not allowed in your own definition files. "
+            "Remove it, and set the release cooldown of a package in the launcher's "
+            "menu instead.",
+        )
+    _check_known_keys(data, known, path, "At the top level")
+
+
+def _check_cooldowns(data: dict[str, Any], path: Path) -> dict[str, int]:
+    table = data.get("cooldowns", {})
+    if not isinstance(table, dict):
+        _raise_invalid(path, "At the top level", "'cooldowns' must be a table.")
+    location = "In the table 'cooldowns'"
+    cooldowns: dict[str, int] = {}
+    for name, days in table.items():
+        if (problem := _check_distribution(name)) is not None:
+            _raise_invalid(path, location, f"each name {problem}")
+        if not is_valid_cooldown(days):
+            _raise_invalid(
+                path,
+                location,
+                f"the cooldown of the package {name!r} must be a whole number of "
+                f"days, 0 or more, such as 7, not {days!r}.",
+            )
+        canonical_name = canonicalize_name(name)
+        if canonical_name in cooldowns:
+            _raise_invalid(
+                path,
+                location,
+                f"the package {canonical_name!r} is set twice, in different "
+                "spellings. Keep only one of them.",
+            )
+        cooldowns[canonical_name] = days
+    return cooldowns
+
+
+def _check_packages(data: dict[str, Any], path: Path) -> dict[str, dict[str, Any]]:
     packages = data.get("packages", {})
     if not isinstance(packages, dict):
         _raise_invalid(path, "At the top level", "'packages' must be a table.")

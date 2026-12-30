@@ -148,6 +148,36 @@ class TestLoadDefinitionFile:
 
         assert error_info.value.paths == (path,)
 
+    def test_reads_cooldowns_by_canonical_name(self, tmp_path: Path) -> None:
+        path = write_definition_file(tmp_path, "[cooldowns]\nRawTrace_QC = 1\nmy-library = 0\n")
+
+        assert load_definition_file(path, Level.DEFAULT).cooldowns == {"rawtrace-qc": 1, "my-library": 0}
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "cooldowns = 3",
+            "[cooldowns]\n'no name' = 3",
+            "[cooldowns]\nxlsxpress = -1",
+            "[cooldowns]\nxlsxpress = true",
+            "[cooldowns]\nrawtrace-qc = 1\nRawTrace_QC = 1",
+        ],
+        ids=["not-a-table", "invalid-name", "negative", "boolean", "two-spellings"],
+    )
+    def test_raises_on_invalid_cooldowns(self, tmp_path: Path, text: str) -> None:
+        path = write_definition_file(tmp_path, text)
+
+        with pytest.raises(DefinitionError) as error_info:
+            load_definition_file(path, Level.DEFAULT)
+
+        assert error_info.value.paths == (path,)
+
+    def test_raises_on_cooldowns_in_user_file_and_points_to_the_menu(self, tmp_path: Path) -> None:
+        path = write_definition_file(tmp_path, "[cooldowns]\nxlsxpress = 1\n")
+
+        with pytest.raises(DefinitionError, match="menu"):
+            load_definition_file(path, Level.USER)
+
     @pytest.mark.parametrize(
         "content",
         [b"[packages.p\n", b"[packages.p.applications.a]\nname = '\xe4'\n", None],

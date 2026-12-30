@@ -93,6 +93,7 @@ def load_configuration() -> Configuration:
     return Configuration(
         packages=configuration.packages,
         problems=(*problems, *configuration.problems),
+        cooldowns=configuration.cooldowns,
     )
 
 

@@ -63,6 +63,26 @@ An application without an `entry_point` is install-only: you can install, update
 
 The `icon` field names one of the launcher's own icons; it is not a file. For now, the launcher shows every application with the initials of its name. A name that the launcher does not know is not an error: the application is shown with its initials.
 
+## Release cooldowns
+
+A release cooldown is the number of days that a release must be old before the launcher installs it. Only a list of tools, that is, the default configuration or a file that you use in its place with "Tool list source…", can set the cooldown of single packages. They are in the table `cooldowns` at the top level of the file:
+
+```toml
+[cooldowns]
+rawtrace-qc = 1
+my-library = 0
+```
+
+- The name is that of the Python package on PyPI, as in `distribution`, not a package ID. Upper and lower case, `.`, `_` and `-` make no difference, and a package must not be listed twice in different spellings.
+- The value is a whole number of days. 0 means no cooldown.
+- The cooldown applies wherever the package is installed, also as a dependency of another tool. So the package does not have to be a tool in the list, for example if it is a library that several tools share.
+- A cooldown that you set for a package in the launcher's menu replaces the one from the list of tools.
+- A package without a cooldown of its own gets the general cooldown of the launcher. However, if your uv settings (`uv.toml`) have an entry for this package in `exclude-newer-package`, uv uses that entry.
+
+Your own definition files cannot have this table: the launcher rejects a file that contains it. Set your cooldowns in the launcher's menu instead.
+
+When a new version of the list of tools changes a cooldown, the launcher asks you to accept the change, as for every change of what is installed.
+
 ## Where the files are
 
 The default configuration defines the facility's public tools, for example RawTrace QC (package ID `rawtrace-qc`, application ID `gui`) and XlsxPress (package ID `xlsxpress`, application ID `cli`). The launcher comes with a copy of it and downloads the current one; once you have accepted a download, it uses that in place of its own copy (see [The list of tools](https://github.com/maxperutzlabs-ms/perutzms-launcher#the-list-of-tools) in the README). Don't change the downloaded file, since the next download replaces it; change a tool in a file of your own instead.

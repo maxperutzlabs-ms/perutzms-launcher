@@ -68,7 +68,7 @@ class TestLoadConfiguration:
 
     def test_accepted_default_configuration_replaces_shipped_one(self, user_definitions: Path) -> None:
         accepted_default_configuration_path().parent.mkdir(parents=True)
-        accepted_default_configuration_path().write_text(MY_TOOL, encoding="utf-8")
+        accepted_default_configuration_path().write_text(MY_TOOL + "[cooldowns]\nmy-library = 1\n", encoding="utf-8")
         user_definitions.mkdir()
         (user_definitions / "hide.toml").write_text(
             "[packages.my-tool.applications.gui]\nvisible = false\n", encoding="utf-8"
@@ -79,6 +79,7 @@ class TestLoadConfiguration:
         assert configuration.problems == ()
         assert list(configuration.packages) == ["my-tool"]
         assert configuration.packages["my-tool"].applications["gui"].visible is False
+        assert configuration.cooldowns == {"my-library": 1}
 
     @pytest.mark.parametrize(
         "content",
@@ -111,8 +112,9 @@ class TestDownloadDefaultConfiguration:
             (XLSXPRESS_FIRST, True, False),
             (TEST_DEFAULT.replace(b'name = "XlsxPress"', b'name = "Xlsx Press"'), True, False),
             (TEST_DEFAULT + MY_TOOL.encode(), True, True),
+            (TEST_DEFAULT + b"\n[cooldowns]\nmy-library = 1\n", True, True),
         ],
-        ids=["nothing-new", "order-only", "display-field", "new-package"],
+        ids=["nothing-new", "order-only", "display-field", "new-package", "cooldown"],
     )
     def test_compares_download_with_shipped_default_configuration(
         self, serve: Callable[..., list[str]], content: bytes, is_new: bool, needs_confirmation: bool
