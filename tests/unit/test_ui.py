@@ -207,6 +207,12 @@ def question(window: StripWindow) -> QtWidgets.QDialog:
     return dialog
 
 
+def operation_button(dialog: QtWidgets.QDialog, text: str) -> QtWidgets.QPushButton | None:
+    footer = dialog_buttons(dialog).values()
+    buttons = [b for b in dialog.findChildren(QtWidgets.QPushButton) if b not in footer and b.isVisible()]
+    return next((button for button in buttons if button.text() == text), None)
+
+
 def answer(dialog: QtWidgets.QDialog, text: str) -> None:
     dialog_buttons(dialog)[text].click()
 
@@ -883,8 +889,8 @@ class TestApplicationActions:
         ("tools", "error", "index", "launched", "information"),
         [
             ((tool("rawtrace-qc", ("gui",)),), None, 0, ["RawTrace QC"], None),
-            ((tool("xlsxpress"),), None, 1, [], "install-only"),
-            ((), UV_PROBLEM, 0, [], "Unknown"),
+            ((tool("xlsxpress"),), None, 1, [], "Version 1.0 installed"),
+            ((), UV_PROBLEM, 0, [], "State unknown"),
         ],
     )
     def test_left_click_launches_or_shows_information(
@@ -922,7 +928,7 @@ class TestApplicationActions:
 
         text = message_texts(window)[0]
         assert "https://example.org/lab/xlsxpress, newest release tag" in text
-        assert "&lt;1" in text
+        assert "<1" in text
 
     def test_second_click_is_ignored_while_starting_and_finished_processes_are_dropped(
         self, qt_application, fake_installed, fake_launch, refreshed
@@ -1456,6 +1462,79 @@ class TestOperations:
         wait_until(qt_application, window.refresh_action.isEnabled)
 
 
+class TestDetails:
+    @pytest.mark.parametrize(
+        ("tools", "broken", "button", "heading"),
+        [
+            ((), (), "Install", "Install RawTrace QC?"),
+            ((), ("rawtrace-qc",), "Repair", "Repair RawTrace QC?"),
+            ((tool("rawtrace-qc"),), (), "Reinstall", "Reinstall RawTrace QC?"),
+            ((tool("rawtrace-qc", ("gui",)),), (), "Update to 2.0", "Update RawTrace QC to 2.0?"),
+        ],
+    )
+    def test_button_opens_the_same_question_as_the_menu(
+        self, fake_installed, fake_update, refreshed, tools, broken, button, heading
+    ) -> None:
+        fake_installed(*tools, broken=broken)
+        fake_update[1]["updates"] = {"rawtrace-qc": PackageUpdate(Source.PYPI, "2.0")}
+        window = refreshed()
+
+        menu_action(window.application_buttons[0], "Details").trigger()
+        operation_button(question(window), button).click()
+
+        assert heading in dialog_text(question(window))
+
+    def test_open_window_follows_a_check_for_updates(
+        self, qt_application, fake_installed, fake_update, refreshed
+    ) -> None:
+        fake_installed(tool("rawtrace-qc", ("gui",)))
+        checks, outcome = fake_update
+        window = refreshed()
+        outcome.update(updates={"rawtrace-qc": PackageUpdate(Source.PYPI, "2.0")}, wait=(first := threading.Event()))
+        menu_action(window.application_buttons[0], "Details").trigger()
+        dialog = question(window)
+        assert operation_button(dialog, "") is None
+
+        window._check_timer.timeout.emit()
+        first.set()
+        wait_until(qt_application, window.refresh_action.isEnabled)
+        assert operation_button(dialog, "Update to 2.0").isEnabled()
+        outcome["wait"] = second = threading.Event()
+        window._check_timer.timeout.emit()
+        assert not operation_button(dialog, "Update to 2.0").isEnabled()
+        second.set()
+        wait_until(qt_application, window.refresh_action.isEnabled)
+
+        assert len(checks) == 3
+        assert operation_button(dialog, "Update to 2.0").isEnabled()
+
+    def test_open_window_grows_with_its_texts(self, qt_application, fake_installed, refreshed) -> None:
+        fake_installed(tool("rawtrace-qc", ("gui",)))
+        window = refreshed()
+        menu_action(window.application_buttons[0], "Details").trigger()
+        dialog = question(window)
+        qt_application.processEvents()
+        height = dialog.height()
+
+        fake_installed(tool("rawtrace-qc"))
+        refreshed()
+
+        assert "differently" in dialog_text(dialog)
+        assert dialog.height() == dialog.layout().totalHeightForWidth(dialog.width()) > height
+
+    def test_copy_gives_the_state_and_the_definition(self, qt_application, fake_installed, refreshed) -> None:
+        fake_installed(tool("rawtrace-qc", ("gui",)))
+        window = refreshed()
+        menu_action(window.application_buttons[0], "Details").trigger()
+
+        QtTest.QTest.keySequence(question(window), QtGui.QKeySequence.StandardKey.Copy)
+
+        text = qt_application.clipboard().text()
+        assert "Version 1.0 installed" in text
+        assert text.count("rawtrace-qc, from PyPI") == 1
+        assert "Package ID" not in text
+
+
 class TestOtherTools:
     @pytest.mark.parametrize(
         ("tools", "broken", "title", "entries"),
@@ -1874,7 +1953,7 @@ class TestToolUpdates:
 
         menu_action(window.application_buttons[1], "Details").trigger()
 
-        assert "<td>Installed version:</td><td>v6.0</td>" in dialog_text(question(window))
+        assert "Version v6.0 installed" in dialog_text(question(window))
 
     @pytest.mark.parametrize(
         ("new_version", "refresh_error", "expected"),
@@ -2473,20 +2552,17 @@ class TestMessages:
         dialog.close()
         shiboken6.delete(window)
 
-    @pytest.mark.parametrize("rich", [False, True])
-    def test_copy_gives_the_whole_message_and_only_rich_text_is_formatted(self, qt_application, window, rich) -> None:
+    def test_copy_gives_the_whole_message_which_is_plain_text(self, qt_application, window) -> None:
         text = "<b>Text</b>"
         items = [f"Item {number}" for number in range(30)]
-        dialog = show_message(window, "Title", "<b>Heading</b>", text, items=items, rich_text=rich)
+        dialog = show_message(window, "Title", "<b>Heading</b>", text, items=items)
 
         QtTest.QTest.keySequence(dialog.focusWidget(), QtGui.QKeySequence.StandardKey.Copy)
 
-        expected = "Text" if rich else text
-        assert qt_application.clipboard().text() == "\n\n".join(["<b>Heading</b>", expected, *items])
+        assert qt_application.clipboard().text() == "\n\n".join(["<b>Heading</b>", text, *items])
         labels = dialog.findChildren(QtWidgets.QLabel)
         formats = {label.text(): label.textFormat() for label in labels}
-        assert formats["<b>Heading</b>"] == QtCore.Qt.TextFormat.PlainText
-        assert formats[text] == (QtCore.Qt.TextFormat.RichText if rich else QtCore.Qt.TextFormat.PlainText)
+        assert formats["<b>Heading</b>"] == formats[text] == QtCore.Qt.TextFormat.PlainText
 
     def test_screen_reader_gets_the_message_as_description_of_the_dialog(self, window) -> None:
         dialog = show_message(window, "Title", "Heading", "Text")

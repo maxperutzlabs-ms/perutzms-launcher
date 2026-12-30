@@ -89,6 +89,7 @@ from perutzms_launcher.system import (
 from perutzms_launcher.ui.application_button import Activity, ApplicationButton
 from perutzms_launcher.ui.colors import LINE_STYLE, current_colors
 from perutzms_launcher.ui.cooldowns import ask_for_cooldowns
+from perutzms_launcher.ui.details import DetailsDialog
 from perutzms_launcher.ui.done_notice import DoneNotice
 from perutzms_launcher.ui.icons import ICON_SIZE, application_icon, initials_picture
 from perutzms_launcher.ui.menu_header import MenuHeader
@@ -1471,6 +1472,8 @@ class StripWindow(QWidget):
                     menu_action.setEnabled(not busy and activity is None)
                 elif action == Action.LAUNCH:
                     menu_action.setEnabled(activity is None)
+        for dialog in self.findChildren(DetailsDialog):
+            self._update_details(dialog)
 
     def _activity(self, application: StripApplication) -> Activity | None:
         if (
@@ -1830,13 +1833,30 @@ class StripWindow(QWidget):
         self.refresh()
 
     def _show_information(self, application: StripApplication) -> None:
-        show_message(
+        dialog = DetailsDialog(
             self,
-            application.application.name,
-            application.application.name,
-            _information_text(application),
+            application,
             _picture(application.application.name),
-            rich_text=True,
+            on_operation=self._confirm_operation,
+            on_documentation=self._open_documentation,
+        )
+        self._update_details(dialog)
+        dialog.open_centred()
+
+    def _update_details(self, dialog: DetailsDialog) -> None:
+        key = _key(dialog.application)
+        applications = () if self._state is None else self._state.applications
+        current = next((app for app in applications if _key(app) == key), None)
+        application = current or dialog.application
+        operation = application.suggested_operation
+        dialog.show_state(
+            application,
+            ""
+            if operation is None
+            else _menu_text(application, operation).removesuffix("…"),
+            available=current is not None
+            and not self._busy()
+            and self._activity(current) is None,
         )
 
     def _open_documentation(self, application: StripApplication) -> None:
@@ -2067,43 +2087,6 @@ def _confirmation(
     if action is Action.UPDATE and application.update is not None:
         return f"Update {name} to {application.update.version}?", details, note
     return f"{_action_text(application, action)} {name}?", details, note
-
-
-def _information_text(application: StripApplication) -> str:
-    definition = application.application
-    package = application.package
-    rows = [("State", _state_text(application))]
-    if application.installed is not None:
-        rows.append(("Installed version", application.installed.display_version))
-    if application.update is not None:
-        rows.append(("Update available", application.update.version))
-    rows += [("Package", package.id), ("Python package", package.distribution)]
-    if package.source is Source.PYPI:
-        rows.append(("Source", "PyPI"))
-    elif package.tag is not None:
-        rows.append(("Source", f"{package.url}, tag {package.tag}"))
-    else:
-        rows.append(("Source", f"{package.url}, newest release tag"))
-    if package.tag is None:
-        rows.append(("Versions", str(package.version) if package.version else "any"))
-    rows.append(("Extras", ", ".join(package.extras) or "none"))
-    rows.append(
-        (
-            "Program",
-            definition.entry_point or "none: install-only, nothing to launch",
-        )
-    )
-    cells = "".join(
-        f"<tr><td>{html.escape(label)}:</td><td>{html.escape(value)}</td></tr>"
-        for label, value in rows
-    )
-    text = f"<table>{cells}</table>"
-    if definition.description:
-        text = f"<p>{html.escape(definition.description)}</p>{text}"
-    if definition.documentation is not None:
-        url = html.escape(definition.documentation)
-        text += f'<p>Documentation: <a href="{url}">{url}</a></p>'
-    return text
 
 
 def _screen_id(screen: QScreen) -> str:

@@ -58,7 +58,6 @@ def show_message(
     picture: QIcon | Sign | None = Sign.WARNING,
     *,
     items: Sequence[str] = (),
-    rich_text: bool = False,
     action: tuple[str, Callable[[], None]] | None = None,
     address_buttons: bool = True,
 ) -> MessageDialog:
@@ -73,13 +72,11 @@ def show_message(
         parent: The widget that the dialog belongs to.
         title: Title of the window: the name of the launcher or of a tool.
         heading: What happened, in a short sentence.
-        text: The message.
+        text: The message, shown as plain text.
         picture: Icon of a tool or a sign before the heading, or None. Defaults to
             `Sign.WARNING`.
         items: Texts that are shown below `text` in a box that scrolls. Defaults to
             an empty tuple.
-        rich_text: If True, shows `text` as rich text with clickable links.
-            Otherwise, shows it as plain text. Defaults to False.
         action: Optional `(label, callback)` pair for an extra action button.
             Defaults to None.
         address_buttons: If True, adds the buttons that open the addresses in the
@@ -89,7 +86,7 @@ def show_message(
         The dialog, which is deleted when the user closes it.
     """
     dialog = MessageDialog(parent, title, heading, picture=picture)
-    dialog.add_text(text, rich=rich_text)
+    dialog.add_text(text)
     if items:
         dialog.add_list(items)
     actions = [] if action is None else [action]

@@ -30,8 +30,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from perutzms_launcher.ui.card import Card
 from perutzms_launcher.ui.colors import LINE_STYLE, current_colors
 from perutzms_launcher.ui.icons import ICON_SIZE
+from perutzms_launcher.ui.labels import MutedLabel, TextLabel
 from perutzms_launcher.ui.signs import Sign, sign_icon
 
 _WIDTH = 480
@@ -50,7 +52,7 @@ class MessageDialog(QDialog):
 
     Add the content in the order in which it is shown, then the buttons, then
     open the dialog with `open_centred()` or `run()`. Esc and the window's X
-    reject the dialog. Ctrl+C copies the heading, the texts and the lists, unless
+    reject the dialog. Ctrl+C copies all texts except those of other widgets, unless
     a widget with a selection of its own has the focus. A screen reader gets the
     same text as the description of the dialog.
 
@@ -79,8 +81,7 @@ class MessageDialog(QDialog):
         self._width = width
         self._picture = picture
         self._picture_label = QLabel()
-        self._muted: list[QLabel] = []
-        self._texts = [text for text in (heading, subtitle) if text]
+        self._texts: list[str | Card] = [text for text in (heading, subtitle) if text]
         self._resizable = False
         self._has_field = False
 
@@ -97,14 +98,14 @@ class MessageDialog(QDialog):
                 1,
                 Qt.AlignmentFlag.AlignVCenter,
             )
-        heading_label = _text_label(heading)
+        heading_label = TextLabel(heading)
         font = heading_label.font()
         font.setPointSizeF(font.pointSizeF() * _HEADING_SCALE)
         font.setWeight(QFont.Weight.DemiBold)
         heading_label.setFont(font)
         header.addWidget(heading_label, 0, 1)
         if subtitle:
-            header.addWidget(self._muted_label(subtitle), 1, 1)
+            header.addWidget(MutedLabel(subtitle), 1, 1)
 
         self._body = QVBoxLayout()
         self._body.setContentsMargins(_MARGIN, _MARGIN, _MARGIN, _MARGIN)
@@ -131,8 +132,8 @@ class MessageDialog(QDialog):
         layout.addWidget(line)
         layout.addWidget(footer)
 
-        self._apply_colors()
-        QGuiApplication.styleHints().colorSchemeChanged.connect(self._apply_colors)
+        self._draw_picture()
+        QGuiApplication.styleHints().colorSchemeChanged.connect(self._draw_picture)
 
     def add_text(self, text: str, *, muted: bool = False, rich: bool = False) -> None:
         """Add a paragraph, or nothing if the text is empty.
@@ -146,7 +147,7 @@ class MessageDialog(QDialog):
         """
         if not text:
             return
-        label = self._muted_label(text) if muted else _text_label(text)
+        label = MutedLabel(text) if muted else TextLabel(text)
         if rich:
             label.setTextFormat(Qt.TextFormat.RichText)
             label.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
@@ -177,6 +178,34 @@ class MessageDialog(QDialog):
             self._body.addWidget(listing, 1)
             self._resizable = True
         self._texts.append(text)
+
+    def add_card(self, card: Card) -> None:
+        """Add a box with rows, whose texts may change while the dialog is open.
+
+        Args:
+            card: The box.
+        """
+        self._texts.append(card)
+        self._body.addWidget(card)
+
+    def add_table(self, rows: Sequence[tuple[str, str]]) -> None:
+        """Add a table of names and values.
+
+        Args:
+            rows: The name, shown in grey, and the value of each row, both shown as
+                plain text.
+        """
+        table = QGridLayout()
+        table.setHorizontalSpacing(24)
+        table.setVerticalSpacing(4)
+        table.setColumnStretch(1, 1)
+        for number, (name, value) in enumerate(rows):
+            table.addWidget(
+                MutedLabel(name), number, 0, alignment=Qt.AlignmentFlag.AlignTop
+            )
+            table.addWidget(TextLabel(value), number, 1)
+        self._texts.append("\n".join(f"{name}: {value}" for name, value in rows))
+        self._body.addLayout(table)
 
     def add_widget(self, widget: QWidget, *, grows: bool = True) -> None:
         """Add a widget.
@@ -218,7 +247,7 @@ class MessageDialog(QDialog):
         Does not wait for the user. The dialog is deleted when it is closed.
         """
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        self._fit()
+        self.fit()
         screen = self._target_screen()
         if screen is not None:
             area = screen.availableGeometry()
@@ -233,25 +262,24 @@ class MessageDialog(QDialog):
         Returns:
             True if the user accepted, otherwise False.
         """
-        self._fit()
+        self.fit()
         return self.exec() == QDialog.DialogCode.Accepted
 
-    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
-        if event.matches(QKeySequence.StandardKey.Copy):
-            QGuiApplication.clipboard().setText("\n\n".join(self._texts))
-            return
-        super().keyPressEvent(event)
-
-    def showEvent(self, event: QShowEvent) -> None:  # noqa: N802
-        self.setAccessibleDescription("\n".join(self._texts))
-        super().showEvent(event)
-        QAccessible.updateAccessibility(QAccessibleEvent(self, QAccessible.Event.Alert))
-
-    def _fit(self) -> None:
+    def fit(self) -> None:
+        """Fit the size of the dialog to its content."""
         layout = self.layout()
         if layout is None:
             return
         self.ensurePolished()
+        # Qt would pass style sheets and changed texts on to the outer layouts only
+        # when it processes events.
+        for widget in reversed(self.findChildren(QWidget)):
+            widget.ensurePolished()
+            if (inner := widget.layout()) is not None:
+                inner.invalidate()
+                inner.activate()
+        layout.invalidate()
+        layout.activate()
         width = max(self._width, layout.totalMinimumSize().width())
         height = layout.totalHeightForWidth(width)
         if not self._resizable:
@@ -263,20 +291,28 @@ class MessageDialog(QDialog):
         self.setMinimumWidth(width)
         self.resize(width, height)
 
+    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
+        if event.matches(QKeySequence.StandardKey.Copy):
+            QGuiApplication.clipboard().setText(self._text("\n\n"))
+            return
+        super().keyPressEvent(event)
+
+    def showEvent(self, event: QShowEvent) -> None:  # noqa: N802
+        self.setAccessibleDescription(self._text("\n"))
+        super().showEvent(event)
+        QAccessible.updateAccessibility(QAccessibleEvent(self, QAccessible.Event.Alert))
+
     def _target_screen(self) -> QScreen | None:
         parent = self.parentWidget()
         screen = None if parent is None else parent.screen()
         return screen or QGuiApplication.primaryScreen()
 
-    def _muted_label(self, text: str) -> QLabel:
-        label = _text_label(text)
-        _mute(label)
-        self._muted.append(label)
-        return label
+    def _text(self, separator: str) -> str:
+        return separator.join(
+            text.text() if isinstance(text, Card) else text for text in self._texts
+        )
 
-    def _apply_colors(self) -> None:
-        for label in self._muted:
-            _mute(label)
+    def _draw_picture(self) -> None:
         if isinstance(self._picture, Sign):
             colors = current_colors()
             color = (
@@ -286,17 +322,3 @@ class MessageDialog(QDialog):
             self._picture_label.setPixmap(icon.pixmap(_SIGN_SIZE, _SIGN_SIZE))
         elif self._picture is not None:
             self._picture_label.setPixmap(self._picture.pixmap(ICON_SIZE, ICON_SIZE))
-
-
-def _text_label(text: str) -> QLabel:
-    label = QLabel()
-    label.setTextFormat(Qt.TextFormat.PlainText)
-    label.setText(text)
-    label.setWordWrap(True)
-    return label
-
-
-def _mute(label: QLabel) -> None:
-    palette = label.palette()
-    palette.setColor(QPalette.ColorRole.WindowText, current_colors().neutral)
-    label.setPalette(palette)

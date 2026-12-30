@@ -131,6 +131,16 @@ class StripApplication:
                 return Badge.UNKNOWN
         return None if self.update is None else Badge.UPDATE
 
+    @property
+    def suggested_operation(self) -> Action | None:
+        """The operation that brings the tool up to date and as defined, if any."""
+        match self.state:
+            case PackageState.NOT_INSTALLED:
+                return Action.INSTALL
+            case PackageState.INSTALLATION_CHANGE | PackageState.BROKEN:
+                return Action.REINSTALL
+        return None if self.update is None else Action.UPDATE
+
 
 @dataclass(frozen=True)
 class StripState:
