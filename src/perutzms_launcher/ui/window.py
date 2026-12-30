@@ -320,25 +320,30 @@ class StripWindow(QWidget):
 
         self.uv_notice = self._notice_button(
             QStyle.StandardPixmap.SP_MessageBoxCritical,
+            "Installed tools unknown",
             "The launcher cannot check which tools are installed. Click for details.",
         )
         self.uv_notice.clicked.connect(self._show_uv_problem)
         self._layout.addWidget(self.uv_notice, alignment=Qt.AlignmentFlag.AlignCenter)
         self.problems_notice = self._notice_button(
             QStyle.StandardPixmap.SP_MessageBoxWarning,
+            "Problems with definition files",
             "Some definition files have problems. Click for details.",
         )
         self.problems_notice.clicked.connect(self._show_problems)
         self._layout.addWidget(
             self.problems_notice, alignment=Qt.AlignmentFlag.AlignCenter
         )
-        self.update_notice = self._notice_button(QStyle.StandardPixmap.SP_ArrowUp, "")
+        self.update_notice = self._notice_button(
+            QStyle.StandardPixmap.SP_ArrowUp, "Update the launcher", ""
+        )
         self.update_notice.clicked.connect(self._confirm_self_update)
         self._layout.addWidget(
             self.update_notice, alignment=Qt.AlignmentFlag.AlignCenter
         )
         self.configuration_notice = self._notice_button(
             QStyle.StandardPixmap.SP_MessageBoxInformation,
+            "List of tools changed",
             "The list of tools has changed. Click to see the changes.",
         )
         self.configuration_notice.clicked.connect(self._confirm_configuration)
@@ -417,6 +422,7 @@ class StripWindow(QWidget):
         self.menu.addAction("Quit").triggered.connect(QApplication.quit)
         self._menu_button = QToolButton(self)
         self._menu_button.setText("☰")
+        self._menu_button.setAccessibleName("Menu")
         self._menu_button.setToolTip("Menu")
         self._menu_button.setAutoRaise(True)
         self._menu_button.setFixedSize(ICON_SIZE, ICON_SIZE)
@@ -1378,6 +1384,7 @@ class StripWindow(QWidget):
     def _application_button(self, application: StripApplication) -> QToolButton:
         button = QToolButton(self)
         name = application.application.name
+        button.setAccessibleName(name)
         button.setIcon(
             application_icon(
                 name, application.state, update=application.update is not None
@@ -1725,13 +1732,14 @@ class StripWindow(QWidget):
             )
 
     def _notice_button(
-        self, pixmap: QStyle.StandardPixmap, tooltip: str
+        self, pixmap: QStyle.StandardPixmap, name: str, tooltip: str
     ) -> QToolButton:
         button = QToolButton(self)
         button.setIcon(self.style().standardIcon(pixmap))
         button.setIconSize(QSize(ICON_SIZE // 2, ICON_SIZE // 2))
         button.setFixedSize(ICON_SIZE, ICON_SIZE)
         button.setAutoRaise(True)
+        button.setAccessibleName(name)
         button.setToolTip(tooltip)
         button.setVisible(False)
         return button

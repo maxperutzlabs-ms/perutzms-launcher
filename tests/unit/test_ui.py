@@ -272,6 +272,15 @@ class TestStripWindow:
         assert ("unknown" in buttons[0].toolTip().splitlines()[-1].lower()) is (error is not None)
         assert window.uv_notice.isVisibleTo(window) is (error is not None)
 
+    def test_every_button_has_a_name_for_screen_readers(self, fake_installed, refreshed) -> None:
+        fake_installed()
+
+        window = refreshed()
+
+        names = [button.accessibleName() for button in window.findChildren(QtWidgets.QToolButton)]
+        assert [button.accessibleName() for button in window.application_buttons] == ["RawTrace QC", "XlsxPress"]
+        assert all(names)
+
     def test_each_state_has_its_own_icon(self, qt_application) -> None:
         states = [None, *PackageState]
 

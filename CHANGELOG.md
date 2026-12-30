@@ -15,6 +15,7 @@
 - "Reinstall" now repairs a tool that an earlier reinstallation or update left damaged because another program had one of its files open. The launcher showed such a tool as installed, but every further reinstallation or update to a newer version failed. If an update fails for this reason, the message now says so and points to "Reinstall".
 - If a tool stops with an error within a minute after its start, the launcher now says so and offers "Show output". It used to notice only errors in the first 3 seconds, so a large tool that failed later disappeared without a message.
 - Messages now say where to report a problem: they link to the section [Report a problem](https://github.com/maxperutzlabs-ms/perutzms-launcher#report-a-problem) of the documentation or to the launcher's issues on GitHub. They used to ask you to send the log file to the facility, without saying how. If a private git repository cannot be reached, the message now links to the instructions for setting up the sign-in.
+- Screen readers can now name the buttons of the strip: the tools, the notices at its end and the menu button. They had only icons or a symbol.
 
 ## [0.4.0] - 2026-12-30
 
