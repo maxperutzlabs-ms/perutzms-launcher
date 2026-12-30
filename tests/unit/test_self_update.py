@@ -5,10 +5,11 @@ from __future__ import annotations
 import sys
 from dataclasses import replace
 from pathlib import Path
-from subprocess import Popen
+from subprocess import Popen, TimeoutExpired
 
 import pytest
 from packaging.specifiers import SpecifierSet
+from perutzms_launcher import REPAIR_COMMAND
 from perutzms_launcher.errors import LaunchError, UvError
 from perutzms_launcher.installed import (
     GitRequirement,
@@ -25,6 +26,7 @@ from perutzms_launcher.self_update import (
     restart_outcome,
     start_update,
 )
+from perutzms_launcher.start import STARTUP_FAILED_EXIT_CODE
 from perutzms_launcher.system import lock_instance
 
 
@@ -60,6 +62,18 @@ def executable(tmp_path: Path) -> Path:
     return path
 
 
+class FakeProcess:
+    """A started launcher that ends with an exit code, or keeps running if it is None."""
+
+    def __init__(self, returncode: int | None = None) -> None:
+        self.returncode = returncode
+
+    def wait(self, timeout: float) -> int:
+        if self.returncode is None:
+            raise TimeoutExpired("perutzms-launcher", timeout)
+        return self.returncode
+
+
 @pytest.fixture
 def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple]:
     """Record the upgrade and the started processes, and whether the lock was held at each."""
@@ -74,8 +88,9 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple]:
     def upgrade(tool_name: str, *, executables: list[Path]) -> None:
         calls.append(("upgrade", tool_name, executables, lock_is_free()))
 
-    def popen(command: list[str], **kwargs) -> None:
+    def popen(command: list[str], **kwargs) -> FakeProcess:
         calls.append(("start", command, lock_is_free()))
+        return FakeProcess()
 
     monkeypatch.setattr("perutzms_launcher.operations.upgrade", upgrade)
     monkeypatch.setattr("perutzms_launcher.self_update.subprocess.Popen", popen)
@@ -216,6 +231,18 @@ class TestApplyUpdate:
         assert "Ctrl+C" in message_box[0][1]
         assert "close it before running" in message_box[0][1]
         assert "uv tool install --managed-python --force perutzms-launcher" in message_box[0][1]
+
+    @pytest.mark.parametrize(("returncode", "shown"), [(1, True), (STARTUP_FAILED_EXIT_CODE, False), (0, False)])
+    def test_shows_repair_command_when_restarted_launcher_ends_with_unreported_error(
+        self, executable, calls, message_box, monkeypatch, returncode, shown
+    ) -> None:
+        monkeypatch.setattr(
+            "perutzms_launcher.self_update.subprocess.Popen", lambda command, **kwargs: FakeProcess(returncode)
+        )
+
+        apply_update(executable, "0.2.0")
+
+        assert [REPAIR_COMMAND in message for _, message, _ in message_box] == ([True] if shown else [])
 
 
 class TestRestartOutcome:

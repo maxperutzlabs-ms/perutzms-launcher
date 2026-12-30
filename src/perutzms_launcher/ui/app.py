@@ -8,14 +8,15 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from perutzms_launcher import __version__, system
+from perutzms_launcher import REPAIR_COMMAND, TITLE, __version__, system
 from perutzms_launcher.logs import configure_logging
-from perutzms_launcher.self_update import REPAIR_COMMAND, restart_outcome
+from perutzms_launcher.self_update import restart_outcome
 from perutzms_launcher.settings import load_settings
+from perutzms_launcher.start import STARTUP_FAILED_EXIT_CODE
 from perutzms_launcher.system import activate_window, lock_instance
 from perutzms_launcher.ui.messages import install_excepthook, show_message
 from perutzms_launcher.ui.uv_problem import ask_to_check_again
-from perutzms_launcher.ui.window import TITLE, StripWindow
+from perutzms_launcher.ui.window import StripWindow
 from perutzms_launcher.uv import find_uv_problem
 
 _ALREADY_RUNNING = (
@@ -47,8 +48,9 @@ def main() -> int:
     logged and shown, and the launcher keeps running.
 
     Returns:
-        The exit code of the application: 1 if startup fails, 0 if the strip was
-        not opened for another reason, otherwise the exit code from Qt.
+        The exit code of the application: `STARTUP_FAILED_EXIT_CODE` if startup
+        fails, 0 if the strip was not opened for another reason, otherwise the
+        exit code from Qt.
     """
     try:
         log_file: Path | None = configure_logging()
@@ -76,7 +78,7 @@ def main() -> int:
             f"this command in PowerShell:\n\n{REPAIR_COMMAND}",
             error=True,
         )
-        return 1
+        return STARTUP_FAILED_EXIT_CODE
 
 
 def _run(log_file: Path | None) -> int:

@@ -9,7 +9,8 @@ A running launcher cannot be upgraded, because its files are in use. So the
 launcher starts a helper process with `start_update()` and quits. The helper runs
 this module with `python -m perutzms_launcher.self_update <executable> <version>`:
 it waits until the launcher has exited, upgrades it and starts it again. The
-helper imports no Qt, so that it holds no files that the upgrade replaces.
+helper imports no Qt, so that it holds no files that the upgrade replaces. It must
+import everything it needs before the upgrade, which can leave packages missing.
 """
 
 from __future__ import annotations
@@ -25,13 +26,20 @@ from pathlib import Path
 
 from packaging.utils import canonicalize_name
 
-from perutzms_launcher import DISTRIBUTION, __version__, operations, system
+from perutzms_launcher import (
+    DISTRIBUTION,
+    REPAIR_COMMAND,
+    __version__,
+    operations,
+    system,
+)
 from perutzms_launcher.errors import TRY_AGAIN, LauncherError, LaunchError
 from perutzms_launcher.installed import (
     InstalledTool,
     InstalledTools,
 )
 from perutzms_launcher.logs import configure_logging
+from perutzms_launcher.start import STARTUP_FAILED_EXIT_CODE
 
 CHECK_INTERVAL = 24 * 60 * 60
 """Seconds between two checks for a newer version while the launcher runs."""
@@ -43,8 +51,8 @@ UPDATED_FROM_OPTION = "--updated-from"
 """Option with which the helper starts the launcher again, followed by the version
 the launcher had before the update."""
 
-REPAIR_COMMAND = f"uv tool install --managed-python --force {DISTRIBUTION}"
-"""Command that repairs an installation of the launcher."""
+RESTART_TIMEOUT = 10.0
+"""Seconds the helper waits for a restarted launcher that ends with an error."""
 
 _RETRY_INTERVAL = 0.25
 # Distinct from the strip's title, so a second start activates the strip instead
@@ -194,7 +202,9 @@ def apply_update(
     `UPDATED_FROM_OPTION` and `version`, so that it can tell whether it was
     updated. If the launcher does not exit within
     `timeout` seconds, nothing is upgraded or started. Failures are logged. If
-    no launcher is started, a message box says why.
+    no launcher is started, a message box says why. It gives the repair command if
+    the launcher cannot be started, or ends with an error within
+    `RESTART_TIMEOUT` seconds without having told the user.
 
     Args:
         executable: The launcher's executable in `uv`'s folder of executables.
@@ -238,7 +248,7 @@ def apply_update(
         lock.release()
     _logger.info("Starting the launcher again: %s", executable)
     try:
-        subprocess.Popen(
+        process = subprocess.Popen(
             [str(executable), UPDATED_FROM_OPTION, version],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
@@ -247,13 +257,23 @@ def apply_update(
         )
     except OSError:
         _logger.exception("The launcher could not be started again")
-        system.show_message_box(
-            _TITLE,
-            "The launcher closed for an update and could not be started again. "
-            "Press Ctrl+C now to copy this message, then close it before running "
-            f"this command in PowerShell:\n\n{REPAIR_COMMAND}",
-            error=True,
-        )
+    else:
+        try:
+            returncode = process.wait(timeout=RESTART_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            return
+        if returncode == 0:
+            return
+        _logger.error("The restarted launcher ended with exit code %s", returncode)
+        if returncode == STARTUP_FAILED_EXIT_CODE:
+            return
+    system.show_message_box(
+        _TITLE,
+        "The launcher closed for an update and could not be started again. "
+        "Press Ctrl+C now to copy this message, then close it before running "
+        f"this command in PowerShell:\n\n{REPAIR_COMMAND}",
+        error=True,
+    )
 
 
 def main(arguments: list[str] | None = None) -> int:

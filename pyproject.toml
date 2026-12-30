@@ -33,7 +33,7 @@ dependencies = [
 ]
 
 [project.gui-scripts]
-perutzms-launcher = "perutzms_launcher.ui.app:main"
+perutzms-launcher = "perutzms_launcher.start:main"
 
 [project.urls]
 Homepage = "https://github.com/maxperutzlabs-ms/perutzms-launcher"

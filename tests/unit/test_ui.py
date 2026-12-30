@@ -13,7 +13,7 @@ from itertools import combinations
 from pathlib import Path
 
 import pytest
-from perutzms_launcher import __version__, strip
+from perutzms_launcher import TITLE, __version__, strip
 from perutzms_launcher.changelog import CHANGELOG_ADDRESS, RELEASES_URL
 from perutzms_launcher.configuration import DownloadedConfiguration, accepted_default_configuration_path
 from perutzms_launcher.definitions import Source
@@ -38,6 +38,7 @@ from perutzms_launcher.settings import (
     load_settings,
     save_settings,
 )
+from perutzms_launcher.start import STARTUP_FAILED_EXIT_CODE
 from perutzms_launcher.strip import Action
 from perutzms_launcher.updates import PackageUpdate, UpdateCheck
 from perutzms_launcher.uv import UvProblem
@@ -2172,12 +2173,12 @@ class TestSecondStart:
         )
 
         assert app_module.main() == 0
-        assert activated == [window_module.TITLE]
+        assert activated == [TITLE]
         if found:
             assert messages == []
         else:
             assert len(messages) == 1
-            assert messages[0][:2] == (None, window_module.TITLE)
+            assert messages[0][:2] == (None, TITLE)
             assert "already running" in messages[0][2]
 
 
@@ -2196,7 +2197,7 @@ class TestUvProblem:
 
             def click() -> None:
                 dialog = qt_application.activeModalWidget()
-                assert dialog.windowTitle() == window_module.TITLE
+                assert dialog.windowTitle() == TITLE
                 texts.extend(label.text() for label in dialog.findChildren(QtWidgets.QLabel))
                 for text in buttons:
                     assert dialog.isVisible()
@@ -2241,7 +2242,7 @@ class TestStartupErrors:
         monkeypatch.setattr(app_module, "find_uv_problem", lambda: None)
 
     @pytest.mark.parametrize("log_fails", [False, True], ids=["with-log", "without-log"])
-    def test_shows_message_box_and_returns_one_when_startup_fails(
+    def test_shows_message_box_and_reports_failure_when_startup_fails(
         self, qt_application, monkeypatch: pytest.MonkeyPatch, message_box, user_log_directory, caplog, log_fails: bool
     ) -> None:
         if log_fails:
@@ -2255,12 +2256,12 @@ class TestStartupErrors:
         monkeypatch.setattr(app_module, "load_settings", lambda: (_ for _ in ()).throw(RuntimeError("boom")))
 
         with caplog.at_level(logging.ERROR):
-            assert app_module.main() == 1
+            assert app_module.main() == STARTUP_FAILED_EXIT_CODE
 
         assert "failed to start" in caplog.text
         assert len(message_box) == 1
         title, message, error = message_box[0]
-        assert title == window_module.TITLE
+        assert title == TITLE
         assert error is True
         assert str(user_log_directory) in message
         assert "close it before" in message

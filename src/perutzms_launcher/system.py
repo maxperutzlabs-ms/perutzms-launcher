@@ -15,8 +15,6 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from platformdirs import user_config_dir, user_log_dir
-
 from perutzms_launcher.errors import TRY_AGAIN, AutostartError
 
 _APP_NAME = "perutzms-launcher"
@@ -46,6 +44,9 @@ def user_config_directory() -> Path:
     The location is selected by `platformdirs`. On Windows it is
     `%LOCALAPPDATA%\perutzms\perutzms-launcher`.
     """
+    # Here and below, imported late so that `show_message_box()` works without it.
+    from platformdirs import user_config_dir
+
     return Path(
         user_config_dir(appname=_APP_NAME, appauthor=_APP_AUTHOR, roaming=False)
     )
@@ -57,6 +58,8 @@ def user_log_directory() -> Path:
     The location is selected by `platformdirs`. On Windows it is
     `%LOCALAPPDATA%\perutzms\perutzms-launcher\Logs`.
     """
+    from platformdirs import user_log_dir
+
     return Path(user_log_dir(appname=_APP_NAME, appauthor=_APP_AUTHOR))
 
 

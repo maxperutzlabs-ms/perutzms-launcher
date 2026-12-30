@@ -43,7 +43,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from perutzms_launcher import __version__, strip
+from perutzms_launcher import TITLE, __version__, strip
 from perutzms_launcher.changelog import RELEASES_URL, download_new_entries
 from perutzms_launcher.configuration import (
     DownloadedConfiguration,
@@ -97,8 +97,6 @@ from perutzms_launcher.ui.messages import (
 )
 from perutzms_launcher.ui.worker import run_in_background
 from perutzms_launcher.updates import UpdateCheck, check_for_updates
-
-TITLE = "PerutzMS Launcher"
 
 _STATE_TEXT = {
     PackageState.INSTALLED: "Installed",
