@@ -122,7 +122,8 @@ def check_for_updates(
     the package fails. All this holds for the launcher, too. A git
     package has an update if its newest release tag that `version` allows is a
     newer version than the installed tag; a repository without such a tag fails
-    the package.
+    the package. For a git package, the cooldowns are not checked, so installing
+    this update can fail while a package it needs is held back.
 
     After a git repository did not answer in time, the remaining packages from
     the same host fail without asking git, so that a network that drops

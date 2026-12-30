@@ -42,6 +42,7 @@ class TestLoadSettings:
             b'behaviour = "floating"\n',
             b"behaviour = 3\n",
             b"cooldown = -1\n",
+            b"cooldown = 100\n",
             b"cooldown = true\n",
             b"package_cooldowns = 3\n",
             b'package_cooldowns = {"no name" = 3}\n',
@@ -59,6 +60,7 @@ class TestLoadSettings:
             "unknown-behaviour",
             "wrong-behaviour-type",
             "negative-cooldown",
+            "too-long-cooldown",
             "wrong-cooldown-type",
             "wrong-package-cooldowns-type",
             "invalid-package-name",
@@ -79,9 +81,9 @@ class TestLoadSettings:
 
     def test_invalid_package_cooldown_keeps_the_others(self, settings_file: Path) -> None:
         settings_file.parent.mkdir(parents=True)
-        settings_file.write_text("[package_cooldowns]\nxlsxpress = -1\nRawTrace_QC = 3\n", encoding="utf-8")
+        settings_file.write_text("[package_cooldowns]\nxlsxpress = 100\nRawTrace_QC = 99\n", encoding="utf-8")
 
-        assert load_settings().package_cooldowns == {"rawtrace-qc": 3}
+        assert load_settings().package_cooldowns == {"rawtrace-qc": 99}
 
 
 class TestSaveSettings:

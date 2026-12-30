@@ -26,7 +26,7 @@ from urllib.parse import urlsplit
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.utils import InvalidName, canonicalize_name
 
-from perutzms_launcher.cooldown import is_valid_cooldown
+from perutzms_launcher.cooldown import MAXIMUM_COOLDOWN, is_valid_cooldown
 from perutzms_launcher.errors import DefinitionError
 
 
@@ -373,7 +373,7 @@ def _check_cooldowns(data: dict[str, Any], path: Path) -> dict[str, int]:
                 path,
                 location,
                 f"the cooldown of the package {name!r} must be a whole number of "
-                f"days, 0 or more, such as 7, not {days!r}.",
+                f"days from 0 to {MAXIMUM_COOLDOWN}, such as 7, not {days!r}.",
             )
         canonical_name = canonicalize_name(name)
         if canonical_name in cooldowns:

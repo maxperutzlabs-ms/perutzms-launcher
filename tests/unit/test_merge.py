@@ -381,3 +381,12 @@ class TestDescribeChanges:
         assert changes.needs_confirmation is True
         (description,) = changes.descriptions
         assert '"my-library"' in description
+
+    @pytest.mark.parametrize(
+        ("name", "expected"), [("my-library", "general release cooldown"), ("perutzms-launcher", "default of 1 day")]
+    )
+    def test_removed_cooldown_names_the_one_that_applies_instead(self, name: str, expected: str) -> None:
+        changes = describe_changes(default_file(DEFAULT.packages, {name: 3}), default_file(DEFAULT.packages, {}))
+
+        (description,) = changes.descriptions
+        assert expected in description

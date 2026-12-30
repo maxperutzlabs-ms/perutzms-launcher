@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from subprocess import Popen, TimeoutExpired
@@ -12,6 +13,7 @@ from packaging.specifiers import SpecifierSet
 from perutzms_launcher import REPAIR_COMMAND
 from perutzms_launcher.configuration import accepted_default_configuration_path
 from perutzms_launcher.cooldown import Cooldowns
+from perutzms_launcher.definitions import PackageDefinition, Source
 from perutzms_launcher.errors import LaunchError, UvError
 from perutzms_launcher.installed import (
     GitRequirement,
@@ -50,7 +52,7 @@ def launcher_tool(directory: Path, requirement: Requirement = None, latest: str 
         name="perutzms-launcher",
         version="0.2.0",
         requirement=requirement,
-        extras=(),
+        extras=("demo",),
         directory=directory,
         executables={"perutzms-launcher": directory.parent / "bin" / "perutzms-launcher.exe"},
         latest=latest,
@@ -91,7 +93,7 @@ class FakeProcess:
 
 @pytest.fixture
 def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple]:
-    """Record the upgrade and the started processes, and whether the lock was held at each."""
+    """Record the update and the started processes, and whether the lock was held at each."""
     calls = []
 
     def lock_is_free() -> bool:
@@ -100,16 +102,28 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple]:
             lock.release()
         return lock is not None
 
-    def upgrade(tool_name: str, *, cooldowns: Cooldowns, executables: list[Path]) -> None:
-        calls.append(("upgrade", tool_name, cooldowns, executables, lock_is_free()))
+    def update(package: PackageDefinition, *, cooldowns: Cooldowns, executables: list[Path]) -> None:
+        calls.append(("update", package, cooldowns, executables, lock_is_free()))
 
     def popen(command: list[str], **kwargs) -> FakeProcess:
         calls.append(("start", command, lock_is_free()))
         return FakeProcess()
 
-    monkeypatch.setattr("perutzms_launcher.operations.upgrade", upgrade)
+    monkeypatch.setattr("perutzms_launcher.operations.update", update)
     monkeypatch.setattr("perutzms_launcher.self_update.subprocess.Popen", popen)
     return calls
+
+
+@pytest.fixture
+def installed_as(environment: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[Requirement], None]:
+    """Make the running launcher an installed tool with the given requirement."""
+
+    def install(requirement: Requirement) -> None:
+        tools = outdated(launcher_tool(environment, requirement, latest=None))
+        monkeypatch.setattr("perutzms_launcher.self_update.read_installed_tools", lambda: tools)
+
+    install(None)
+    return install
 
 
 class TestFindUpdate:
@@ -147,7 +161,7 @@ class TestFindUpdate:
         ],
         ids=["version-constraint", "git", "folder"],
     )
-    def test_returns_none_when_upgrade_would_not_install_newer_version(self, environment, requirement) -> None:
+    def test_returns_none_when_update_would_not_install_newer_version(self, environment, requirement) -> None:
         assert find_update(outdated(launcher_tool(environment, requirement))) is None
 
 
@@ -181,8 +195,13 @@ class TestStartUpdate:
             start_update(launcher_tool(environment))
 
 
+@pytest.mark.usefixtures("installed_as")
 class TestApplyUpdate:
-    def test_upgrades_while_holding_lock_then_starts_launcher(self, executable, calls, message_box) -> None:
+    @pytest.mark.parametrize("constraint", [None, SpecifierSet("<1")], ids=["no-constraint", "constraint"])
+    def test_updates_as_installed_while_holding_lock_then_starts_launcher(
+        self, executable, calls, message_box, installed_as, constraint
+    ) -> None:
+        installed_as(constraint)
         save_settings(Settings(cooldown=3, package_cooldowns={"demo": 0}))
         accepted_default_configuration_path().write_text(LIST_WITH_COOLDOWN, encoding="utf-8")
 
@@ -190,8 +209,17 @@ class TestApplyUpdate:
 
         assert calls == [
             (
-                "upgrade",
-                "perutzms-launcher",
+                "update",
+                PackageDefinition(
+                    id="perutzms-launcher",
+                    distribution="perutzms-launcher",
+                    source=Source.PYPI,
+                    url=None,
+                    tag=None,
+                    extras=("demo",),
+                    version=constraint,
+                    applications={},
+                ),
                 Cooldowns(general=3, packages={"perutzms-launcher": 2, "demo": 0}),
                 [executable],
                 False,
@@ -205,16 +233,23 @@ class TestApplyUpdate:
         [UvError("failed", command=["uv"], returncode=1, stdout="", stderr=""), RuntimeError("unexpected")],
         ids=["uv-error", "unexpected-error"],
     )
-    def test_starts_launcher_after_failed_upgrade(self, executable, calls, message_box, monkeypatch, error) -> None:
-        def upgrade(tool_name: str, *, cooldowns: Cooldowns, executables: list[Path]) -> None:
+    def test_starts_launcher_after_failed_update(self, executable, calls, message_box, monkeypatch, error) -> None:
+        def update(package: PackageDefinition, *, cooldowns: Cooldowns, executables: list[Path]) -> None:
             raise error
 
-        monkeypatch.setattr("perutzms_launcher.operations.upgrade", upgrade)
+        monkeypatch.setattr("perutzms_launcher.operations.update", update)
 
         apply_update(executable, "0.2.0")
 
         assert calls == [("start", [str(executable), UPDATED_FROM_OPTION, "0.2.0"], True)]
         assert message_box == []
+
+    def test_does_not_replace_a_launcher_installed_from_git(self, executable, calls, installed_as) -> None:
+        installed_as(GitRequirement("https://github.com/maxperutzlabs-ms/perutzms-launcher", "v0.2.0"))
+
+        apply_update(executable, "0.2.0")
+
+        assert calls == [("start", [str(executable), UPDATED_FROM_OPTION, "0.2.0"], True)]
 
     def test_shows_message_while_another_launcher_holds_lock(self, executable, calls, message_box) -> None:
         lock = lock_instance()

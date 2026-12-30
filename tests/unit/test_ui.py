@@ -1835,6 +1835,8 @@ class TestCooldowns:
         assert [table.item(row, 2).text() for row in range(3)] == ["none", "2", "1"]
         assert [table.item(row, 3).text() for row in range(3)] == ["yes", "yes", "no"]
 
+        table.cellWidget(2, 1).setValue(100)
+        assert table.cellWidget(2, 1).value() == 99
         table.cellWidget(2, 1).setValue(3)
         table.cellWidget(1, 4).click()
         table.cellWidget(0, 4).click()

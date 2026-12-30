@@ -37,6 +37,7 @@ from typing import Any
 from packaging.specifiers import SpecifierSet
 from packaging.utils import canonicalize_name
 
+from perutzms_launcher.cooldown import combine_cooldowns
 from perutzms_launcher.definitions import (
     DefinitionFile,
     PackageDefinition,
@@ -346,9 +347,15 @@ def _describe_cooldown_change(name: str, old: int | None, new: int | None) -> st
     label = f"The release cooldown of the package {_format_value(name)}"
     if new is None:
         assert old is not None
+        default = combine_cooldowns(None, {}, {}).packages.get(name)
+        replacement = (
+            "The general release cooldown"
+            if default is None
+            else f"The launcher's own default of {_format_days(default)}"
+        )
         return (
-            f"{label} is removed; it was {_format_days(old)}. The general release "
-            "cooldown applies instead, unless you have set one for this package."
+            f"{label} is removed; it was {_format_days(old)}. {replacement} applies "
+            "instead, unless you have set one for this package."
         )
     if old is None:
         change = f"is set to {_format_days(new)}"

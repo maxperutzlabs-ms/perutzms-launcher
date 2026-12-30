@@ -38,7 +38,7 @@ The launcher rejects a field it does not know, so that a misspelled field is not
 | `url` | for `git` | Address of the git repository. Starts with `https://` or `ssh://`, without a password or access token. |
 | `tag` | no | Only for `git`: release tag of the git repository to install, for example `"v0.4.0"`. Without it, the launcher installs the newest release tag. |
 | `extras` | no | List of optional features (extras) of the package to install, for example `["gui"]`. |
-| `version` | no | Versions to allow, for example `">=0.3, <0.4"`. For exactly one version, write `"==0.3"`. Without it, every version is allowed. For `git`, it limits the release tags to install, and only without `tag`. For `pypi`, the strip marks an update only if the newest version is allowed; "Update" still installs the newest allowed version. |
+| `version` | no | Versions to allow, for example `">=0.3, <0.4"`. For exactly one version, write `"==0.3"`. Without it, every version is allowed. For `git`, it limits the release tags to install, and only without `tag`. For `pypi`, the strip marks an update only if the newest version is allowed and no [release cooldown](#release-cooldowns) holds it back; "Update" still installs the newest allowed version. |
 
 A git source either installs exactly the release tag in `tag`, or, without `tag`, follows the newest release tag of the repository that `version` allows. A release tag is a tag that is a version number, with or without a leading `v`, for example `v1.2.0` or `26.1`; other tags, such as `latest` or `my-tool-1.2.0`, are ignored. Pre-releases, such as `v2.0rc1`, count only if `version` names one, for example `">=2.0rc1"`, or if the repository has no other release tag that `version` allows.
 
@@ -74,7 +74,7 @@ my-library = 0
 ```
 
 - The name is that of the Python package on PyPI, as in `distribution`, not a package ID. Upper and lower case, `.`, `_` and `-` make no difference, and a package must not be listed twice in different spellings.
-- The value is a whole number of days. 0 means no cooldown.
+- The value is a whole number of days from 0 to 99. 0 means no cooldown.
 - The cooldown applies wherever the package is installed, also as a dependency of another tool. So the package does not have to be a tool in the list, for example if it is a library that several tools share.
 - A cooldown that you set for a package with "Release cooldown…" in the strip's menu replaces the one from the list of tools.
 - A package without a cooldown of its own gets the general cooldown of the launcher. However, if your uv settings (`uv.toml`) have an entry for this package in `exclude-newer-package`, uv uses that entry.

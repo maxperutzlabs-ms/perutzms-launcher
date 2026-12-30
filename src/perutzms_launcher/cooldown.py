@@ -1,8 +1,9 @@
 """The release cooldown: how old a release must be before the launcher installs it.
 
-A cooldown is a number of whole days, and 0 means no cooldown. The general cooldown
-applies to every PyPI package that has no cooldown of its own. A cooldown of a package
-applies wherever the package is installed, also as a dependency of a tool.
+A cooldown is a number of whole days up to `MAXIMUM_COOLDOWN`, and 0 means no
+cooldown. The general cooldown applies to every PyPI package that has no cooldown of
+its own. A cooldown of a package applies wherever the package is installed, also as a
+dependency of a tool.
 """
 
 from __future__ import annotations
@@ -17,6 +18,9 @@ from perutzms_launcher import DISTRIBUTION
 
 DEFAULT_COOLDOWN = 7
 """The general cooldown in days, unless the user sets another one."""
+
+MAXIMUM_COOLDOWN = 99
+"""The longest cooldown in days, in general and for a single package."""
 
 _LAUNCHER_COOLDOWNS = {DISTRIBUTION: 1}
 
@@ -140,8 +144,12 @@ def choose_package_cooldown(
 
 
 def is_valid_cooldown(value: Any) -> bool:
-    """Return whether a value is a cooldown: a whole number of days, 0 or more."""
-    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+    """Return whether a value is a whole number of days from 0 to `MAXIMUM_COOLDOWN`."""
+    return (
+        isinstance(value, int)
+        and not isinstance(value, bool)
+        and 0 <= value <= MAXIMUM_COOLDOWN
+    )
 
 
 def _uv_value(days: int) -> str:

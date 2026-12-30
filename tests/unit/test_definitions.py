@@ -159,10 +159,11 @@ class TestLoadDefinitionFile:
             "cooldowns = 3",
             "[cooldowns]\n'no name' = 3",
             "[cooldowns]\nxlsxpress = -1",
+            "[cooldowns]\nxlsxpress = 100",
             "[cooldowns]\nxlsxpress = true",
             "[cooldowns]\nrawtrace-qc = 1\nRawTrace_QC = 1",
         ],
-        ids=["not-a-table", "invalid-name", "negative", "boolean", "two-spellings"],
+        ids=["not-a-table", "invalid-name", "negative", "too-long", "boolean", "two-spellings"],
     )
     def test_raises_on_invalid_cooldowns(self, tmp_path: Path, text: str) -> None:
         path = write_definition_file(tmp_path, text)

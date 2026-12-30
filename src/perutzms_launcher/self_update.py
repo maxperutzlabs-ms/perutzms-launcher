@@ -1,16 +1,17 @@
 """Updating the launcher itself.
 
-The launcher can update itself only where `uv tool upgrade` would move it to the
-newest version: when the running launcher is the installed `uv` tool, installed
-from a package index without a version constraint, or with one that the newest
-version satisfies.
+The launcher can update itself only when the running launcher is the installed `uv`
+tool, installed from a package index without a version constraint, or with one that
+the newest version satisfies.
 
-A running launcher cannot be upgraded, because its files are in use. So the
+A running launcher cannot be updated, because its files are in use. So the
 launcher starts a helper process with `start_update()` and quits. The helper runs
 this module with `python -m perutzms_launcher.self_update <executable> <version>`:
-it waits until the launcher has exited, upgrades it and starts it again. The
-helper imports no Qt, so that it holds no files that the upgrade replaces. It must
-import everything it needs before the upgrade, which can leave packages missing.
+it waits until the launcher has exited, updates it and starts it again. The helper
+runs with the Python of the launcher's own environment, which `uv` keeps and changes
+in place. The helper imports no Qt, so that it holds no files that the update
+replaces. It must import everything it needs before the update, which can leave
+packages missing.
 """
 
 from __future__ import annotations
@@ -35,10 +36,14 @@ from perutzms_launcher import (
 )
 from perutzms_launcher.configuration import load_default_configuration
 from perutzms_launcher.cooldown import combine_cooldowns
+from perutzms_launcher.definitions import PackageDefinition, Source
 from perutzms_launcher.errors import TRY_AGAIN, LauncherError, LaunchError
 from perutzms_launcher.installed import (
+    GitRequirement,
     InstalledTool,
     InstalledTools,
+    UrlRequirement,
+    read_installed_tools,
 )
 from perutzms_launcher.logs import configure_logging
 from perutzms_launcher.settings import load_settings
@@ -80,10 +85,9 @@ def find_update(outdated: InstalledTools) -> InstalledTool | None:
         The installed tool of the running launcher, with the newer version in
         `latest`. None if the launcher is up to date, if the running launcher is
         not the installed tool, if the tool has no executable named after the
-        launcher's package, which the helper needs to start it again, or if
-        `uv tool upgrade` would not install the newer version: with a version
-        constraint that excludes it, or for an installation from git or from a
-        folder.
+        launcher's package, which the helper needs to start it again, or if an
+        update would not install the newer version: with a version constraint that
+        excludes it, or for an installation from git or from a folder.
     """
     tool = running_launcher(outdated)
     if (
@@ -194,18 +198,20 @@ def start_update(tool: InstalledTool) -> None:
 def apply_update(
     executable: Path, version: str, *, timeout: float = WAIT_TIMEOUT
 ) -> None:
-    """Upgrade the launcher after it has exited, then start it again.
+    """Update the launcher after it has exited, then start it again.
 
     Waits until the launcher's executable is no longer in use, which is the case
     only when all of the launcher's processes have exited, and until the
-    launcher's lock is free. Holds the lock during the upgrade, so that a
+    launcher's lock is free. Holds the lock during the update, so that a
     launcher started meanwhile does not show its strip; it still holds its
-    executable until it has exited, and then nothing is upgraded. The release
-    cooldowns are those of the saved settings and the default configuration. The
-    launcher is started again also when the upgrade fails, with
+    executable until it has exited, and then nothing is updated. The release
+    cooldowns are those of the saved settings and the default configuration; those
+    that `uv` stored with the launcher no longer apply. A version constraint and
+    extras of the installed launcher are kept. The launcher is started again also
+    when the update fails, with
     `UPDATED_FROM_OPTION` and `version`, so that it can tell whether it was
     updated. If the launcher does not exit within
-    `timeout` seconds, nothing is upgraded or started. Failures are logged. If
+    `timeout` seconds, nothing is updated or started. Failures are logged. If
     no launcher is started, a message box says why. It gives the repair command if
     the launcher cannot be started, or ends with an error within
     `RESTART_TIMEOUT` seconds without having told the user.
@@ -250,7 +256,9 @@ def apply_update(
             default_configuration.cooldowns,
             settings.package_cooldowns,
         )
-        operations.upgrade(DISTRIBUTION, cooldowns=cooldowns, executables=[executable])
+        operations.update(
+            _installed_definition(), cooldowns=cooldowns, executables=[executable]
+        )
     except LauncherError as error:
         _logger.warning("The launcher could not be updated: %s", error)
     except Exception:
@@ -332,6 +340,24 @@ def main(arguments: list[str] | None = None) -> int:
         )
         return 1
     return 0
+
+
+def _installed_definition() -> PackageDefinition:
+    tool = running_launcher(read_installed_tools())
+    if tool is None or isinstance(tool.requirement, (GitRequirement, UrlRequirement)):
+        raise LauncherError(
+            "The running launcher is not installed as a uv tool from a package index."
+        )
+    return PackageDefinition(
+        id=DISTRIBUTION,
+        distribution=DISTRIBUTION,
+        source=Source.PYPI,
+        url=None,
+        tag=None,
+        extras=tool.extras,
+        version=tool.requirement,
+        applications={},
+    )
 
 
 def _runs_in(environment: Path) -> bool:

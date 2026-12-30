@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 
 from perutzms_launcher.cooldown import (
     DEFAULT_COOLDOWN,
+    MAXIMUM_COOLDOWN,
     choose_package_cooldown,
     list_package_cooldowns,
 )
@@ -32,7 +33,6 @@ from perutzms_launcher.definitions import is_valid_name
 from perutzms_launcher.ui.messages import open_centred, question_dialog
 
 _DIALOG_SIZE = QSize(600, 620)
-_MAXIMUM_DAYS = 9999
 _NEW_PACKAGE_DAYS = 1
 
 _DETAILS = (
@@ -100,7 +100,7 @@ class _DaysBox(QSpinBox):
 
     def __init__(self, days: int) -> None:
         super().__init__()
-        self.setRange(0, max(_MAXIMUM_DAYS, days))
+        self.setRange(0, MAXIMUM_COOLDOWN)
         self.setValue(days)
 
     def wheelEvent(self, event: QWheelEvent) -> None:  # noqa: N802
