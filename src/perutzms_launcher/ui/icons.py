@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import zlib
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -23,6 +23,7 @@ from PySide6.QtGui import (
 
 from perutzms_launcher.strip import Badge
 from perutzms_launcher.ui.colors import current_colors
+from perutzms_launcher.ui.signs import Sign, lines, sign_path
 
 ICON_SIZE = 48
 
@@ -227,27 +228,18 @@ def _draw_badge(painter: QPainter, badge: Badge) -> None:
 def _sign(badge: Badge) -> QPainterPath:
     match badge:
         case Badge.UPDATE:
-            return _lines([(12, 20), (12, 5)], [(5, 12), (12, 5), (19, 12)])
+            return sign_path(Sign.UPDATE)
         case Badge.NOT_INSTALLED:
-            return _lines(
+            return lines(
                 [(12, 3), (12, 15)], [(6, 10), (12, 16), (18, 10)], [(5, 21), (19, 21)]
             )
         case Badge.INSTALLATION_CHANGE:
-            return _lines([(4, 9), (20, 9)], [(4, 15), (20, 15)], [(16, 4), (8, 20)])
+            return lines([(4, 9), (20, 9)], [(4, 15), (20, 15)], [(16, 4), (8, 20)])
         case Badge.BROKEN:
-            return _lines([(12, 3), (12, 14)], [(12, 20), (12, 20.5)])
+            return lines([(12, 3), (12, 14)], [(12, 20), (12, 20.5)])
         case Badge.UNKNOWN:
-            path = _lines([(12, 20), (12, 20.2)])
+            path = lines([(12, 20), (12, 20.2)])
             path.moveTo(8, 8.5)
             path.arcTo(QRectF(8, 4.5, 8, 8), 180, -243)
             path.cubicTo(12.5, 12.8, 12, 13.4, 12, 15)
             return path
-
-
-def _lines(*lines: list[tuple[float, float]]) -> QPainterPath:
-    path = QPainterPath()
-    for first, *others in lines:
-        path.moveTo(QPointF(*first))
-        for point in others:
-            path.lineTo(QPointF(*point))
-    return path

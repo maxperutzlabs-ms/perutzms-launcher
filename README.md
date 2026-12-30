@@ -63,7 +63,7 @@ Press `Win+R`, type `perutzms-launcher` and press Enter. The strip appears at th
 | Install, start or repair a tool | Click its icon. For an installed tool without a window of its own, such as XlsxPress, a click shows its information instead. |
 | Update, reinstall or uninstall a tool | Right-click its icon |
 | See a tool's information or documentation | Right-click its icon |
-| Update the launcher | Click the arrow at the end of the strip, which appears when there is a newer version |
+| Update the launcher | Click "Update" at the end of the strip, which appears when there is a newer version |
 | Open the strip's menu | Click the ☰ button, or right-click the strip |
 
 A line that runs around an icon says that something happens: green while the tool starts, grey while it is installed, updated, reinstalled or uninstalled. Until it stops, a click on the icon does nothing, but its menu still shows the tool's information and documentation.
@@ -92,7 +92,7 @@ Only one launcher runs at a time. If you start it again while its strip is open,
 The launcher looks for newer versions of itself and of the tools when it starts, once a day while it runs, and when you choose "Refresh" in the strip's menu.
 
 - **A tool:** its icon gets a round grey badge with an upward arrow in the lower right corner. Right-click the icon and choose "Update to" the new version, or choose "Update all" in the strip's menu.
-- **The launcher:** an arrow appears at the end of the strip. Click it to see what is new, and confirm. The launcher closes, updates itself and starts again. This can take a few minutes, during which you see nothing of the launcher; don't start it yourself in that time. If no arrow appears or the update fails, you can [update it by hand](#the-launcher-cannot-update-itself).
+- **The launcher:** an arrow with the word "Update" appears at the end of the strip. Click it to see what is new, and confirm. The launcher closes, updates itself and starts again. This can take a few minutes, during which you see nothing of the launcher; don't start it yourself in that time. If no "Update" appears or the update fails, you can [update it by hand](#the-launcher-cannot-update-itself).
 
 [Updates](https://github.com/maxperutzlabs-ms/perutzms-launcher/blob/main/docs/updates.md) describes the details, for example how tools from a git repository are updated.
 
@@ -104,7 +104,7 @@ To change this, choose "Release cooldown…" in the strip's menu. See [Release c
 
 ## The list of tools
 
-The facility keeps its list of tools in a file on GitHub, so that it can add and change tools without a new version of the launcher. When the list changes what is installed or started, a notice with an "i" appears at the end of the strip. Click it to see the changes; the launcher uses the new list only after you accept it.
+The facility keeps its list of tools in a file on GitHub, so that it can add and change tools without a new version of the launcher. When the list changes what is installed or started, "New list" appears at the end of the strip. Click it to see the changes; the launcher uses the new list only after you accept it.
 
 You can also use a list of your own instead, for example one that your group maintains. See [The list of tools](https://github.com/maxperutzlabs-ms/perutzms-launcher/blob/main/docs/configuration.md#the-list-of-tools).
 
@@ -161,9 +161,9 @@ Quit it (strip menu, "Quit"), then update it by hand in PowerShell:
 uv tool install --managed-python --upgrade perutzms-launcher
 ```
 
-### A red sign appears and the icons have a question mark
+### A red "Problem" appears and the icons have a question mark
 
-The launcher cannot check which tools are installed. Click the red sign at the end of the strip to see the reason, and choose "Refresh" in the strip's menu to check again. Until the check works, you cannot install, update or uninstall tools. Tools can still be started with a click if an earlier check has worked since the launcher was started, or if uv answered but the launcher cannot read its list; their tooltip says so.
+The launcher cannot check which tools are installed. Click "Problem" with the red sign at the end of the strip to see the reason, and choose "Refresh" in the strip's menu to check again. Until the check works, you cannot install, update or uninstall tools. Tools can still be started with a click if an earlier check has worked since the launcher was started, or if uv answered but the launcher cannot read its list; their tooltip says so.
 
 ### "Start at sign-in" is greyed out
 

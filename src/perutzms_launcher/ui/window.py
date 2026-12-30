@@ -19,6 +19,7 @@ from PySide6.QtGui import (
     QColor,
     QContextMenuEvent,
     QEnterEvent,
+    QFont,
     QGuiApplication,
     QIcon,
     QPainter,
@@ -37,7 +38,6 @@ from PySide6.QtWidgets import (
     QLayout,
     QMenu,
     QMessageBox,
-    QStyle,
     QToolButton,
     QToolTip,
     QWidget,
@@ -90,6 +90,7 @@ from perutzms_launcher.system import (
     enable_autostart,
 )
 from perutzms_launcher.ui.application_button import Activity, ApplicationButton
+from perutzms_launcher.ui.colors import current_colors
 from perutzms_launcher.ui.cooldowns import ask_for_cooldowns
 from perutzms_launcher.ui.icons import ICON_SIZE, application_icon, initials_picture
 from perutzms_launcher.ui.messages import (
@@ -102,6 +103,7 @@ from perutzms_launcher.ui.messages import (
     report_unexpected_error,
     show_message,
 )
+from perutzms_launcher.ui.signs import Sign, sign_icon
 from perutzms_launcher.ui.worker import run_in_background
 from perutzms_launcher.updates import CHECK_INTERVAL, UpdateCheck, check_for_updates
 
@@ -192,6 +194,13 @@ _BEHAVIOUR_TEXT = {
     Behaviour.AUTO_HIDE: "Auto-hide",
 }
 
+_SEPARATOR_LENGTH = 40
+_SEPARATOR_STYLE = "background: rgba(128, 128, 128, 70);"
+"""A half-transparent grey, which fits the light and the dark mode."""
+
+_NOTICE_SIGN_SIZE = 22
+_NOTICE_FONT_SIZE = 11
+
 _NO_MENU_INDICATOR = "QToolButton::menu-indicator { image: none; }"
 
 
@@ -234,10 +243,11 @@ class StripWindow(QWidget):
     back into place when that screen changes. When a disconnected configured
     screen is connected again, the strip returns to it. As a normal window it is
     horizontal and has a title bar, and opens centred on the chosen screen. The
-    strip is as long as its icons need. After the icons are notices for a `uv`
-    problem, for problems with the definition files, for a newer version of the
-    launcher and for a new default configuration that waits for the user's
-    confirmation, and a menu button. Right-clicking the strip opens the same
+    strip is as long as its icons need. After the icons and a dividing line are
+    named notices for a `uv` problem, for problems with the definition files, for
+    a newer version of the launcher and for a new default configuration that waits
+    for the user's confirmation, and a menu button. A notice that is unavailable is
+    dimmed but keeps its place. Right-clicking the strip opens the same
     menu; right-clicking an icon opens the actions of its application. The menu
     also lists the installed tools that no definition uses, and the broken ones,
     to uninstall them, and turns starting the launcher at sign-in on and off,
@@ -336,15 +346,20 @@ class StripWindow(QWidget):
         self._application_layout.setSpacing(4)
         self._layout.addLayout(self._application_layout)
 
+        self._separator = QFrame(self)
+        self._separator.setStyleSheet(_SEPARATOR_STYLE)
+        self._separator.setVisible(False)
+        self._layout.addWidget(self._separator, alignment=Qt.AlignmentFlag.AlignCenter)
+
         self.uv_notice = self._notice_button(
-            QStyle.StandardPixmap.SP_MessageBoxCritical,
+            "Problem",
             "Installed tools unknown",
             "The launcher cannot check which tools are installed. Click for details.",
         )
         self.uv_notice.clicked.connect(self._show_uv_problem)
         self._layout.addWidget(self.uv_notice, alignment=Qt.AlignmentFlag.AlignCenter)
         self.problems_notice = self._notice_button(
-            QStyle.StandardPixmap.SP_MessageBoxWarning,
+            "Problem",
             "Problems with definition files",
             "Some definition files have problems. Click for details.",
         )
@@ -352,15 +367,13 @@ class StripWindow(QWidget):
         self._layout.addWidget(
             self.problems_notice, alignment=Qt.AlignmentFlag.AlignCenter
         )
-        self.update_notice = self._notice_button(
-            QStyle.StandardPixmap.SP_ArrowUp, "Update the launcher", ""
-        )
+        self.update_notice = self._notice_button("Update", "Update the launcher", "")
         self.update_notice.clicked.connect(self._confirm_self_update)
         self._layout.addWidget(
             self.update_notice, alignment=Qt.AlignmentFlag.AlignCenter
         )
         self.configuration_notice = self._notice_button(
-            QStyle.StandardPixmap.SP_MessageBoxInformation,
+            "New list",
             "List of tools changed",
             "The list of tools has changed. Click to see the changes.",
         )
@@ -488,6 +501,8 @@ class StripWindow(QWidget):
         application.screenAdded.connect(self._screen_added)
         application.screenRemoved.connect(self._screen_removed)
         application.styleHints().colorSchemeChanged.connect(self._update_availability)
+        application.styleHints().colorSchemeChanged.connect(self._draw_signs)
+        self._draw_signs()
 
     def choose_placement(self, placement: Placement) -> None:
         """Show the strip at another place, and save it in the settings.
@@ -725,6 +740,11 @@ class StripWindow(QWidget):
             )
             self._layout.setDirection(direction)
             self._application_layout.setDirection(direction)
+            self._separator.setFixedSize(
+                QSize(_SEPARATOR_LENGTH, 1)
+                if direction == QBoxLayout.Direction.TopToBottom
+                else QSize(1, _SEPARATOR_LENGTH)
+            )
             self.adjustSize()
             if screen is not None:
                 self._place_on(screen, force=True)
@@ -1333,6 +1353,7 @@ class StripWindow(QWidget):
         ]
         for button in self.application_buttons:
             self._application_layout.addWidget(button)
+        self._separator.setVisible(bool(self.application_buttons))
 
     def _set_autostart(self, enable: bool) -> None:
         executable = None if self._state is None else self._state.autostart_executable
@@ -1776,18 +1797,30 @@ class StripWindow(QWidget):
     def _open_file(self, path: Path) -> None:
         open_url(self, QUrl.fromLocalFile(str(path)), advice="Open it in Explorer.")
 
-    def _notice_button(
-        self, pixmap: QStyle.StandardPixmap, name: str, tooltip: str
-    ) -> QToolButton:
+    def _notice_button(self, text: str, name: str, tooltip: str) -> QToolButton:
         button = QToolButton(self)
-        button.setIcon(self.style().standardIcon(pixmap))
-        button.setIconSize(QSize(ICON_SIZE // 2, ICON_SIZE // 2))
-        button.setFixedSize(ICON_SIZE, ICON_SIZE)
+        button.setText(text)
+        button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+        button.setIconSize(QSize(_NOTICE_SIGN_SIZE, _NOTICE_SIGN_SIZE))
+        font = button.font()
+        font.setPixelSize(_NOTICE_FONT_SIZE)
+        font.setWeight(QFont.Weight.DemiBold)
+        button.setFont(font)
         button.setAutoRaise(True)
         button.setAccessibleName(name)
         button.setToolTip(tooltip)
         button.setVisible(False)
         return button
+
+    def _draw_signs(self) -> None:
+        colors = current_colors()
+        for button, sign, color in (
+            (self.uv_notice, Sign.PROBLEM, colors.error),
+            (self.problems_notice, Sign.WARNING, colors.warning_sign),
+            (self.update_notice, Sign.UPDATE, colors.text),
+            (self.configuration_notice, Sign.NEW_LIST, colors.text),
+        ):
+            button.setIcon(sign_icon(sign, color, _NOTICE_SIGN_SIZE))
 
     def _show_uv_problem(self) -> None:
         if self._state is not None and self._state.uv_problem is not None:

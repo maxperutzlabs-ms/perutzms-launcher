@@ -292,15 +292,30 @@ class TestStripWindow:
 
     def test_icons_follow_the_mode_of_windows(self, qt_application, monkeypatch, fake_installed, refreshed) -> None:
         monkeypatch.setattr(icons_module, "current_colors", lambda: LIGHT)
+        monkeypatch.setattr(window_module, "current_colors", lambda: LIGHT)
         fake_installed()
-        button = refreshed().application_buttons[0]
+        window = refreshed()
+        window._draw_signs()
+        button = window.application_buttons[0]
         light = image(button.icon())
+        light_notice = image(window.configuration_notice.icon())
 
         monkeypatch.setattr(icons_module, "current_colors", lambda: DARK)
+        monkeypatch.setattr(window_module, "current_colors", lambda: DARK)
         qt_application.styleHints().colorSchemeChanged.emit(QtCore.Qt.ColorScheme.Dark)
 
         assert image(button.icon()) != light
         assert image(button.icon()) == drawn("RawTrace QC", Badge.NOT_INSTALLED)
+        assert image(window.configuration_notice.icon()) != light_notice
+
+    def test_line_between_tools_and_notices_lies_across_the_strip(self, fake_installed, refreshed) -> None:
+        fake_installed()
+        window = refreshed()
+
+        window.choose_placement(Placement.BOTTOM)
+        assert window._separator.width() < window._separator.height()
+        window.choose_placement(Placement.LEFT)
+        assert window._separator.width() > window._separator.height()
 
     @pytest.mark.parametrize("notice", ["uv_notice", "problems_notice"])
     def test_notice_shows_its_problem(self, fake_installed, refreshed, user_config_directory, notice) -> None:
