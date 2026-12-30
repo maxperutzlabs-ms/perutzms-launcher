@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 import perutzms_launcher
+import pytest
 from perutzms_launcher import UNKNOWN_VERSION, __version__
 
 IMPORT_CORE_MODULES = """
@@ -30,8 +31,16 @@ class TestPackage:
     def test_package_exposes_a_version(self) -> None:
         assert __version__
 
-    def test_package_with_damaged_metadata_has_an_unknown_version(self, tmp_path: Path) -> None:
-        (tmp_path / "perutzms_launcher-0.4.0.dist-info").mkdir()
+    @pytest.mark.parametrize(
+        "metadata",
+        [None, b"", b"Metadata-Version: 2.4\nName: perutzms-launcher\n", bytes(100), b"Name: \xff\xfe\n"],
+        ids=["missing", "empty", "truncated", "nul-bytes", "not-utf-8"],
+    )
+    def test_package_with_damaged_metadata_has_an_unknown_version(self, tmp_path: Path, metadata: bytes | None) -> None:
+        folder = tmp_path / "perutzms_launcher-0.4.0.dist-info"
+        folder.mkdir()
+        if metadata is not None:
+            (folder / "METADATA").write_bytes(metadata)
         source = Path(perutzms_launcher.__file__).parents[1]
 
         result = subprocess.run(

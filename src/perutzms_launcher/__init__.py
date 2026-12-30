@@ -33,7 +33,7 @@ UNKNOWN_VERSION = "0+unknown"
 
 try:
     __version__ = version(DISTRIBUTION)
-except PackageNotFoundError, MetadataNotFound:
+except PackageNotFoundError, MetadataNotFound, KeyError, UnicodeDecodeError:
     __version__ = UNKNOWN_VERSION
 
 __all__ = [
