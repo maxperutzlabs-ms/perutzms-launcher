@@ -13,9 +13,12 @@ TITLE = "PerutzMS Launcher"
 REPAIR_COMMAND = f"uv tool install --managed-python --force {DISTRIBUTION}"
 """Command that repairs an installation of the launcher."""
 
+HELP_URL = "https://github.com/maxperutzlabs-ms/perutzms-launcher#readme"
+"""The web page with the launcher's documentation and troubleshooting."""
+
 try:
     __version__ = version(DISTRIBUTION)
 except PackageNotFoundError:
     __version__ = "0+unknown"
 
-__all__ = ["DISTRIBUTION", "REPAIR_COMMAND", "TITLE", "__version__"]
+__all__ = ["DISTRIBUTION", "HELP_URL", "REPAIR_COMMAND", "TITLE", "__version__"]

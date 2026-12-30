@@ -79,6 +79,8 @@ The strip's menu has these entries:
 | Tool list source… | Uses [another list of tools](#the-list-of-tools) |
 | Release cooldown… | Sets [how old a release must be](#release-cooldown) before it is installed |
 | Show log, Open log folder | Opens the log file or its folder, for example to report a problem |
+| Open definitions folder | Opens the folder for [your own tools](#add-your-own-tools), and creates it if it does not exist |
+| Help & documentation | Opens this page in your web browser |
 | Quit | Closes the launcher |
 
 Only one launcher runs at a time. If you start it again while its strip is open, it brings the running strip to the front instead. While it is finishing an installation or update after you quit it, or while it is updating itself, starting it again says that it is already running until that has finished.
@@ -106,13 +108,7 @@ You can also use a list of your own instead, for example one that your group mai
 
 ## Add your own tools
 
-To add a tool, or to change how a tool is shown, put a definition file, a text file whose name ends in `.toml`, in this folder, and choose "Refresh" in the strip's menu:
-
-```
-%LOCALAPPDATA%\perutzms\perutzms-launcher\definitions
-```
-
-Create the folder if it does not exist. In Notepad, choose "All files" as the file type when you save the file; otherwise Notepad adds `.txt` and the launcher ignores the file.
+To add a tool, or to change how a tool is shown, choose "Open definitions folder" in the strip's menu, put a definition file, a text file whose name ends in `.toml`, in the folder that opens, and choose "Refresh" in the menu. In Notepad, choose "All files" as the file type when you save the file; otherwise Notepad adds `.txt` and the launcher ignores the file.
 
 For example, a file `my-tools.toml` with this content adds the small tool `pycowsay`:
 

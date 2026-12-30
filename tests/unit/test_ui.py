@@ -13,7 +13,7 @@ from itertools import combinations
 from pathlib import Path
 
 import pytest
-from perutzms_launcher import TITLE, __version__, strip
+from perutzms_launcher import HELP_URL, TITLE, __version__, strip
 from perutzms_launcher.changelog import CHANGELOG_ADDRESS, RELEASES_URL
 from perutzms_launcher.configuration import DownloadedConfiguration, accepted_default_configuration_path
 from perutzms_launcher.cooldown import Cooldowns
@@ -960,6 +960,25 @@ class TestApplicationActions:
 
         expected = user_log_directory / "perutzms-launcher.log" if is_file else user_log_directory
         assert [Path(url) for url in opened_urls] == [expected]
+
+    @pytest.mark.parametrize("blocked", [False, True])
+    def test_strip_menu_creates_and_opens_the_definitions_folder(
+        self, window, opened_urls, user_config_directory, blocked
+    ) -> None:
+        folder = user_config_directory / "definitions"
+        if blocked:
+            user_config_directory.write_text("")
+
+        next(action for action in window.menu.actions() if action.text() == "Open definitions folder").trigger()
+
+        assert folder.is_dir() != blocked
+        assert [Path(url) for url in opened_urls] == ([] if blocked else [folder])
+        assert len(message_texts(window)) == blocked
+
+    def test_strip_menu_opens_the_documentation(self, window, opened_urls) -> None:
+        next(action for action in window.menu.actions() if action.text() == "Help && documentation").trigger()
+
+        assert opened_urls == [HELP_URL]
 
     def test_strip_menu_shows_the_launcher_version(self, window) -> None:
         action = window.menu.actions()[0]

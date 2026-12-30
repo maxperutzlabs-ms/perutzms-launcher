@@ -93,7 +93,7 @@ Your own definition files are in the folder `definitions` inside the launcher's 
 %LOCALAPPDATA%\perutzms\perutzms-launcher\definitions
 ```
 
-Create the folder if it does not exist; to open it, paste its path into the address bar of File Explorer. A definition file can have any name that ends in `.toml`, for example:
+To open it, choose "Open definitions folder" in the strip's menu, which also creates the folder if it does not exist. A definition file can have any name that ends in `.toml`, for example:
 
 ```
 %LOCALAPPDATA%\perutzms\perutzms-launcher\definitions\my-tools.toml

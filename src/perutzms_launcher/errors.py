@@ -22,12 +22,14 @@ class LauncherError(Exception):
 class DefinitionError(LauncherError):
     """Raise when a definition file or a package defined in it is invalid.
 
+    Also raised when the folder for the user definition files cannot be created.
+
     Args:
-        message: Message for the user, which names the files.
-        paths: Definition files that the error is about.
+        message: Message for the user, which names the files or the folder.
+        paths: Definition files, or the folder, that the error is about.
 
     Attributes:
-        paths: Definition files that the error is about.
+        paths: Definition files, or the folder, that the error is about.
     """
 
     def __init__(self, message: str, *, paths: Iterable[Path]) -> None:

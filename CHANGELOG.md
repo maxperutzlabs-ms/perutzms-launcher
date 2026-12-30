@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- "Open definitions folder" in the strip's menu opens the folder for your own definition files, and creates it if it does not exist.
+- "Help & documentation" in the strip's menu opens the launcher's documentation on GitHub, which also has the troubleshooting section.
+
 ### Fixed
 
 - An `entry_point` that ends in `.exe` in a definition file is now reported when the file is loaded, with the name to write instead. The ending was never allowed, but the launcher accepted it, and the tool then failed when it was started. The launcher does not use the file until you correct it.

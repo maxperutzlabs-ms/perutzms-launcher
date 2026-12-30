@@ -228,6 +228,29 @@ def user_definitions_directory() -> Path:
     return system.user_config_directory() / "definitions"
 
 
+def create_user_definitions_directory() -> Path:
+    """Create the folder for the user definition files if it does not exist.
+
+    Returns:
+        The path of the folder.
+
+    Raises:
+        DefinitionError: If the folder cannot be created.
+    """
+    path = user_definitions_directory()
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        _logger.warning("Folder %s not created", path, exc_info=True)
+        raise DefinitionError(
+            f"The folder '{path}' for your definition files cannot be created. "
+            "Check that you have access to the folder that contains it, and that "
+            "there is no file with the same name.",
+            paths=[path],
+        ) from error
+    return path
+
+
 def accepted_default_configuration_path() -> Path:
     """Return the path of the accepted download of the default configuration.
 

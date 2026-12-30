@@ -42,11 +42,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from perutzms_launcher import TITLE, __version__, strip
+from perutzms_launcher import HELP_URL, TITLE, __version__, strip
 from perutzms_launcher.changelog import RELEASES_URL, download_new_entries
 from perutzms_launcher.configuration import (
     DownloadedConfiguration,
     accept_default_configuration,
+    create_user_definitions_directory,
     download_default_configuration,
 )
 from perutzms_launcher.cooldown import Cooldowns, combine_cooldowns
@@ -54,6 +55,7 @@ from perutzms_launcher.definitions import Source
 from perutzms_launcher.errors import (
     AutostartError,
     DefaultConfigurationError,
+    DefinitionError,
     LauncherError,
     LaunchError,
     SettingsError,
@@ -404,6 +406,12 @@ class StripWindow(QWidget):
         )
         self.menu.addAction("Open log folder").triggered.connect(
             lambda: self._open_file(log_file().parent)
+        )
+        self.menu.addAction("Open definitions folder").triggered.connect(
+            self._open_definitions_folder
+        )
+        self.menu.addAction("Help && documentation").triggered.connect(
+            lambda: self._open_web_page(QUrl(HELP_URL))
         )
         self.menu.addSeparator()
         self.menu.addAction("Quit").triggered.connect(QApplication.quit)
@@ -1692,6 +1700,14 @@ class StripWindow(QWidget):
     def _open_documentation(self, application: StripApplication) -> None:
         if application.application.documentation is not None:
             self._open_web_page(QUrl(application.application.documentation))
+
+    def _open_definitions_folder(self) -> None:
+        try:
+            path = create_user_definitions_directory()
+        except DefinitionError as error:
+            show_message(self, "Could not open", str(error))
+            return
+        self._open_file(path)
 
     def _open_web_page(self, url: QUrl) -> None:
         self._open(url, "Open it in your web browser.")
