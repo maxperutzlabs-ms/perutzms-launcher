@@ -25,7 +25,9 @@ A slow working connection (2 KB/s, 3 s latency) lists the tags of a repository
 in up to about 10 seconds, while a connection that the network drops silently
 may never end by itself."""
 
-_DOWNLOAD_URL = "https://git-scm.com/downloads"
+DOWNLOAD_URL = "https://git-scm.com/downloads"
+"""The web page from which users install git."""
+
 _TAG_PREFIX = "refs/tags/"
 
 _MISSING = re.compile(r"Git executable not found")
@@ -187,7 +189,7 @@ def _ls_remote(url: str, name: str, verb: str) -> subprocess.CompletedProcess[st
     except OSError as error:
         raise UvError(
             f"{name} could not be {verb}, because the program Git could not be "
-            f"started. Reinstall Git from {_DOWNLOAD_URL}, then try again.",
+            f"started. Reinstall Git from {DOWNLOAD_URL}, then try again.",
             command=command,
             returncode=None,
             stdout="",
@@ -256,7 +258,7 @@ def _missing_message(name: str, verb: str) -> str:
     return (
         f"{name} could not be {verb}, because it comes from a git repository "
         f"and the program Git is not installed. Install Git from "
-        f"{_DOWNLOAD_URL}, then try again."
+        f"{DOWNLOAD_URL}, then try again."
     )
 
 

@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from perutzms_launcher import ISSUES_URL, PRIVATE_REPOSITORIES_URL, REPORT_URL
+from perutzms_launcher import ISSUES_URL, PRIVATE_REPOSITORIES_URL, REPORT_URL, git, uv
 from perutzms_launcher.errors import TRY_AGAIN
 
 _logger = logging.getLogger(__name__)
@@ -37,6 +37,8 @@ _UNEXPECTED_ERROR_BOX = "unexpected-error"
 _ADDRESS_BUTTONS = (
     ("Report a problem", REPORT_URL, (REPORT_URL, ISSUES_URL)),
     ("Open instructions", PRIVATE_REPOSITORIES_URL, (PRIVATE_REPOSITORIES_URL,)),
+    ("Get Git", git.DOWNLOAD_URL, (git.DOWNLOAD_URL,)),
+    ("Get uv", uv.INSTALL_URL, (uv.INSTALL_URL,)),
 )
 
 _DIALOG_SIZE = QSize(560, 420)
@@ -57,9 +59,9 @@ def show_message(
     """Show a message in a dialog without waiting for the user to close it.
 
     The dialog opens centred on the available area of `parent`'s screen. If the
-    message contains the address for reporting a problem or the one of the
-    instructions for private repositories, a button opens that page, because the
-    address in a plain text can be neither clicked nor selected.
+    message contains the address for reporting a problem, of the instructions for
+    private repositories, or for installing Git or uv, a button opens that page,
+    because the address in a plain text can be neither clicked nor selected.
 
     Args:
         parent: The widget that the dialog belongs to.
@@ -96,6 +98,8 @@ def show_message(
             box.addButton(label, QMessageBox.ButtonRole.ActionRole).clicked.connect(
                 callback
             )
+    # With several buttons, Qt finds no button for Esc and the window's X by itself.
+    box.setEscapeButton(QMessageBox.StandardButton.Ok)
     box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
     box.adjustSize()
     open_centred(box, parent)

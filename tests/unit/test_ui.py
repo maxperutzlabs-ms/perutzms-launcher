@@ -27,6 +27,7 @@ from perutzms_launcher.errors import (
     UvNotFoundError,
     UvTimeoutError,
 )
+from perutzms_launcher.git import DOWNLOAD_URL
 from perutzms_launcher.installed import GitRequirement, InstalledTool, InstalledTools
 from perutzms_launcher.launch import LaunchedApplication
 from perutzms_launcher.merge import ConfigurationChanges
@@ -43,7 +44,7 @@ from perutzms_launcher.settings import (
 from perutzms_launcher.start import STARTUP_FAILED_EXIT_CODE
 from perutzms_launcher.strip import Action
 from perutzms_launcher.updates import PackageUpdate, UpdateCheck
-from perutzms_launcher.uv import UvProblem
+from perutzms_launcher.uv import INSTALL_URL, UvProblem
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -2394,8 +2395,10 @@ class TestMessages:
             ("Title", f"First. {TRY_AGAIN}\n\nSecond. {TRY_AGAIN}", "Report a problem", REPORT_URL),
             (f"Report it at {ISSUES_URL} and attach", "", "Report a problem", REPORT_URL),
             ("Title", f"described at {PRIVATE_REPOSITORIES_URL}, then", "Open instructions", PRIVATE_REPOSITORIES_URL),
+            ("Title", f"Install Git from {DOWNLOAD_URL}, then", "Get Git", DOWNLOAD_URL),
+            ("Title", f"Install uv as described at {INSTALL_URL}, then", "Get uv", INSTALL_URL),
         ],
-        ids=["text", "details", "issues", "private-repositories"],
+        ids=["text", "details", "issues", "private-repositories", "git", "uv"],
     )
     def test_show_message_has_a_button_for_an_address(self, window, opened_urls, text, details, button, url) -> None:
         box = show_message(window, "Title", text, details=details)
@@ -2404,6 +2407,18 @@ class TestMessages:
         assert address_button.text() == button
         address_button.click()
         assert opened_urls == [url]
+
+    @pytest.mark.parametrize(
+        "close",
+        [QtWidgets.QMessageBox.close, lambda box: QtTest.QTest.keyClick(box, QtCore.Qt.Key.Key_Escape)],
+        ids=["window-x", "escape"],
+    )
+    def test_message_with_several_buttons_can_be_closed(self, window, close) -> None:
+        box = show_message(window, "Title", TRY_AGAIN, action=("Show log", lambda: None))
+
+        close(box)
+
+        assert not (shiboken6.isValid(box) and box.isVisible())
 
     def test_message_about_a_page_that_cannot_be_opened_does_not_offer_it_again(self, window, monkeypatch) -> None:
         monkeypatch.setattr(QtGui.QDesktopServices, "openUrl", lambda _: False)
