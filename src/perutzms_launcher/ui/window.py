@@ -100,6 +100,7 @@ from perutzms_launcher.ui.icons import (
     LARGE_ICON_SIZE,
     application_icon,
     initials_picture,
+    launcher_icon,
     scaled,
 )
 from perutzms_launcher.ui.menu_button import MenuButton
@@ -442,7 +443,9 @@ class StripWindow(QWidget):
 
         self.menu = QMenu(self)
         self.menu.aboutToShow.connect(self._show_check_status)
-        self.menu_header = MenuHeader(self.menu, f"{TITLE} {__version__}")
+        self.menu_header = MenuHeader(
+            self.menu, f"{TITLE} {__version__}", launcher_icon()
+        )
         self.menu.addAction(self.menu_header)
         self.update_launcher_action = self.menu.addAction("Update launcher…")
         self.update_launcher_action.setFont(_emphasized(self.menu.font()))
@@ -1615,8 +1618,8 @@ class StripWindow(QWidget):
             MenuHeader(
                 button,
                 application.application.name,
-                _header_text(application),
                 _picture(application.application.name),
+                _header_text(application),
             )
         )
         group = None

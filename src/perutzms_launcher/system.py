@@ -147,6 +147,29 @@ def activate_window(title: str) -> bool:
         return True
 
 
+def set_application_id() -> None:
+    """Give the launcher a taskbar button of its own on Windows.
+
+    Windows groups the windows of one program under one button. All tools that `uv`
+    installs with the same Python run in the same program, so without an ID of its own
+    the launcher would share its button and icon with them. Call it before the first
+    window opens. Does nothing outside Windows.
+    """
+    if sys.platform != "win32":
+        return
+    else:  # Lets type checkers on other platforms skip the Windows-only code.
+        import ctypes
+        from ctypes import wintypes
+
+        shell32 = ctypes.WinDLL("shell32")
+        set_id = shell32.SetCurrentProcessExplicitAppUserModelID
+        set_id.argtypes = [wintypes.LPCWSTR]
+        set_id.restype = ctypes.c_long
+        result = set_id(f"{_APP_AUTHOR}.{_APP_NAME}")
+        if result != 0:
+            _logger.warning("Cannot set the application ID: %#x", result & 0xFFFFFFFF)
+
+
 def show_message_box(title: str, message: str, *, error: bool = False) -> None:
     """Show a message box without Qt.
 

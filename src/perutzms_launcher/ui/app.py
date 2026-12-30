@@ -14,6 +14,7 @@ from perutzms_launcher.self_update import restart_outcome
 from perutzms_launcher.settings import is_first_start, load_settings
 from perutzms_launcher.start import STARTUP_FAILED_EXIT_CODE
 from perutzms_launcher.system import activate_window, lock_instance
+from perutzms_launcher.ui.icons import window_icon
 from perutzms_launcher.ui.message_dialog import MessageDialog
 from perutzms_launcher.ui.messages import install_excepthook, show_message
 from perutzms_launcher.ui.uv_problem import ask_to_check_again
@@ -89,16 +90,14 @@ def _run(log_file: Path | None) -> int:
                 "Launcher %s not started, activated the running strip", __version__
             )
             return 0
-        application = QApplication(sys.argv)
-        application.setApplicationName(TITLE)
+        _create_application()
         _logger.info("Launcher %s not started, another one holds the lock", __version__)
         dialog = MessageDialog(None, TITLE, "The launcher is already running")
         dialog.add_text(_ALREADY_RUNNING)
         dialog.add_button("OK", QDialogButtonBox.ButtonRole.AcceptRole, default=True)
         dialog.run()
         return 0
-    application = QApplication(sys.argv)
-    application.setApplicationName(TITLE)
+    application = _create_application()
     if log_file is None:
         _logger.warning("Launcher %s started without a log file", __version__)
     else:
@@ -136,3 +135,11 @@ def _run(log_file: Path | None) -> int:
     elif is_first_start():
         window.explain_first_start()
     return application.exec()
+
+
+def _create_application() -> QApplication:
+    system.set_application_id()
+    application = QApplication(sys.argv)
+    application.setApplicationName(TITLE)
+    application.setWindowIcon(window_icon())
+    return application

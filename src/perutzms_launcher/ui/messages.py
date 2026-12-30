@@ -80,8 +80,8 @@ def show_message(
         title: Title of the window: the name of the launcher or of a tool.
         heading: What happened, in a short sentence.
         text: The message, shown as plain text.
-        picture: Icon of a tool or a sign before the heading, or None. Defaults to
-            `Sign.WARNING`.
+        picture: Icon of a tool or a sign before the heading, or None for the icon of
+            the launcher. Defaults to `Sign.WARNING`.
         items: Texts that are shown below `text` in a box that scrolls. Defaults to
             an empty tuple.
         action: Optional `(label, callback)` pair for an extra action button.
@@ -138,7 +138,8 @@ def ask(
         on_cancel: Called when the user cancels or closes the dialog, or None.
         note: Something less important, shown in grey below `details`. Defaults to
             `''`.
-        picture: Icon of the tool before the question. Defaults to None.
+        picture: Icon of the tool before the question. If None (default), shows the
+            icon of the launcher.
         default_cancel: If True, Cancel is the default button, so pressing
             Enter cancels instead of accepting. Defaults to False.
     """

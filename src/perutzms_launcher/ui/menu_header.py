@@ -19,17 +19,17 @@ class MenuHeader(QWidgetAction):
     Args:
         parent: Owner of the entry.
         title: Name of the launcher or of the application.
+        icon: Picture before the text.
         detail: Second line, such as the installed version. It is hidden while it
             is empty. Defaults to `''`.
-        icon: Picture before the text. Defaults to None.
     """
 
     def __init__(
         self,
         parent: QObject,
         title: str,
+        icon: QIcon,
         detail: str = "",
-        icon: QIcon | None = None,
     ) -> None:
         super().__init__(parent)
         self._title = title
@@ -49,17 +49,16 @@ class MenuHeader(QWidgetAction):
 
 
 class _HeaderWidget(QWidget):
-    def __init__(self, title: str, icon: QIcon | None) -> None:
+    def __init__(self, title: str, icon: QIcon) -> None:
         super().__init__()
         layout = QGridLayout(self)
         layout.setContentsMargins(10, 8, 16, 8)
         layout.setHorizontalSpacing(10)
         layout.setVerticalSpacing(0)
         layout.setColumnStretch(1, 1)
-        if icon is not None:
-            picture = QLabel()
-            picture.setPixmap(icon.pixmap(_PICTURE_SIZE, _PICTURE_SIZE))
-            layout.addWidget(picture, 0, 0, 2, 1)
+        picture = QLabel()
+        picture.setPixmap(icon.pixmap(_PICTURE_SIZE, _PICTURE_SIZE))
+        layout.addWidget(picture, 0, 0, 2, 1)
         self._title = _plain_label(title)
         font = self._title.font()
         font.setWeight(QFont.Weight.DemiBold)

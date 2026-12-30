@@ -55,7 +55,7 @@ from perutzms_launcher.ui import window as window_module
 from perutzms_launcher.ui.application_button import Activity
 from perutzms_launcher.ui.card import CardRow
 from perutzms_launcher.ui.colors import DARK, LIGHT
-from perutzms_launcher.ui.icons import ICON_SIZE, LARGE_ICON_SIZE, application_icon, initials_picture
+from perutzms_launcher.ui.icons import ICON_SIZE, LARGE_ICON_SIZE, application_icon, initials_picture, launcher_icon
 from perutzms_launcher.ui.messages import (
     ask,
     ask_about_changes,
@@ -2482,7 +2482,9 @@ class TestDefaultConfiguration:
         assert NEW_CONFIGURATION.address in dialog_text(dialog)
         assert "<b>Demo</b>" in dialog_text(dialog)
         assert all(
-            label.textFormat() == QtCore.Qt.TextFormat.PlainText for label in dialog.findChildren(QtWidgets.QLabel)
+            label.textFormat() == QtCore.Qt.TextFormat.PlainText
+            for label in dialog.findChildren(QtWidgets.QLabel)
+            if label.text()
         )
         answer(dialog, "Accept changes" if accept else "Not now")
         wait_until(qt_application, window.refresh_action.isEnabled)
@@ -2860,6 +2862,12 @@ class TestMessages:
         formats = {label.text(): label.textFormat() for label in labels}
         assert formats["<b>Heading</b>"] == formats[text] == QtCore.Qt.TextFormat.PlainText
 
+    def test_dialog_without_a_picture_of_its_own_shows_the_launchers_icon(self, window) -> None:
+        dialog = show_message(window, "Title", "Heading", "Text", None)
+
+        pictures = [label.pixmap().toImage() for label in dialog.findChildren(QtWidgets.QLabel) if not label.text()]
+        assert pictures == [image(launcher_icon())]
+
     def test_screen_reader_gets_the_message_as_description_of_the_dialog(self, window) -> None:
         dialog = show_message(window, "Title", "Heading", "Text")
 
@@ -3037,9 +3045,11 @@ class TestFirstStart:
         monkeypatch.setattr(StripWindow, "refresh", lambda _self: None)
         return start
 
-    def test_explains_the_strip_only_once(self, start) -> None:
+    def test_sets_the_icon_and_explains_the_strip_only_once(self, qt_application, start) -> None:
+        qt_application.setWindowIcon(QtGui.QIcon())
         (message,) = start()
 
+        assert not qt_application.windowIcon().isNull()
         assert "In the settings" in message
         assert start() == []
 

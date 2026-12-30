@@ -8,6 +8,7 @@
 - "Help & documentation" in the strip's menu opens the launcher's documentation on GitHub, which also has the troubleshooting section.
 - "Icon size" on the page "General" of the settings makes the icons in the strip larger, together with their badges and the notices.
 - At the first start, a message explains where the strip is, how to get it back when other windows cover it, and what the settings offer, and a button opens them. If you have used the launcher before but never changed a setting, you see the message once, too.
+- The launcher has its own icon. You see it in the taskbar, in the title bars of its windows, in the strip's menu, and in its messages. The launcher also has a button of its own in the taskbar. It used to share one with open tools, because all of them run in Python. If you pin the launcher to the taskbar, the pinned button may still show another icon.
 
 ### Changed
 

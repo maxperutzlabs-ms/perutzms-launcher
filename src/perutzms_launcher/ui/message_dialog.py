@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
 
 from perutzms_launcher.ui.card import Card
 from perutzms_launcher.ui.colors import LINE_STYLE, current_colors
-from perutzms_launcher.ui.icons import ICON_SIZE
+from perutzms_launcher.ui.icons import ICON_SIZE, launcher_icon
 from perutzms_launcher.ui.labels import HeadingLabel, MutedLabel, TextLabel
 from perutzms_launcher.ui.signs import Sign, sign_icon
 
@@ -60,7 +60,8 @@ class MessageDialog(QDialog):
         title: Title of the window.
         heading: What the dialog is about, in a short sentence. Shown as plain
             text.
-        picture: Icon of a tool, or a sign, before the heading. Defaults to None.
+        picture: Icon of a tool, or a sign, before the heading. If None (default), shows
+            the icon of the launcher.
         subtitle: Text below the heading, shown as plain text. Defaults to `''`.
         width: Width of the dialog in pixels. Defaults to 480.
     """
@@ -78,7 +79,7 @@ class MessageDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(title)
         self._width = width
-        self._picture = picture
+        self._picture = launcher_icon() if picture is None else picture
         self._picture_label = QLabel()
         self._texts: list[str | Card] = [text for text in (heading, subtitle) if text]
         self._resizable = False
@@ -88,15 +89,14 @@ class MessageDialog(QDialog):
         header.setHorizontalSpacing(14)
         header.setVerticalSpacing(0)
         header.setColumnStretch(1, 1)
-        if picture is not None:
-            header.addWidget(
-                self._picture_label,
-                0,
-                0,
-                2 if subtitle else 1,
-                1,
-                Qt.AlignmentFlag.AlignVCenter,
-            )
+        header.addWidget(
+            self._picture_label,
+            0,
+            0,
+            2 if subtitle else 1,
+            1,
+            Qt.AlignmentFlag.AlignVCenter,
+        )
         header.addWidget(HeadingLabel(heading), 0, 1)
         if subtitle:
             header.addWidget(MutedLabel(subtitle), 1, 1)
@@ -328,5 +328,5 @@ class MessageDialog(QDialog):
             )
             icon = sign_icon(self._picture, color, _SIGN_SIZE)
             self._picture_label.setPixmap(icon.pixmap(_SIGN_SIZE, _SIGN_SIZE))
-        elif self._picture is not None:
+        else:
             self._picture_label.setPixmap(self._picture.pixmap(ICON_SIZE, ICON_SIZE))

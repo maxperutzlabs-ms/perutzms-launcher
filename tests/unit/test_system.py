@@ -23,6 +23,7 @@ from perutzms_launcher.system import (
     find_uv,
     is_in_use,
     lock_instance,
+    set_application_id,
     show_message_box,
 )
 
@@ -233,6 +234,16 @@ class TestActivateWindow:
         monkeypatch.setattr(sys, "platform", "linux")
 
         assert activate_window("PerutzMS Launcher") is False
+
+
+class TestSetApplicationId:
+    @pytest.mark.skipif(sys.platform != "win32", reason="the ID exists only on Windows")
+    def test_windows_knows_the_id_of_the_process(self) -> None:
+        set_application_id()
+
+        value = ctypes.c_wchar_p()
+        assert ctypes.WinDLL("shell32").GetCurrentProcessExplicitAppUserModelID(ctypes.byref(value)) == 0
+        assert value.value == "perutzms.perutzms-launcher"
 
 
 class TestAnimationsEnabled:

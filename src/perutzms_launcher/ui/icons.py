@@ -8,6 +8,7 @@ color: by the sign in the badge, or by a pale picture.
 from __future__ import annotations
 
 import zlib
+from pathlib import Path
 
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import (
@@ -31,6 +32,8 @@ ICON_SIZE = 48
 The lengths in this package that grow with the icons are given for this size.
 """
 LARGE_ICON_SIZE = 64
+
+_LAUNCHER_ICON_FILE = Path(__file__).with_name("launcher-icon.png")
 
 _SCALE = 2
 """Drawn at twice the size, so that icons stay sharp with display scaling."""
@@ -112,6 +115,16 @@ def application_icon(
     icon = QIcon(pixmap)
     icon.addPixmap(pixmap, QIcon.Mode.Disabled)
     return icon
+
+
+def launcher_icon() -> QIcon:
+    """Draw the launcher's own icon in the same size and shape as those of the tools."""
+    return application_icon(QImage(str(_LAUNCHER_ICON_FILE)), None)
+
+
+def window_icon() -> QIcon:
+    """Return the launcher's icon for title bars and the taskbar, without a margin."""
+    return QIcon(str(_LAUNCHER_ICON_FILE))
 
 
 def scaled(length: float, icon_size: int) -> int:

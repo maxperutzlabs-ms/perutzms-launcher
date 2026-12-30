@@ -6,12 +6,14 @@ from collections.abc import Callable
 
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QEnterEvent, QFont, QHideEvent
-from PySide6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from perutzms_launcher.ui.flyout import Flyout
+from perutzms_launcher.ui.icons import launcher_icon
 from perutzms_launcher.ui.labels import MutedLabel, TextLabel
 
 _WIDTH = 250
+_PICTURE_SIZE = 32
 
 
 class UpdateCard(Flyout):
@@ -56,6 +58,16 @@ class UpdateCard(Flyout):
         self.changes_button.clicked.connect(on_show_changes)
         self.later_button = QPushButton("Later")
         self.later_button.clicked.connect(on_later)
+        picture = QLabel()
+        picture.setPixmap(launcher_icon().pixmap(_PICTURE_SIZE, _PICTURE_SIZE))
+        texts = QVBoxLayout()
+        texts.setSpacing(2)
+        texts.addWidget(self._title)
+        texts.addWidget(self._detail)
+        header = QHBoxLayout()
+        header.setSpacing(10)
+        header.addWidget(picture)
+        header.addLayout(texts, 1)
         buttons = QHBoxLayout()
         buttons.setSpacing(8)
         buttons.addWidget(self.changes_button)
@@ -63,10 +75,8 @@ class UpdateCard(Flyout):
         buttons.addStretch(1)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 12, 14, 12)
-        layout.setSpacing(2)
-        layout.addWidget(self._title)
-        layout.addWidget(self._detail)
-        layout.addSpacing(10)
+        layout.setSpacing(12)
+        layout.addLayout(header)
         layout.addLayout(buttons)
         self.setFixedWidth(_WIDTH)
 
