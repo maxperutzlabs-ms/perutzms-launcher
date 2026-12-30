@@ -7,8 +7,8 @@ import time
 from enum import Enum, auto
 
 from PySide6.QtCore import QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QPainter, QPaintEvent, QPen
-from PySide6.QtWidgets import QToolButton, QWidget
+from PySide6.QtGui import QColor, QContextMenuEvent, QPainter, QPaintEvent, QPen
+from PySide6.QtWidgets import QMenu, QToolButton, QWidget
 
 from perutzms_launcher.system import animations_enabled
 from perutzms_launcher.ui.colors import current_colors
@@ -41,6 +41,9 @@ class ApplicationButton(QToolButton):
     button by a new one. If the user has switched off animations in Windows, the
     line is closed and stands still.
 
+    A right-click opens a menu with the actions of the button. The menu closes
+    when the button is deleted.
+
     Args:
         parent: The strip.
 
@@ -52,6 +55,7 @@ class ApplicationButton(QToolButton):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.activity: Activity | None = None
+        self._menu = QMenu(self)
         self._frame_timer = QTimer(self)
         self._frame_timer.setInterval(_FRAME_INTERVAL)
         self._frame_timer.timeout.connect(self.update)
@@ -70,6 +74,12 @@ class ApplicationButton(QToolButton):
         else:
             self._frame_timer.stop()
         self.update()
+
+    def contextMenuEvent(self, event: QContextMenuEvent) -> None:  # noqa: N802
+        # Not Qt's ActionsContextMenu: it crashes if the button is deleted while
+        # its menu is open, which happens when a refresh replaces the buttons.
+        self._menu.addActions(self.actions())
+        self._menu.popup(event.globalPos())
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
         super().paintEvent(event)

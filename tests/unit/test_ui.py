@@ -1031,6 +1031,26 @@ class TestApplicationActions:
 
         assert [action.text() for action in button.actions()] == entries
 
+    def test_open_menu_closes_when_a_refresh_replaces_the_buttons(
+        self, qt_application, fake_installed, refreshed
+    ) -> None:
+        fake_installed(tool("rawtrace-qc", ("gui",)))
+        button = refreshed().application_buttons[0]
+        position = QtCore.QPoint(3, 3)
+        event = QtGui.QContextMenuEvent(QtGui.QContextMenuEvent.Reason.Mouse, position, button.mapToGlobal(position))
+
+        qt_application.sendEvent(button, event)
+        qt_application.activePopupWidget().close()
+        qt_application.sendEvent(button, event)
+        menu = qt_application.activePopupWidget()
+        assert menu.actions() == button.actions()
+        assert menu.actions()[0].defaultWidget().isVisibleTo(menu)
+        refreshed()
+        QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+
+        assert not shiboken6.isValid(menu)
+        assert qt_application.activePopupWidget() is None
+
     def test_tool_texts_are_shown_as_plain_text(self, fake_installed, refreshed, user_config_directory) -> None:
         definitions = user_config_directory / "definitions"
         definitions.mkdir(parents=True)

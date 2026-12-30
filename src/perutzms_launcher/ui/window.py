@@ -1495,7 +1495,6 @@ class StripWindow(QWidget):
         button.setAutoRaise(True)
         button.setStyleSheet(_NO_MENU_INDICATOR)
         button.clicked.connect(partial(self._click, application))
-        button.setContextMenuPolicy(Qt.ContextMenuPolicy.ActionsContextMenu)
         self._add_menu_entries(button, application)
         return button
 

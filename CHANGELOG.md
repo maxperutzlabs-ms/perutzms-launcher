@@ -25,6 +25,7 @@
 - If a tool stops with an error within a minute after its start, the launcher now says so and offers "Show output". It used to notice only errors in the first 3 seconds, so a large tool that failed later disappeared without a message.
 - Messages now say where to report a problem: they name the section [Report a problem](https://github.com/maxperutzlabs-ms/perutzms-launcher#report-a-problem) of the documentation or the launcher's issues on GitHub. They used to ask you to send the log file to the facility, without saying how. If a private git repository cannot be reached, the message now names the instructions for setting up the sign-in. The buttons "Report a problem" and "Open instructions" of these messages open the pages in your web browser, and "Get Git" and "Get uv" do so in messages that ask you to install Git or uv.
 - The launcher now starts even if a failed update of the launcher damaged the information about its own version. After such an update, a message says that the installation is damaged and gives the command to repair it.
+- The launcher no longer crashes when it finishes a check while the right-click menu of a tool is open. The menu closes instead.
 - Screen readers can now name the buttons of the strip: the tools, the notices at its end and the menu button. They had only icons or a symbol.
 
 ## [0.4.0] - 2026-12-30
