@@ -55,6 +55,7 @@ from perutzms_launcher.errors import (
     DefaultConfigurationError,
     LauncherError,
     LaunchError,
+    SettingsError,
     UvTimeoutError,
 )
 from perutzms_launcher.installed import InstalledTool
@@ -69,6 +70,7 @@ from perutzms_launcher.settings import (
     Placement,
     Settings,
     follow_shipped_address,
+    load_settings,
     save_settings,
 )
 from perutzms_launcher.strip import (
@@ -259,6 +261,7 @@ class StripWindow(QWidget):
         super().__init__(None)
         self.setWindowTitle(TITLE)
         self._settings = Settings() if settings is None else settings
+        self._settings_problem_shown = False
         self._state: StripState | None = None
         self.application_buttons: list[QToolButton] = []
         self.processes: list[subprocess.Popen[Any]] = []
@@ -442,7 +445,7 @@ class StripWindow(QWidget):
         self._settings = replace(self._settings, placement=placement)
         visible = self.isVisible()
         self._apply_placement(show=visible)
-        save_settings(self._settings)
+        self._save_settings()
 
     def choose_behaviour(self, behaviour: Behaviour) -> None:
         """Change how the strip behaves relative to other windows, and save it.
@@ -455,7 +458,7 @@ class StripWindow(QWidget):
         self._settings = replace(self._settings, behaviour=behaviour)
         visible = self.isVisible()
         self._apply_placement(show=visible)
-        save_settings(self._settings)
+        self._save_settings()
 
     def choose_screen(self, screen: QScreen) -> None:
         """Show the strip on another screen, and save it in the settings.
@@ -464,11 +467,13 @@ class StripWindow(QWidget):
             screen: Screen to show the strip on.
         """
         screen_id = _screen_id(screen)
-        if screen_id and screen_id != self._settings.screen:
+        changed = bool(screen_id) and screen_id != self._settings.screen
+        if changed:
             self._settings = replace(self._settings, screen=screen_id)
-            save_settings(self._settings)
         self._move_to_screen(screen)
         self._update_screen_menu()
+        if changed:
+            self._save_settings()
 
     def check_shipped_address(self) -> None:
         """Follow a new shipped address of the default configuration.
@@ -479,7 +484,10 @@ class StripWindow(QWidget):
         address. Only the address changes, not the default configuration in
         use. Call it before the first refresh.
         """
-        self._settings, ask_user = follow_shipped_address(self._settings)
+        settings, ask_user = follow_shipped_address(self._settings)
+        if settings != self._settings:
+            self._settings = settings
+            self._save_settings()
         if not ask_user:
             return
         self._asking_for_address = True
@@ -874,6 +882,19 @@ class StripWindow(QWidget):
         self._quit_confirmed = True
         QApplication.quit()
 
+    def _save_settings(self) -> None:
+        try:
+            save_settings(self._settings)
+        except SettingsError as error:
+            if self._settings_problem_shown:
+                return
+            self._settings_problem_shown = True
+            show_message(
+                self,
+                TITLE,
+                f"{error} Your changes apply only until the launcher closes.",
+            )
+
     def _busy(self) -> bool:
         return (
             self._refreshing
@@ -929,10 +950,6 @@ class StripWindow(QWidget):
         )
 
     def _show_updates(self, check: UpdateCheck) -> None:
-        if check.configuration_applied:
-            self._settings = self._settings.with_default_configuration_address(
-                self._settings.default_configuration_address_in_use
-            )
         self._known = strip.known_updates(self._known, check)
         self._checked_at = datetime.now()
         update = self._launcher_update()
@@ -1017,6 +1034,11 @@ class StripWindow(QWidget):
         try:
             self._settings = accept_default_configuration(download, self._settings)
         except DefaultConfigurationError as error:
+            # The address may be saved although the list could not be stored.
+            if load_settings().default_configuration_address == download.address:
+                self._settings = self._settings.with_default_configuration_address(
+                    download.address
+                )
             show_message(self, TITLE, str(error))
             return
         known = None if self._known is None else self._known.configuration
@@ -1064,7 +1086,7 @@ class StripWindow(QWidget):
             self._settings = self._settings.with_default_configuration_address(
                 DEFAULT_CONFIGURATION_ADDRESS
             )
-            save_settings(self._settings)
+            self._save_settings()
         self._asking_for_address = False
         self._start_due_check()
 

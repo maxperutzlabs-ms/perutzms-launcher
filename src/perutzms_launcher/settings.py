@@ -19,6 +19,8 @@ import tomli_w
 
 from perutzms_launcher import system
 from perutzms_launcher.definitions import is_url
+from perutzms_launcher.errors import SettingsError
+from perutzms_launcher.files import replace_file
 
 _FILE_NAME = "settings.toml"
 
@@ -176,12 +178,15 @@ def load_settings() -> Settings:
 def save_settings(settings: Settings) -> None:
     """Write the settings file, and create its folder if needed.
 
-    Keys that the file held but the launcher does not know are dropped. A file
-    that cannot be written is logged, and the settings apply until the launcher
-    quits.
+    Keys that the file held but the launcher does not know are dropped. The file
+    is replaced at once, so that a crash cannot leave half of it.
 
     Args:
         settings: The settings to write.
+
+    Raises:
+        SettingsError: If the file cannot be written. The old file stays as it
+            is.
     """
     path = _settings_path()
     data = {
@@ -195,10 +200,13 @@ def save_settings(settings: Settings) -> None:
     if settings.screen is not None:
         data["screen"] = settings.screen
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(tomli_w.dumps(data), encoding="utf-8")
-    except OSError:
+        replace_file(path, tomli_w.dumps(data).encode("utf-8"))
+    except OSError as error:
         _logger.warning("Settings file %s cannot be written", path, exc_info=True)
+        raise SettingsError(
+            f"The launcher's settings cannot be saved in '{path}'. Check that you "
+            "have access to the folder and that the file is not write-protected."
+        ) from error
 
 
 def follow_shipped_address(settings: Settings) -> tuple[Settings, bool]:
@@ -208,7 +216,7 @@ def follow_shipped_address(settings: Settings) -> tuple[Settings, bool]:
     written, or the new one, is not a choice of the user's own: it becomes the
     new address. Another address stays, and the caller asks the user whether to
     switch. Either way, the new shipped address is kept, so that the user is
-    asked once per new address. The settings are saved if they change.
+    asked once per new address. The caller saves the settings if they changed.
 
     Args:
         settings: The settings as read from the file.
@@ -237,7 +245,6 @@ def follow_shipped_address(settings: Settings) -> tuple[Settings, bool]:
     settings = settings.with_default_configuration_address(
         address if own else DEFAULT_CONFIGURATION_ADDRESS
     )
-    save_settings(settings)
     return settings, own
 
 

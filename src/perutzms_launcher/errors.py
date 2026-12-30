@@ -41,6 +41,10 @@ class DefaultConfigurationError(LauncherError):
     """
 
 
+class SettingsError(LauncherError):
+    """Raise when the settings of the launcher cannot be saved."""
+
+
 class UvNotFoundError(LauncherError):
     """Raise when the `uv` program is not installed or cannot be found."""
 

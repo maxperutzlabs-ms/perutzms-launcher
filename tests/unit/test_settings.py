@@ -6,6 +6,7 @@ import logging
 from pathlib import Path
 
 import pytest
+from perutzms_launcher.errors import SettingsError
 from perutzms_launcher.settings import (
     DEFAULT_CONFIGURATION_ADDRESS,
     Behaviour,
@@ -91,13 +92,22 @@ class TestSaveSettings:
 
         assert settings_file.read_text(encoding="utf-8") == 'placement = "window"\nbehaviour = "normal"\n'
 
-    def test_file_that_cannot_be_written_is_logged(self, settings_file: Path, caplog: pytest.LogCaptureFixture) -> None:
-        settings_file.mkdir(parents=True)
+    def test_failed_write_raises_is_logged_and_keeps_the_old_file(
+        self, settings_file: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        def replace(self: Path, target: Path) -> Path:
+            raise PermissionError("write-protected")
 
-        with caplog.at_level(logging.WARNING, logger="perutzms_launcher"):
-            save_settings(Settings(placement=Placement.BOTTOM))
+        old = Settings(placement=Placement.BOTTOM)
+        save_settings(old)
+        monkeypatch.setattr(Path, "replace", replace)
+
+        with caplog.at_level(logging.WARNING, logger="perutzms_launcher"), pytest.raises(SettingsError):
+            save_settings(Settings(placement=Placement.WINDOW))
 
         assert [record.levelno for record in caplog.records] == [logging.WARNING]
+        assert load_settings() == old
+        assert list(settings_file.parent.iterdir()) == [settings_file]
 
 
 OLD_DEFAULT = "https://example.org/old/default_configuration.toml"
@@ -127,11 +137,9 @@ class TestFollowShippedAddress:
         ids=["no-address", "no-shipped-address", "old-default", "new-default", "own-address"],
     )
     def test_switches_from_the_old_default_and_asks_once_for_an_own_address(
-        self, settings_file: Path, address: str | None, shipped: str | None, expected: Settings, ask: bool
+        self, address: str | None, shipped: str | None, expected: Settings, ask: bool
     ) -> None:
         settings = Settings(default_configuration_address=address, shipped_configuration_address=shipped)
-        save_settings(settings)
 
-        assert follow_shipped_address(load_settings()) == (expected, ask)
-        assert load_settings() == expected
+        assert follow_shipped_address(settings) == (expected, ask)
         assert follow_shipped_address(expected) == (expected, False)

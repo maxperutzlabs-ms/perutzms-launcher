@@ -244,3 +244,38 @@ class TestAcceptDefaultConfiguration:
         assert load_settings() == settings
         assert accepted_default_configuration_path().read_bytes() == content
         assert list(load_configuration().packages) == ["my-tool"]
+
+    def test_address_that_cannot_be_saved_keeps_the_list_in_use(
+        self, serve: Callable[..., list[str]], user_config_directory: Path
+    ) -> None:
+        serve(MY_TOOL.encode())
+        download = download_default_configuration(ADDRESS)
+        (user_config_directory / "settings.toml").mkdir(parents=True)
+
+        with pytest.raises(DefaultConfigurationError):
+            accept_default_configuration(download, Settings())
+
+        assert not accepted_default_configuration_path().exists()
+
+    @pytest.mark.parametrize("address", [ADDRESS, None], ids=["own-address", "shipped-address"])
+    def test_same_address_does_not_need_the_settings_file(
+        self, serve: Callable[..., list[str]], user_config_directory: Path, address: str | None
+    ) -> None:
+        serve(MY_TOOL.encode())
+        settings = Settings(default_configuration_address=address)
+        download = download_default_configuration(settings.default_configuration_address_in_use)
+        (user_config_directory / "settings.toml").mkdir(parents=True)
+
+        assert accept_default_configuration(download, settings) == settings
+
+        assert accepted_default_configuration_path().read_bytes() == MY_TOOL.encode()
+
+    def test_address_is_saved_before_a_list_that_cannot_be_stored(self, serve: Callable[..., list[str]]) -> None:
+        serve(MY_TOOL.encode())
+        download = download_default_configuration(ADDRESS)
+        accepted_default_configuration_path().mkdir(parents=True)
+
+        with pytest.raises(DefaultConfigurationError):
+            accept_default_configuration(download, Settings())
+
+        assert load_settings().default_configuration_address == ADDRESS

@@ -794,6 +794,17 @@ class TestStripWindow:
         shiboken6.delete(window)
 
 
+class TestSettingsNotSaved:
+    def test_changes_apply_and_the_message_is_shown_once(self, window, user_config_directory: Path) -> None:
+        (user_config_directory / "settings.toml").mkdir(parents=True)
+
+        window.placement_actions[Placement.BOTTOM].trigger()
+        window.behaviour_actions[Behaviour.ON_TOP].trigger()
+
+        assert window._settings == Settings(Placement.BOTTOM, behaviour=Behaviour.ON_TOP)
+        assert ["settings.toml" in text for text in message_texts(window)] == [True]
+
+
 class TestApplicationActions:
     @pytest.mark.parametrize(
         ("tools", "error", "index", "launched", "information"),
@@ -1424,7 +1435,7 @@ class TestToolUpdates:
         assert not window.check_status_action.isEnabled()
         assert window.check_status_action.text().startswith("Update check failed")
 
-    def test_configuration_applied_by_the_check_refreshes_once_and_keeps_its_address(
+    def test_configuration_applied_by_the_check_refreshes_once(
         self, fake_installed, fake_update, refreshed, monkeypatch
     ) -> None:
         fake_installed()
@@ -1438,13 +1449,9 @@ class TestToolUpdates:
             return refresh()
 
         monkeypatch.setattr(strip, "refresh", counted_refresh)
-        window = refreshed()
+        refreshed()
 
         assert (len(refreshes), len(calls)) == (2, 1)
-        window.choose_placement(Placement.BOTTOM)
-        assert load_settings() == Settings(
-            Placement.BOTTOM, DEFAULT_CONFIGURATION_ADDRESS, DEFAULT_CONFIGURATION_ADDRESS
-        )
 
     def test_update_of_a_package_following_tags_applies_its_definition(
         self, fake_installed, refreshed, user_config_directory
@@ -1756,6 +1763,21 @@ class TestDefaultConfiguration:
         assert names == (["Demo", "Demo CLI"] if accept else ["RawTrace QC", "XlsxPress"])
         assert load_settings().default_configuration_address == (NEW_CONFIGURATION.address if accept else None)
         assert len(calls) == 1
+
+    def test_address_saved_with_a_list_that_cannot_be_stored_survives_later_changes(
+        self, fake_installed, fake_update, refreshed
+    ) -> None:
+        fake_installed()
+        fake_update[1]["configuration"] = NEW_CONFIGURATION
+        window = refreshed()
+        accepted_default_configuration_path().mkdir(parents=True)
+
+        window.configuration_notice.click()
+        answer(changes_dialog(window).findChild(QtWidgets.QDialogButtonBox), "Accept")
+        window.choose_placement(Placement.BOTTOM)
+
+        assert len(message_texts(window)) == 1
+        assert load_settings() == Settings(Placement.BOTTOM, NEW_CONFIGURATION.address, DEFAULT_CONFIGURATION_ADDRESS)
 
     def test_accepting_while_a_check_started_is_refused(
         self, qt_application, fake_installed, fake_update, refreshed

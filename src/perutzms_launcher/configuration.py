@@ -27,7 +27,9 @@ from perutzms_launcher.errors import (
     TRY_AGAIN,
     DefaultConfigurationError,
     DefinitionError,
+    SettingsError,
 )
+from perutzms_launcher.files import replace_file
 from perutzms_launcher.merge import (
     Configuration,
     ConfigurationChanges,
@@ -173,25 +175,36 @@ def accept_default_configuration(
 ) -> Settings:
     """Store a downloaded default configuration, and its address in the settings.
 
-    The stored file applies from the next time the configuration is loaded. The
-    file is replaced at once, so that a crash cannot leave half of it.
+    The stored file applies from the next time the configuration is loaded.
+
+    The settings are saved only if the download comes from another address than
+    the one in use. They are saved first: if the file then cannot be stored, a
+    later start of the launcher downloads it again from the new address. The
+    other way round, it would offer the old list of tools again.
 
     Args:
         download: The download to store, as it is.
         settings: The settings in use.
 
     Returns:
-        The settings in use with the address of the download, as saved.
+        The settings in use with the address of the download.
 
     Raises:
-        DefaultConfigurationError: If the file cannot be stored.
+        DefaultConfigurationError: If the address or the file cannot be stored.
+            The default configuration in use stays as it is.
     """
+    if download.address != settings.default_configuration_address_in_use:
+        settings = settings.with_default_configuration_address(download.address)
+        try:
+            save_settings(settings)
+        except SettingsError as error:
+            raise DefaultConfigurationError(
+                "The launcher keeps the list of tools that it has, because the "
+                f"address of the new list cannot be saved. {error}"
+            ) from error
     path = accepted_default_configuration_path()
-    temporary = path.with_name(f"{path.name}.tmp")
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temporary.write_bytes(download.content)
-        temporary.replace(path)
+        replace_file(path, download.content)
     except OSError as error:
         _logger.warning("Default configuration not stored in %s", path, exc_info=True)
         raise DefaultConfigurationError(
@@ -199,8 +212,6 @@ def accept_default_configuration(
             f"that you have access to the folder. {TRY_AGAIN}"
         ) from error
     _logger.info("Default configuration from %s accepted", download.address)
-    settings = settings.with_default_configuration_address(download.address)
-    save_settings(settings)
     return settings
 
 
