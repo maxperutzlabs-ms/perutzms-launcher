@@ -21,7 +21,6 @@ from packaging.version import Version
 from perutzms_launcher import git
 from perutzms_launcher.configuration import (
     DownloadedConfiguration,
-    accept_default_configuration,
     download_default_configuration,
 )
 from perutzms_launcher.definitions import PackageDefinition, Source
@@ -38,7 +37,6 @@ from perutzms_launcher.installed import (
 )
 from perutzms_launcher.reconcile import PackageState, PackageStatus
 from perutzms_launcher.self_update import find_update
-from perutzms_launcher.settings import load_settings
 
 _VERB = "checked for updates"
 
@@ -91,11 +89,9 @@ class UpdateCheck:
         launcher: The installed launcher if a newer version of it is available,
             as `self_update.find_update()` returns it, otherwise None.
         launcher_failed: Whether the check for a newer launcher failed.
-        configuration: A new default configuration that waits for the user's
-            confirmation, otherwise None.
-        configuration_applied: Whether a new default configuration that needs
-            no confirmation was saved. It applies from the next refresh.
-        configuration_failed: Whether downloading or saving the default
+        configuration: A new default configuration that is not accepted yet,
+            otherwise None.
+        configuration_failed: Whether downloading or accepting the default
             configuration failed.
     """
 
@@ -104,7 +100,6 @@ class UpdateCheck:
     launcher: InstalledTool | None
     launcher_failed: bool
     configuration: DownloadedConfiguration | None = None
-    configuration_applied: bool = False
     configuration_failed: bool = False
 
 
@@ -125,8 +120,8 @@ def check_for_updates(
     the same host fail without asking git, so that a network that drops
     connections silently does not add a timeout per package.
 
-    A new default configuration that needs no confirmation is accepted at once,
-    also when `uv` is missing; one that needs a confirmation is only returned.
+    A new default configuration is only returned, also when `uv` is missing. The
+    caller accepts it, at once if it needs no confirmation.
 
     Args:
         statuses: The configured packages with their state.
@@ -189,20 +184,11 @@ def check_for_updates(
         launcher_failed=outdated is None,
     )
     try:
-        return _check_default_configuration(check, configuration_address)
+        download = download_default_configuration(configuration_address)
     except DefaultConfigurationError as error:
         _logger.warning("The check of the default configuration failed: %s", error)
         return replace(check, configuration_failed=True)
-
-
-def _check_default_configuration(check: UpdateCheck, address: str) -> UpdateCheck:
-    download = download_default_configuration(address)
-    if not download.is_new:
-        return check
-    if download.changes.needs_confirmation:
-        return replace(check, configuration=download)
-    accept_default_configuration(download, load_settings())
-    return replace(check, configuration_applied=True)
+    return replace(check, configuration=download if download.is_new else None)
 
 
 def _newer_tag(package: PackageDefinition, url: str, tool: InstalledTool) -> str | None:

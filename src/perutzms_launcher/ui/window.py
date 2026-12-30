@@ -236,8 +236,8 @@ class StripWindow(QWidget):
     stays. The top of the menu says when updates were last checked, and
     "Update all" updates every package with an update, one after another, as one
     operation. A new default configuration applies after a refresh: the strip
-    refreshes after a check that applied one directly, and after the user
-    accepted one.
+    refreshes after it accepted one that needs no confirmation, and after the
+    user accepted one.
 
     If a refresh cannot read the installed tools, the applications whose programs
     are known can still be started. After a timeout of `uv`, for example because
@@ -954,6 +954,7 @@ class StripWindow(QWidget):
         )
 
     def _show_updates(self, check: UpdateCheck) -> None:
+        check, configuration_applied = self._apply_configuration(check)
         self._known = strip.known_updates(self._known, check)
         self._checked_at = datetime.now()
         update = self._launcher_update()
@@ -968,8 +969,19 @@ class StripWindow(QWidget):
             self._show_applications(self._state)
         self._checking = False
         self._update_availability()
-        if check.configuration_applied:
+        if configuration_applied:
             self.refresh()
+
+    def _apply_configuration(self, check: UpdateCheck) -> tuple[UpdateCheck, bool]:
+        download = check.configuration
+        if download is None or download.changes.needs_confirmation:
+            return check, False
+        check = replace(check, configuration=None)
+        try:
+            self._settings = accept_default_configuration(download, self._settings)
+        except DefaultConfigurationError:
+            return replace(check, configuration_failed=True), False
+        return check, True
 
     def _update_check_failed(self, error: Exception) -> None:
         self._checking = False

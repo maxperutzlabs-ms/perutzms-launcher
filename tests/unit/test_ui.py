@@ -144,7 +144,6 @@ def fake_update(monkeypatch: pytest.MonkeyPatch):
             launcher=outcome.get("launcher"),
             launcher_failed=outcome.get("launcher_failed", False),
             configuration=outcome.get("configuration"),
-            configuration_applied=outcome.get("configuration_applied", False),
             configuration_failed=outcome.get("configuration_failed", False),
         )
 
@@ -1544,24 +1543,6 @@ class TestToolUpdates:
         assert not window.check_status_action.isEnabled()
         assert window.check_status_action.text().startswith("Update check failed")
 
-    def test_configuration_applied_by_the_check_refreshes_once(
-        self, fake_installed, fake_update, refreshed, monkeypatch
-    ) -> None:
-        fake_installed()
-        calls, outcome = fake_update
-        outcome["configuration_applied"] = True
-        refreshes = []
-        refresh = strip.refresh
-
-        def counted_refresh() -> strip.StripState:
-            refreshes.append(True)
-            return refresh()
-
-        monkeypatch.setattr(strip, "refresh", counted_refresh)
-        refreshed()
-
-        assert (len(refreshes), len(calls)) == (2, 1)
-
     def test_update_of_a_package_following_tags_applies_its_definition(
         self, fake_installed, refreshed, user_config_directory
     ) -> None:
@@ -1830,6 +1811,9 @@ NEW_CONFIGURATION = DownloadedConfiguration(
 )
 
 
+NAMES_CHANGED = replace(NEW_CONFIGURATION, changes=ConfigurationChanges(False, ("Changed.",)))
+
+
 def changes_dialog(window: StripWindow) -> QtWidgets.QDialog:
     [dialog] = [
         dialog
@@ -1928,6 +1912,39 @@ class TestDefaultConfiguration:
         wait_until(qt_application, lambda: len(checks) == 3 and window.refresh_action.isEnabled())
 
         assert window.configuration_notice.isVisibleTo(window)
+
+    def test_change_without_confirmation_is_accepted_with_the_settings_changed_during_the_check(
+        self, qt_application, fake_installed, fake_update, window
+    ) -> None:
+        fake_installed()
+        checks, outcome = fake_update
+        release = threading.Event()
+        outcome.update(configuration=NAMES_CHANGED, wait=release)
+        window.refresh()
+        wait_until(qt_application, lambda: len(checks) == 1)
+
+        window.choose_placement(Placement.BOTTOM)
+        release.set()
+        wait_until(qt_application, window.refresh_action.isEnabled)
+
+        settings = load_settings()
+        assert (settings.placement, settings.default_configuration_address) == (Placement.BOTTOM, NAMES_CHANGED.address)
+        assert [button.toolTip().splitlines()[0] for button in window.application_buttons] == ["Demo", "Demo CLI"]
+        assert not window.configuration_notice.isVisibleTo(window)
+        assert len(checks) == 1
+
+    def test_change_without_confirmation_that_cannot_be_stored_fails_the_check(
+        self, fake_installed, fake_update, refreshed
+    ) -> None:
+        fake_installed()
+        fake_update[1]["configuration"] = NAMES_CHANGED
+        accepted_default_configuration_path().mkdir(parents=True)
+
+        window = refreshed()
+        window.menu.aboutToShow.emit()
+
+        assert window.check_status_action.text().startswith("Update check failed")
+        assert message_texts(window) == []
 
 
 OTHER_ADDRESS = "https://example.org/other.toml"

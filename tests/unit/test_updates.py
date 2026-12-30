@@ -20,7 +20,6 @@ from perutzms_launcher.installed import (
 )
 from perutzms_launcher.merge import ConfigurationChanges
 from perutzms_launcher.reconcile import PackageState, PackageStatus
-from perutzms_launcher.settings import load_settings
 from perutzms_launcher.updates import PackageUpdate, UpdateCheck, check_for_updates
 
 ADDRESS = "https://example.org/default_configuration.toml"
@@ -209,10 +208,10 @@ class TestCheckForUpdates:
                 downloaded(needs_confirmation=True),
                 UpdateCheck({}, (), None, True, configuration=downloaded(needs_confirmation=True)),
             ),
-            (downloaded(), UpdateCheck({}, (), None, True, configuration_applied=True)),
+            (downloaded(), UpdateCheck({}, (), None, True, configuration=downloaded())),
             (DefaultConfigurationError("failed"), UpdateCheck({}, (), None, True, configuration_failed=True)),
         ],
-        ids=["same", "needs-confirmation", "applies-directly", "failed"],
+        ids=["same", "needs-confirmation", "needs-no-confirmation", "failed"],
     )
     def test_checks_the_default_configuration_also_without_uv(
         self, fake_outdated, default_configuration_download, download, expected
@@ -223,11 +222,7 @@ class TestCheckForUpdates:
         check = check_for_updates([], ADDRESS)
 
         assert check == expected
-        stored = accepted_default_configuration_path()
-        assert stored.is_file() == expected.configuration_applied
-        if expected.configuration_applied:
-            assert stored.read_bytes() == CONTENT
-            assert load_settings().default_configuration_address == ADDRESS
+        assert not accepted_default_configuration_path().exists()
 
 
 class TestPackageUpdate:
