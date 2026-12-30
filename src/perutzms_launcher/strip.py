@@ -144,8 +144,8 @@ def refresh() -> StripState:
     Hidden applications are left out of the strip, but their package is still
     reconciled. If `uv` is missing or fails, the configuration is still shown,
     and only the information and documentation actions are available. If only the
-    format of `uv`'s list is unknown, the applications whose program can be found
-    in it can also be launched.
+    format of `uv`'s list is unknown, the applications whose program is named in it
+    and still exists can also be launched.
 
     Returns:
         What the strip shows.
@@ -207,7 +207,9 @@ def with_known_programs(previous: StripState | None, state: StripState) -> Strip
     """Keep applications startable after a refresh that could not ask `uv`.
 
     An application whose programs are unknown gets those of its package from the
-    strip before the refresh, only for starting it. Its state stays unknown.
+    strip before the refresh, only for starting it. Its state stays unknown. A
+    program that no longer exists, for example after an uninstall, is not offered
+    for starting.
 
     Args:
         previous: The strip before the refresh, or None at the first refresh.
@@ -464,8 +466,10 @@ def _click(
         return Action.REINSTALL
     if application.entry_point is None:
         return Action.INFORMATION
-    if state is None and application.entry_point not in executables:
-        return Action.INFORMATION
+    if state is None:
+        executable = executables.get(application.entry_point)
+        if executable is None or not executable.is_file():
+            return Action.INFORMATION
     return Action.LAUNCH
 
 

@@ -60,6 +60,21 @@ class TestLaunch:
         assert "it broke" in output_path.read_text(encoding="utf-8")
         assert "  last output:\n    it broke" in caplog.records[-1].getMessage()
 
+    @pytest.mark.parametrize("blocked", ["folder", "file"])
+    def test_starts_the_application_without_a_usable_output_file(
+        self, python_app: dict[str, Path], tmp_path: Path, user_log_directory: Path, blocked: str
+    ) -> None:
+        (tmp_path / "sitecustomize.py").write_text("import os\nprint('it broke', flush=True)\nos._exit(3)\n")
+        if blocked == "folder":
+            user_log_directory.write_text("")
+        else:
+            (user_log_directory / "applications" / "demo-app.log").mkdir(parents=True)
+
+        with pytest.raises(LaunchError, match="right after it started") as error_info:
+            launch(application(), "demo-tool", python_app, early_exit_timeout=20)
+
+        assert error_info.value.output_path is None
+
     def test_returns_an_application_that_keeps_running(self, python_app: dict[str, Path], tmp_path: Path) -> None:
         (tmp_path / "sitecustomize.py").write_text("import time\ntime.sleep(10)\n")
 

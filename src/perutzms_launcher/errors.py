@@ -145,11 +145,11 @@ class LaunchError(LauncherError):
     Args:
         message: Message for the user.
         output_path: File with the output of the application, or None if it did
-            not start.
+            not start or its output was not saved.
 
     Attributes:
         output_path: File with the output of the application, or None if it did
-            not start.
+            not start or its output was not saved.
     """
 
     def __init__(self, message: str, *, output_path: Path | None) -> None:

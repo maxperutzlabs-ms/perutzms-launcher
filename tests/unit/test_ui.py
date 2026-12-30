@@ -980,8 +980,10 @@ def answer(box: QtWidgets.QMessageBox | QtWidgets.QDialogButtonBox, text: str) -
 
 class TestUvTimeout:
     @pytest.fixture
-    def timed_out(self, fake_installed, refreshed) -> StripWindow:
-        installed = replace(tool("rawtrace-qc", ("gui",)), executables={"rawtrace-qc-gui": Path("rawtrace-qc-gui.exe")})
+    def timed_out(self, fake_installed, refreshed, tmp_path) -> StripWindow:
+        program = tmp_path / "rawtrace-qc-gui.exe"
+        program.touch()
+        installed = replace(tool("rawtrace-qc", ("gui",)), executables={"rawtrace-qc-gui": program})
         fake_installed(installed)
         refreshed()
         fake_installed(error=UV_TIMEOUT)
@@ -1380,6 +1382,30 @@ class TestSelfUpdate:
         assert started == [outcome["launcher"]]
         assert quits == ([True] if error is None else [])
         assert ("could not start" in message_texts(window)) is (error is not None)
+
+    def test_update_accepted_while_a_check_started_is_refused(
+        self, qt_application, fake_installed, fake_update, refreshed, monkeypatch
+    ) -> None:
+        fake_installed()
+        checks, outcome = fake_update
+        outcome["launcher"] = launcher_update()
+        started: list[InstalledTool] = []
+        monkeypatch.setattr("perutzms_launcher.ui.window.start_update", started.append)
+        monkeypatch.setattr("perutzms_launcher.ui.window.download_new_entries", lambda _running, _offered: "")
+        window = refreshed()
+        window.update_notice.click()
+        confirmation = changes_dialog(window).findChild(QtWidgets.QDialogButtonBox)
+        release = threading.Event()
+        outcome["wait"] = release
+        window._check_timer.timeout.emit()
+        wait_until(qt_application, lambda: len(checks) == 2)
+
+        answer(confirmation, "Update")
+
+        assert "busy" in question(window).text()
+        release.set()
+        wait_until(qt_application, window.refresh_action.isEnabled)
+        assert started == []
 
     @pytest.mark.parametrize(
         ("content", "expected", "links"),

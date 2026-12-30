@@ -6,7 +6,7 @@ import logging
 import subprocess
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 from perutzms_launcher import logs, system
 from perutzms_launcher.definitions import ApplicationDefinition
@@ -31,7 +31,8 @@ def launch(
 
     The application starts without a console window and keeps running when the
     launcher exits. Its output goes to a file per application in the launcher's
-    log directory, which each launch overwrites. The call waits up to
+    log directory, which each launch overwrites. If that file cannot be opened, the
+    application starts without it and its output is lost. The call waits up to
     `early_exit_timeout` seconds: an application that stops with an error within
     that time failed.
 
@@ -77,17 +78,16 @@ def launch(
     output_path = (
         system.user_log_directory() / "applications" / f"{application.entry_point}.log"
     )
-    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output = _open_output(output_path)
     _logger.info("Launching %s from %s", application.entry_point, executable)
     try:
-        with output_path.open("wb") as output:
-            process = subprocess.Popen(
-                [str(executable)],
-                stdin=subprocess.DEVNULL,
-                stdout=output,
-                stderr=subprocess.STDOUT,
-                creationflags=system.hidden_process_flags(),
-            )
+        process = subprocess.Popen(
+            [str(executable)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL if output is None else output,
+            stderr=subprocess.STDOUT,
+            creationflags=system.hidden_process_flags(),
+        )
     except OSError as error:
         _logger.warning("%s could not be started: %s", executable, error)
         raise LaunchError(
@@ -95,6 +95,9 @@ def launch(
             "try again.",
             output_path=None,
         ) from error
+    finally:
+        if output is not None:
+            output.close()
 
     try:
         returncode = process.wait(timeout=early_exit_timeout)
@@ -105,15 +108,24 @@ def launch(
             "%s",
             logs.format_entry(
                 f"{application.entry_point} stopped with exit code {returncode}",
-                ("last output", _read_tail(output_path)),
+                ("last output", "" if output is None else _read_tail(output_path)),
             ),
         )
         raise LaunchError(
             f"{application.name} stopped with an error right after it started. "
             f"{TRY_AGAIN}",
-            output_path=output_path,
+            output_path=None if output is None else output_path,
         )
     return process
+
+
+def _open_output(path: Path) -> IO[bytes] | None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return path.open("wb")
+    except OSError:
+        _logger.warning("Could not open the output file %s", path, exc_info=True)
+        return None
 
 
 def _read_tail(path: Path) -> str:

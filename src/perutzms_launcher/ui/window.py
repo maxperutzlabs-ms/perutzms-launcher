@@ -1025,8 +1025,11 @@ class StripWindow(QWidget):
         )
 
     def _start_self_update(self) -> None:
+        # A check for updates may have started while the confirmation was open.
+        if self._refuse_while_busy(TITLE):
+            return
         update = self._launcher_update()
-        if update is None or self._busy():
+        if update is None:
             return
         try:
             start_update(update)

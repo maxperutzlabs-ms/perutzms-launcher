@@ -67,6 +67,17 @@ def demo_definition(user_config_directory: Path) -> None:
 
 
 @pytest.fixture
+def program_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Create the programs of `tool()`, whose paths are relative, and return their folder."""
+    monkeypatch.chdir(tmp_path)
+    folder = tmp_path / "bin"
+    folder.mkdir()
+    for name in ("demo-tool", "rawtrace-qc"):
+        (folder / f"{name}.exe").touch()
+    return folder
+
+
+@pytest.fixture
 def git_definition(user_config_directory: Path):
     def write(tag: str | None) -> None:
         text = DEMO_DEFINITION.replace('source = "pypi"', f'source = "git"\nurl = "{GIT_URL}"')
@@ -208,7 +219,9 @@ class TestRefresh:
         assert state.packages == ()
         assert state.autostart_executable is None
 
-    def test_unreadable_list_keeps_only_applications_with_a_readable_program_startable(self, fake_installed) -> None:
+    def test_unreadable_list_keeps_only_applications_with_a_readable_program_startable(
+        self, fake_installed, program_files
+    ) -> None:
         stdout = "Demo_Tool 1.0 {new format}\n- demo-tool (bin/demo-tool.exe)\n"
         fake_installed(error=UnreadableToolListError("?", command=["uv"], returncode=0, stdout=stdout, stderr=""))
 
@@ -241,7 +254,7 @@ class TestRefresh:
 
 
 class TestWithKnownPrograms:
-    def test_failed_refreshes_keep_programs_until_a_good_refresh(self, fake_installed) -> None:
+    def test_failed_refreshes_keep_programs_until_a_good_refresh(self, fake_installed, program_files) -> None:
         fake_installed(tool("demo-tool"))
         good = refresh()
         fake_installed(error=UvNotFoundError("uv is missing"))
@@ -256,6 +269,14 @@ class TestWithKnownPrograms:
         assert failed.packages == ()
         fake_installed()
         assert demo_applications(with_known_programs(failed, refresh()))["gui"][1] is Action.INSTALL
+
+    def test_known_program_that_no_longer_exists_is_not_offered(self, fake_installed, program_files) -> None:
+        fake_installed(tool("demo-tool"))
+        good = refresh()
+        (program_files / "demo-tool.exe").unlink()
+        fake_installed(error=UvNotFoundError("uv is missing"))
+
+        assert demo_applications(with_known_programs(good, refresh()))["gui"][1] is Action.INFORMATION
 
     def test_programs_of_an_unreadable_list_go_before_the_known_ones(self, fake_installed) -> None:
         fake_installed(tool("demo-tool"), tool("rawtrace-qc"))

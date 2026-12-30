@@ -197,7 +197,7 @@ class TestFailures:
 
     def test_executable_exists_names_owning_tool(self, monkeypatch: pytest.MonkeyPatch) -> None:
         stderr = (RECORDINGS / "install-executable-exists.stderr").read_text(encoding="utf-8")
-        tool_list = "other-tool v1.0.0 (C:\\tools\\other-tool)\n- pycowsay (C:\\bin\\PYCOWSAY.EXE)\n"
+        tool_list = "other-tool v1.0.0 (C:\\tools\\other-tool)\n- pycowsay (C:/bin/PYCOWSAY.EXE)\n"
 
         def run_uv(arguments: Sequence[str], **_: object) -> subprocess.CompletedProcess[str]:
             if arguments[0] == "tool" and arguments[1] == "list":
@@ -216,7 +216,7 @@ class TestFailures:
 
     def test_executables_exist_plural_lists_all_files(self, monkeypatch: pytest.MonkeyPatch) -> None:
         stderr = "error: Executables already exist: demo-a.exe, demo-b.exe (use `--force` to overwrite)\n"
-        tool_list = "other-tool v1.0.0 (C:\\tools\\other-tool)\n- demo-a (C:\\bin\\demo-a.exe)\n"
+        tool_list = "other-tool v1.0.0 (C:\\tools\\other-tool)\n- demo-a (C:/bin/demo-a.exe)\n"
 
         def run_uv(arguments: Sequence[str], **_: object) -> subprocess.CompletedProcess[str]:
             if arguments[0] == "tool" and arguments[1] == "list":
