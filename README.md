@@ -63,7 +63,7 @@ Press `Win+R`, type `perutzms-launcher` and press Enter. The strip appears at th
 | Install, start or repair a tool | Click its icon. For an installed tool without a window of its own, such as XlsxPress, a click shows its details instead. |
 | Update, reinstall or uninstall a tool | Right-click its icon |
 | See a tool's details or documentation | Right-click its icon |
-| Update the launcher | Click "Update" at the end of the strip, or choose "Update launcher…" in its menu; both appear when there is a newer version |
+| Update the launcher | Click "See what is new" on the card that appears beside the strip when there is a newer version, or choose "Update launcher…" in the strip's menu |
 | Open the strip's menu | Click the ☰ button, or right-click the strip |
 
 A line that runs around an icon says that something happens: green while the tool starts, grey while it is installed, updated, reinstalled or uninstalled. Until it stops, a click on the icon does nothing, but its menu still shows the tool's details and documentation.
@@ -108,7 +108,7 @@ The page "General" has these settings. A change applies at once.
 The launcher looks for newer versions of itself and of the tools when it starts, once a day while it runs, and when you choose "Refresh" in the strip's menu.
 
 - **A tool:** its icon gets a round grey badge with an upward arrow in the lower right corner. Right-click the icon and choose "Update to" the new version, or choose "Update all tools…" in the strip's menu.
-- **The launcher:** an arrow with the word "Update" appears at the end of the strip. Click it to see what is new, and confirm. The launcher closes, updates itself and starts again. This can take a few minutes, during which you see nothing of the launcher; don't start it yourself in that time. If no "Update" appears or the update fails, you can [update it by hand](#the-launcher-cannot-update-itself).
+- **The launcher:** a card beside the strip says that a newer version is ready. Click "See what is new", and confirm with "Update now". If you choose "Later", the card does not come back for this version; a dot on the ☰ button reminds you of the update, and "Update launcher…" in the strip's menu installs it. The launcher closes, updates itself and starts again. This can take a few minutes, during which you see nothing of the launcher; don't start it yourself in that time. If the launcher does not offer the newer version or the update fails, you can [update it by hand](#the-launcher-cannot-update-itself).
 
 [Updates](https://github.com/maxperutzlabs-ms/perutzms-launcher/blob/main/docs/updates.md) describes the details, for example how tools from a git repository are updated.
 

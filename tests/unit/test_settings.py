@@ -47,6 +47,7 @@ class TestLoadSettings:
             b"package_cooldowns = 3\n",
             b'package_cooldowns = {"no name" = 3}\n',
             b"package_cooldowns = {xlsxpress = 1.5}\n",
+            b"postponed_update = 3\n",
         ],
         ids=[
             "invalid-toml",
@@ -65,6 +66,7 @@ class TestLoadSettings:
             "wrong-package-cooldowns-type",
             "invalid-package-name",
             "wrong-package-cooldown-type",
+            "wrong-postponed-update-type",
         ],
     )
     def test_unreadable_file_or_invalid_value_gives_defaults_and_is_logged(
@@ -95,6 +97,7 @@ class TestSaveSettings:
             DEFAULT_CONFIGURATION_ADDRESS,
             "LF27T450F:SN000001",
             behaviour,
+            postponed_update="2.0",
         )
 
         save_settings(settings)

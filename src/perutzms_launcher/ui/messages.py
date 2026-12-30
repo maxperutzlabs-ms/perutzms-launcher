@@ -202,6 +202,7 @@ def ask_about_document(
     accept_text: str,
     cancel_text: str,
     on_accept: Callable[[], None],
+    on_cancel: Callable[[], None],
     open_link: Callable[[QUrl], None],
 ) -> QTextBrowser:
     """Ask the user to confirm an action that a document describes, like `ask()`.
@@ -219,7 +220,8 @@ def ask_about_document(
         details: What happens when the user accepts, shown below the document.
         accept_text: Text of the button that accepts, such as "Update now".
         cancel_text: Text of the button that cancels, such as "Not now".
-        on_accept: Called when the user accepts. Nothing is called on cancel.
+        on_accept: Called when the user accepts.
+        on_cancel: Called when the user cancels or closes the dialog.
         open_link: Called with the address when the user clicks an `https` link
             in the document. Other links do nothing.
 
@@ -238,6 +240,7 @@ def ask_about_document(
     dialog = MessageDialog(parent, title, question, subtitle=subtitle, width=_WIDE)
     dialog.add_widget(browser)
     dialog.add_text(details)
+    dialog.rejected.connect(on_cancel)
     _open_question(dialog, accept_text, on_accept, cancel_text=cancel_text)
     return browser
 

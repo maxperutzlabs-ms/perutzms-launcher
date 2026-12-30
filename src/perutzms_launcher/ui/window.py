@@ -21,6 +21,7 @@ from PySide6.QtGui import (
     QFont,
     QGuiApplication,
     QIcon,
+    QMoveEvent,
     QPainter,
     QPaintEvent,
     QRegion,
@@ -79,6 +80,7 @@ from perutzms_launcher.strip import (
     Action,
     StripApplication,
     StripState,
+    UpdateNotice,
     run_operation,
 )
 from perutzms_launcher.system import (
@@ -93,6 +95,7 @@ from perutzms_launcher.ui.cooldowns import CooldownPage
 from perutzms_launcher.ui.details import DetailsDialog
 from perutzms_launcher.ui.done_notice import DoneNotice
 from perutzms_launcher.ui.icons import ICON_SIZE, application_icon, initials_picture
+from perutzms_launcher.ui.menu_button import MenuButton
 from perutzms_launcher.ui.menu_header import MenuHeader
 from perutzms_launcher.ui.messages import (
     ask,
@@ -111,6 +114,7 @@ from perutzms_launcher.ui.settings_window import (
 from perutzms_launcher.ui.signs import Sign, sign_icon
 from perutzms_launcher.ui.tool_list_page import ToolListPage
 from perutzms_launcher.ui.tools_page import OtherTool, ToolsPage
+from perutzms_launcher.ui.update_card import UpdateCard
 from perutzms_launcher.ui.worker import run_in_background
 from perutzms_launcher.updates import CHECK_INTERVAL, UpdateCheck, check_for_updates
 
@@ -209,6 +213,9 @@ _WATCH_INTERVAL = 2000
 _REFIT_DELAY = 50
 """Delay in milliseconds before refitting the normal window after a screen change."""
 
+_FLYOUT_GAP = 4
+"""Space between the strip and a small window beside it, in pixels."""
+
 _AUTO_HIDE_EDGE_WIDTH = 4
 """Thickness of the visible edge line when auto-hide is collapsed, in pixels."""
 
@@ -280,11 +287,11 @@ class StripWindow(QWidget):
     screen is connected again, the strip returns to it. As a normal window it is
     horizontal and has a title bar, and opens centred on the chosen screen. The
     strip is as long as its icons need. After the icons and a dividing line are
-    named notices for a `uv` problem, for problems with the definition files, for
-    a newer version of the launcher and for a new default configuration that waits
-    for the user's confirmation, and a menu button. A notice that is unavailable is
-    dimmed but keeps its place. Right-clicking the strip opens the same
-    menu; right-clicking an icon opens the actions of its application.
+    named notices for a `uv` problem, for problems with the definition files and for
+    a new default configuration that waits for the user's confirmation, and a menu
+    button. A notice that is unavailable is dimmed but keeps its place.
+    Right-clicking the strip opens the same menu; right-clicking an icon opens the
+    actions of its application.
 
     "Settings…" in the menu opens the settings window. The strip owns the settings,
     and the window follows changes from outside, such as a screen that is
@@ -303,7 +310,11 @@ class StripWindow(QWidget):
     `CHECK_INTERVAL` seconds. A check keeps the strip busy like a refresh, since
     `uv` locks its tool folder meanwhile, and waits while the strip is busy. An
     application whose package has an update gets a badge; the launcher's own
-    update shows a notice. Where a check fails, the result of the previous one
+    update shows a dot on the menu button and, until the user chooses "Later" for
+    that version, a card beside the strip. The card is hidden while the question
+    about the update or the message of the first start is open, while an operation
+    runs, and while the strip is collapsed. It keeps an auto-hidden strip open only
+    while the mouse is on it. Where a check fails, the result of the previous one
     stays. The top of the menu says when updates were last checked, and
     "Update all tools" updates every package with an update, one after another, as one
     operation. A new default configuration applies after a refresh: the strip
@@ -361,6 +372,7 @@ class StripWindow(QWidget):
         self._downloading = False
         self._check_due = True
         self._asking_for_address = False
+        self._dialogs_before_card = 0
         self._known: UpdateCheck | None = None
         self._checked_cooldowns: Cooldowns | None = None
         self._checked_at: datetime | None = None
@@ -368,7 +380,7 @@ class StripWindow(QWidget):
         self._screens: list[QScreen] = []
         self._placing = False
         self._collapsed = False
-        self._pointer_inside = False
+        self._hovered: set[QWidget] = set()
         self._auto_hide_pending_start = False
         self._handlers: dict[Action, Callable[[StripApplication], None]] = {
             Action.LAUNCH: self._launch,
@@ -409,11 +421,6 @@ class StripWindow(QWidget):
         self._layout.addWidget(
             self.problems_notice, alignment=Qt.AlignmentFlag.AlignCenter
         )
-        self.update_notice = self._notice_button("Update", "Update the launcher", "")
-        self.update_notice.clicked.connect(self._confirm_self_update)
-        self._layout.addWidget(
-            self.update_notice, alignment=Qt.AlignmentFlag.AlignCenter
-        )
         self.configuration_notice = self._notice_button(
             "New list",
             "List of tools changed",
@@ -446,18 +453,10 @@ class StripWindow(QWidget):
         self.menu.addSeparator()
         self.quit_action = self.menu.addAction("Quit")
         self.quit_action.triggered.connect(QApplication.quit)
-        self._menu_button = QToolButton(self)
-        self._menu_button.setText("☰")
-        self._menu_button.setAccessibleName("Menu")
-        self._menu_button.setToolTip("Menu")
-        self._menu_button.setAutoRaise(True)
-        self._menu_button.setFixedSize(ICON_SIZE, ICON_SIZE)
-        self._menu_button.setMenu(self.menu)
-        self._menu_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        self._menu_button.setStyleSheet(_NO_MENU_INDICATOR)
-        self._layout.addWidget(
-            self._menu_button, alignment=Qt.AlignmentFlag.AlignCenter
-        )
+        self.menu_button = MenuButton(self, self.menu)
+        self.menu_button.setFixedSize(ICON_SIZE, ICON_SIZE)
+        self.menu_button.setStyleSheet(_NO_MENU_INDICATOR)
+        self._layout.addWidget(self.menu_button, alignment=Qt.AlignmentFlag.AlignCenter)
 
         self.settings_window = SettingsWindow(
             self,
@@ -480,11 +479,17 @@ class StripWindow(QWidget):
                 on_log_folder=lambda: self._open_file(log_file().parent),
             ),
         )
+        self.update_card = UpdateCard(
+            self,
+            on_show_changes=self._confirm_self_update,
+            on_later=self._postpone_known_update,
+            on_hover=lambda inside: self._pointer_moved(self.update_card, inside),
+        )
         self.done_notice = DoneNotice(self)
         self._done_timer = QTimer(self)
         self._done_timer.setSingleShot(True)
         self._done_timer.setInterval(_DONE_DISPLAY_TIME)
-        self._done_timer.timeout.connect(self.done_notice.hide)
+        self._done_timer.timeout.connect(self._hide_done_notice)
         self._check_timer = QTimer(self)
         self._check_timer.setInterval(CHECK_INTERVAL * 1000)
         self._check_timer.timeout.connect(self._check_for_update)
@@ -596,7 +601,7 @@ class StripWindow(QWidget):
 
         Saves the settings, so that `is_first_start()` is False at the next start.
         """
-        show_message(
+        dialog = show_message(
             self,
             TITLE,
             "Your tools are at the left edge of the screen",
@@ -604,6 +609,7 @@ class StripWindow(QWidget):
             None,
             action=("Open settings", self._open_settings),
         )
+        self._hide_card_during(dialog)
         self._save_settings()
 
     def refresh(self) -> None:
@@ -623,6 +629,7 @@ class StripWindow(QWidget):
             # The launcher quits when its last window closes.
             self._closing = True
             self.settings_window.close()
+            self._update_card()
             super().closeEvent(event)
             return
         event.ignore()
@@ -652,27 +659,31 @@ class StripWindow(QWidget):
         if self._auto_hide_pending_start and self._auto_hides():
             self._auto_hide_pending_start = False
             self._hide_timer.start(_AUTO_HIDE_START_DELAY)
+        self._update_card()
+
+    def moveEvent(self, event: QMoveEvent) -> None:  # noqa: N802
+        super().moveEvent(event)
+        self._place_card()
 
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
         super().resizeEvent(event)
         self._keep_in_place()
         if self._collapsed:
             self._update_auto_hide_mask()
+        self._place_card()
 
     def enterEvent(self, event: QEnterEvent) -> None:  # noqa: N802
         super().enterEvent(event)
-        self._pointer_inside = True
-        if self._auto_hides():
-            self._expand_strip()
+        self._pointer_moved(self, True)
 
     def leaveEvent(self, event: QEvent) -> None:  # noqa: N802
         super().leaveEvent(event)
-        self._pointer_inside = False
-        if self._auto_hides():
-            self._schedule_hide()
+        self._pointer_moved(self, False)
 
     def changeEvent(self, event: QEvent) -> None:  # noqa: N802
         super().changeEvent(event)
+        if event.type() == QEvent.Type.WindowStateChange:
+            self._update_card()
         if event.type() != QEvent.Type.ActivationChange or not self._auto_hides():
             return
         if self.isActiveWindow():
@@ -680,7 +691,7 @@ class StripWindow(QWidget):
             # dialog closes does not cancel a running hide timer.
             if self._collapsed:
                 self._expand_strip()
-        elif not self._pointer_inside:
+        elif not self._hovered:
             self._schedule_hide()
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
@@ -724,12 +735,13 @@ class StripWindow(QWidget):
         self._place_timer.stop()
         self._refit_timer.stop()
         self._hide_timer.stop()
-        self._pointer_inside = False
+        self._hovered.clear()
         self._auto_hide_pending_start = self._auto_hides()
         self._set_collapsed(False)
         if screen is None:
             screen = self._current_screen()
         self._placing = True
+        self._update_card()
         try:
             handle = self.windowHandle()
             if handle is not None:
@@ -762,6 +774,7 @@ class StripWindow(QWidget):
                 self.show()
         finally:
             self._placing = False
+        self._update_card()
         self._watch_screen(screen)
         self._update_settings_window()
         if self.settings_window.isVisible():
@@ -796,6 +809,25 @@ class StripWindow(QWidget):
         else:
             self.clearMask()
             self.update()
+        self._update_card()
+
+    def _pointer_moved(self, widget: QWidget, inside: bool) -> None:
+        """Expand or collapse an auto-hidden strip with the mouse.
+
+        The card counts as a part of the strip, because the mouse has to leave the
+        strip to click the buttons of the card. Both are tracked, because the mouse
+        can enter the one before it leaves the other.
+        """
+        if inside:
+            self._hovered.add(widget)
+        else:
+            self._hovered.discard(widget)
+        if not self._auto_hides():
+            return
+        if inside:
+            self._expand_strip()
+        elif not self._hovered:
+            self._schedule_hide()
 
     def _expand_strip(self) -> None:
         self._hide_timer.stop()
@@ -815,7 +847,7 @@ class StripWindow(QWidget):
 
     @Slot()
     def _try_collapse(self) -> None:
-        if not self._auto_hides() or self._pointer_inside:
+        if not self._auto_hides() or self._hovered:
             return
         if self._has_open_popup_or_dialog():
             self._hide_timer.start(_AUTO_HIDE_DELAY)
@@ -1146,14 +1178,14 @@ class StripWindow(QWidget):
     def _show_known_updates(self) -> None:
         update = self._launcher_update()
         if update is not None:
-            self.update_notice.setToolTip(
-                f"Version {update.upgrade_version} of the launcher is available. "
-                "Click to update."
-            )
             self.update_launcher_action.setText(
                 f"Update launcher…\t{update.upgrade_version}"
             )
-        self.update_notice.setVisible(update is not None)
+        self.menu_button.set_news(
+            ""
+            if update is None
+            else f"version {update.upgrade_version} of the launcher is available"
+        )
         self.update_launcher_action.setVisible(update is not None)
         self.configuration_notice.setVisible(
             self._known is not None and self._known.configuration is not None
@@ -1206,8 +1238,11 @@ class StripWindow(QWidget):
             accept_text="Update now",
             cancel_text=_NOT_NOW,
             on_accept=self._start_self_update,
+            on_cancel=partial(self._postpone_update, update),
             open_link=partial(open_web_page, self),
         )
+
+        self._hide_card_during(cast(QDialog, changes.window()))
 
         def show_entries(entries: str) -> None:
             changes.setMarkdown(
@@ -1241,6 +1276,58 @@ class StripWindow(QWidget):
             show_message(self, TITLE, "The launcher was not updated", str(error))
             return
         QApplication.quit()
+
+    def _postpone_known_update(self) -> None:
+        if (update := self._launcher_update()) is not None:
+            self._postpone_update(update)
+
+    def _postpone_update(self, update: InstalledTool) -> None:
+        if update.upgrade_version != self._settings.postponed_update:
+            self._settings = replace(
+                self._settings, postponed_update=update.upgrade_version
+            )
+            self._save_settings()
+        self._update_card()
+
+    def _hide_card_during(self, dialog: QDialog) -> None:
+        def show_again() -> None:
+            self._dialogs_before_card -= 1
+            self._update_card()
+
+        self._dialogs_before_card += 1
+        dialog.finished.connect(show_again)
+        self._update_card()
+
+    def _update_card(self) -> None:
+        """Show or hide the card, depending on the update and on the strip."""
+        update = self._launcher_update()
+        notice = strip.update_notice(self._known, self._settings.postponed_update)
+        if (
+            update is None
+            or notice is not UpdateNotice.CARD
+            or self._operation is not None
+            or self._dialogs_before_card
+            or self.done_notice.isVisible()
+            or self._collapsed
+            or self._placing
+            or self._closing
+            or not self.isVisible()
+            or self.isMinimized()
+        ):
+            self.update_card.hide()
+            return
+        self.update_card.set_versions(update.version, str(update.upgrade_version))
+        self.update_card.changes_button.setEnabled(not self._busy())
+        self.update_card.setWindowFlag(
+            Qt.WindowType.WindowStaysOnTopHint,
+            bool(self.windowFlags() & Qt.WindowType.WindowStaysOnTopHint),
+        )
+        self._place_beside(self.update_card, at_end=True)
+        self.update_card.show()
+
+    def _place_card(self) -> None:
+        if self.update_card.isVisible():
+            self._place_beside(self.update_card, at_end=True)
 
     def _confirm_configuration(self) -> None:
         download = None if self._known is None else self._known.configuration
@@ -1424,7 +1511,7 @@ class StripWindow(QWidget):
     def _update_availability(self) -> None:
         busy = self._busy()
         self.refresh_action.setEnabled(not busy)
-        self.update_notice.setEnabled(not busy)
+        self._update_card()
         self.update_launcher_action.setEnabled(not busy)
         self.configuration_notice.setEnabled(not busy)
         self._update_tool_settings()
@@ -1756,42 +1843,46 @@ class StripWindow(QWidget):
 
     def _show_done_notice(self, text: str) -> None:
         self.done_notice.set_text(text)
-        frame = self.frameGeometry()
-        if self._settings.placement == Placement.LEFT:
-            left = (
-                frame.left() + _AUTO_HIDE_EDGE_WIDTH + 4
-                if self._collapsed
-                else frame.right() + 4
-            )
-            self.done_notice.move(
-                left, frame.center().y() - self.done_notice.height() // 2
-            )
-        elif self._settings.placement == Placement.RIGHT:
-            right = (
-                frame.left() + frame.width() - _AUTO_HIDE_EDGE_WIDTH - 4
-                if self._collapsed
-                else frame.left() - 4
-            )
-            self.done_notice.move(
-                right - self.done_notice.width(),
-                frame.center().y() - self.done_notice.height() // 2,
-            )
-        else:
-            top = (
-                frame.top()
-                + frame.height()
-                - _AUTO_HIDE_EDGE_WIDTH
-                - self.done_notice.height()
-                - 4
-                if self._collapsed
-                else frame.top() - self.done_notice.height() - 4
-            )
-            self.done_notice.move(
-                frame.center().x() - self.done_notice.width() // 2,
-                top,
-            )
+        self._place_beside(self.done_notice)
         self.done_notice.show()
         self._done_timer.start()
+        self._update_card()
+
+    def _hide_done_notice(self) -> None:
+        self.done_notice.hide()
+        self._update_card()
+
+    def _place_beside(self, widget: QWidget, *, at_end: bool = False) -> None:
+        """Move a small window beside the visible part of the strip.
+
+        Args:
+            widget: The window.
+            at_end: If True, aligns it with the end of the strip, where the menu
+                button is. Otherwise, centers it. Defaults to False.
+        """
+        frame = self.frameGeometry()
+        if self._collapsed:
+            frame = self._auto_hide_edge_rect().translated(self.pos())
+        width, height = widget.width(), widget.height()
+        left = frame.center().x() - width // 2
+        top = frame.center().y() - height // 2
+        if at_end:
+            left = frame.right() + 1 - width
+            top = frame.bottom() + 1 - height
+        match self._settings.placement:
+            case Placement.LEFT:
+                left = frame.right() + 1 + _FLYOUT_GAP
+            case Placement.RIGHT:
+                left = frame.left() - _FLYOUT_GAP - width
+            case Placement.BOTTOM | Placement.WINDOW:
+                top = frame.top() - _FLYOUT_GAP - height
+        if (screen := self._current_screen()) is not None:
+            area = screen.availableGeometry()
+            if top < area.top() and self._settings.placement == Placement.WINDOW:
+                top = frame.bottom() + 1 + _FLYOUT_GAP
+            left = max(area.left(), min(left, area.right() + 1 - width))
+            top = max(area.top(), min(top, area.bottom() + 1 - height))
+        widget.move(left, top)
 
     def _operation_failed(self, operation: _Operation, error: Exception) -> None:
         self._operation = None
@@ -1881,7 +1972,6 @@ class StripWindow(QWidget):
         for button, sign, color in (
             (self.uv_notice, Sign.PROBLEM, colors.error),
             (self.problems_notice, Sign.WARNING, colors.warning_sign),
-            (self.update_notice, Sign.UPDATE, colors.text),
             (self.configuration_notice, Sign.NEW_LIST, colors.text),
         ):
             button.setIcon(sign_icon(sign, color, _NOTICE_SIGN_SIZE))

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -17,10 +18,12 @@ from perutzms_launcher.strip import (
     Action,
     Badge,
     StripState,
+    UpdateNotice,
     check_status,
     known_updates,
     refresh,
     run_operation,
+    update_notice,
     update_packages,
     with_known_programs,
     with_updates,
@@ -420,6 +423,23 @@ class TestUpdates:
         result = without_cooldown_updates(check)
 
         assert (result.updates, result.launcher) == ({"git": check.updates["git"]}, None)
+
+    @pytest.mark.parametrize(
+        ("available", "postponed", "expected"),
+        [
+            ("2.0", None, UpdateNotice.CARD),
+            ("2.0", "2.0", UpdateNotice.DOT),
+            ("3.0", "2.0", UpdateNotice.CARD),
+        ],
+        ids=["new-version", "after-later", "next-version"],
+    )
+    def test_launcher_update_shows_a_card_until_it_is_postponed(self, available, postponed, expected) -> None:
+        launcher = replace(tool("perutzms-launcher", extras=()), latest=available)
+        check = UpdateCheck(updates={}, failed=(), launcher=launcher, launcher_failed=False)
+
+        assert update_notice(check, postponed) is expected
+        assert update_notice(without_cooldown_updates(check), postponed) is None
+        assert update_notice(None, postponed) is None
 
     @pytest.mark.parametrize(
         ("failed", "failing", "day", "failure", "when"),

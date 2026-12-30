@@ -86,6 +86,8 @@ class Settings:
             settings.
         package_cooldowns: The release cooldowns of single packages in days, keyed
             by canonical package name. Holds only what the user has set.
+        postponed_update: The version of the launcher for which the user chose
+            "Later", or None.
     """
 
     placement: Placement = Placement.LEFT
@@ -95,6 +97,7 @@ class Settings:
     behaviour: Behaviour = Behaviour.NORMAL
     cooldown: int | None = DEFAULT_COOLDOWN
     package_cooldowns: Mapping[str, int] = field(default_factory=dict)
+    postponed_update: str | None = None
 
     @property
     def default_configuration_address_in_use(self) -> str:
@@ -198,6 +201,14 @@ def load_settings() -> Settings:
             DEFAULT_COOLDOWN,
         )
         cooldown = DEFAULT_COOLDOWN
+    postponed_update = data.get("postponed_update")
+    if postponed_update is not None and not isinstance(postponed_update, str):
+        _logger.warning(
+            "Invalid postponed update %r in settings file %s, ignored",
+            postponed_update,
+            path,
+        )
+        postponed_update = None
     return Settings(
         placement=placement,
         default_configuration_address=address,
@@ -206,6 +217,7 @@ def load_settings() -> Settings:
         behaviour=behaviour,
         cooldown=cooldown,
         package_cooldowns=_read_package_cooldowns(data, path),
+        postponed_update=postponed_update,
     )
 
 
@@ -237,6 +249,8 @@ def save_settings(settings: Settings) -> None:
         data["cooldown"] = _COOLDOWN_NOT_SET
     elif settings.cooldown != DEFAULT_COOLDOWN:
         data["cooldown"] = settings.cooldown
+    if settings.postponed_update is not None:
+        data["postponed_update"] = settings.postponed_update
     if settings.package_cooldowns:
         data["package_cooldowns"] = dict(settings.package_cooldowns)
     try:

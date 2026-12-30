@@ -1676,17 +1676,20 @@ def launcher_update() -> InstalledTool:
 
 
 class TestSelfUpdate:
-    def test_notice_appears_and_disappears_with_the_result_of_the_check(
-        self, qt_application, fake_installed, fake_update, refreshed
+    def test_card_dot_and_menu_entry_follow_the_result_of_the_check(
+        self, qt_application, fake_installed, fake_update, refreshed, window
     ) -> None:
         fake_installed()
         calls, outcome = fake_update
         outcome["launcher"] = launcher_update()
-        window = refreshed()
+        window.show()
+        refreshed()
 
         assert len(calls) == 1
-        assert window.update_notice.isVisibleTo(window)
-        assert "2.0" in window.update_notice.toolTip()
+        assert window.update_card.isVisible()
+        assert window.update_card.text() == "Launcher 2.0 is ready\nYou have 1.0"
+        assert "2.0" in window.menu_button.toolTip()
+        assert "2.0" in window.menu_button.accessibleName()
         assert window.update_launcher_action.isVisible()
         assert "2.0" in window.update_launcher_action.text()
 
@@ -1694,15 +1697,120 @@ class TestSelfUpdate:
         window.refresh_action.trigger()
         wait_until(qt_application, lambda: len(calls) == 2 and window.refresh_action.isEnabled())
 
-        assert window.update_notice.isVisibleTo(window)
+        assert window.update_card.isVisible()
         assert message_texts(window) == []
+        with_dot = window.menu_button.grab().toImage()
 
         outcome["launcher_failed"] = False
         window.refresh_action.trigger()
         wait_until(qt_application, lambda: len(calls) == 3 and window.refresh_action.isEnabled())
 
-        assert not window.update_notice.isVisibleTo(window)
+        assert not window.update_card.isVisible()
+        assert window.menu_button.accessibleName() == "Menu"
+        assert window.menu_button.grab().toImage() != with_dot
         assert not window.update_launcher_action.isVisible()
+
+    @pytest.mark.parametrize("answered_in", ["card", "question"])
+    def test_later_leaves_only_the_dot_for_that_version_also_after_a_restart(
+        self, qt_application, fake_installed, fake_update, refreshed, window, monkeypatch, answered_in
+    ) -> None:
+        fake_installed()
+        calls, outcome = fake_update
+        outcome["launcher"] = launcher_update()
+        monkeypatch.setattr("perutzms_launcher.ui.window.download_new_entries", lambda _running, _offered: "")
+        window.show()
+        refreshed()
+
+        if answered_in == "card":
+            window.update_card.later_button.click()
+        else:
+            window.update_card.changes_button.click()
+            assert not window.update_card.isVisible()
+            answer(question(window), "Not now")
+
+        assert not window.update_card.isVisible()
+        assert "2.0" in window.menu_button.toolTip()
+
+        restarted = StripWindow(load_settings())
+        restarted.show()
+        restarted.refresh()
+        wait_until(qt_application, restarted.refresh_action.isEnabled)
+        assert not restarted.update_card.isVisible()
+        assert "2.0" in restarted.menu_button.toolTip()
+
+        outcome["launcher"] = replace(launcher_update(), latest="3.0")
+        restarted.refresh_action.trigger()
+        wait_until(qt_application, lambda: len(calls) == 3 and restarted.refresh_action.isEnabled())
+        assert restarted.update_card.isVisible()
+        shiboken6.delete(restarted)
+
+    def test_card_waits_for_the_first_start_message(self, fake_installed, fake_update, refreshed, window) -> None:
+        fake_installed()
+        fake_update[1]["launcher"] = launcher_update()
+        window.show()
+        window.explain_first_start()
+        refreshed()
+        assert not window.update_card.isVisible()
+
+        answer(question(window), "OK")
+
+        assert window.update_card.isVisible()
+
+    @pytest.mark.parametrize("placement", list(Placement))
+    def test_card_lies_beside_the_strip_and_follows_it(
+        self, qt_application, fake_installed, fake_update, refreshed, window, placement
+    ) -> None:
+        fake_installed()
+        fake_update[1]["launcher"] = launcher_update()
+        window.show()
+        refreshed()
+        window.choose_placement(placement)
+        if placement == Placement.WINDOW:
+            window.move(window.screen().availableGeometry().topLeft())
+        qt_application.processEvents()
+
+        card = window.update_card.frameGeometry()
+        reach = window_module._FLYOUT_GAP + 1
+        assert window.update_card.isVisible()
+        assert window.screen().availableGeometry().contains(card)
+        assert not card.intersects(window.frameGeometry())
+        assert card.adjusted(-reach, -reach, reach, reach).intersects(window.frameGeometry())
+
+    def test_card_hides_with_an_auto_hidden_strip_unless_the_mouse_is_on_it(
+        self, qt_application, fake_installed, fake_update, manual_hide_timer, monkeypatch
+    ) -> None:
+        # The offscreen platform activates every window that is shown.
+        monkeypatch.setattr(StripWindow, "isActiveWindow", lambda _self: False)
+        fake_installed()
+        fake_update[1]["launcher"] = launcher_update()
+        window = StripWindow(Settings(placement=Placement.LEFT, behaviour=Behaviour.AUTO_HIDE))
+        window.show()
+        window.refresh()
+        wait_until(qt_application, window.refresh_action.isEnabled)
+        assert window.update_card.isVisible()
+        fire_hide_timer(window)
+        assert not window.mask().isEmpty()
+        assert not window.update_card.isVisible()
+
+        point = QtCore.QPointF(1, 1)
+        enter = QtGui.QEnterEvent(point, point, point)
+        leave = QtCore.QEvent(QtCore.QEvent.Type.Leave)
+        QtWidgets.QApplication.sendEvent(window, enter)
+        assert window.update_card.isVisible()
+        card = window.update_card
+        for first, second in (
+            ((card, enter), (window, leave)),
+            ((window, enter), (card, leave)),
+            ((window, leave), (card, enter)),
+        ):
+            QtWidgets.QApplication.sendEvent(*first)
+            QtWidgets.QApplication.sendEvent(*second)
+            assert not window._hide_timer.isActive()
+
+        window.update_card.later_button.click()
+        fire_hide_timer(window)
+        assert not window.mask().isEmpty()
+        shiboken6.delete(window)
 
     @pytest.mark.parametrize("error", [None, LaunchError("could not start", output_path=None)])
     def test_click_asks_then_starts_the_helper_and_quits(
@@ -1724,7 +1832,7 @@ class TestSelfUpdate:
         monkeypatch.setattr(QtWidgets.QApplication, "quit", lambda: quits.append(True))
         window = refreshed()
 
-        window.update_notice.click()
+        window.update_launcher_action.trigger()
         dialog = question(window)
         assert "2.0" in dialog_text(dialog)
         answer(dialog, "Update now")
@@ -1743,7 +1851,7 @@ class TestSelfUpdate:
         monkeypatch.setattr("perutzms_launcher.ui.window.start_update", started.append)
         monkeypatch.setattr("perutzms_launcher.ui.window.download_new_entries", lambda _running, _offered: "")
         window = refreshed()
-        window.update_notice.click()
+        window.update_launcher_action.trigger()
         confirmation = question(window)
         release = threading.Event()
         outcome["wait"] = release
@@ -1774,7 +1882,7 @@ class TestSelfUpdate:
         requested = serve(content)
         window = refreshed()
 
-        window.update_notice.click()
+        window.update_launcher_action.trigger()
         dialog = question(window)
         browser = dialog.findChild(QtWidgets.QTextBrowser)
         wait_until(qt_application, lambda: expected in browser.toPlainText())
@@ -1808,7 +1916,7 @@ class TestSelfUpdate:
         monkeypatch.setattr(QtWidgets.QApplication, "quit", lambda: None)
         monkeypatch.setattr(sys, "excepthook", lambda *error: errors.append(error))
         window = refreshed()
-        window.update_notice.click()
+        window.update_launcher_action.trigger()
         dialog = question(window)
         assert loading.wait(5)
 
@@ -1825,14 +1933,15 @@ class TestSelfUpdate:
         assert errors == []
 
     def test_no_check_or_update_while_an_operation_runs(
-        self, qt_application, fake_installed, fake_operation, fake_update, refreshed
+        self, qt_application, fake_installed, fake_operation, fake_update, refreshed, window
     ) -> None:
         fake_installed()
         release = threading.Event()
         fake_operation[1]["wait"] = release
         calls, outcome = fake_update
         outcome["launcher"] = launcher_update()
-        window = refreshed()
+        window.show()
+        refreshed()
         window.application_buttons[1].click()
         answer(question(window), "Install")
 
@@ -1840,12 +1949,16 @@ class TestSelfUpdate:
         time.sleep(0.2)
         qt_application.processEvents()
         assert len(calls) == 1
-        assert not window.update_notice.isEnabled()
+        assert not window.update_card.isVisible()
         assert not window.update_launcher_action.isEnabled()
         release.set()
         wait_until(qt_application, lambda: len(calls) == 2 and window.refresh_action.isEnabled())
 
-        assert window.update_notice.isEnabled()
+        assert window.update_launcher_action.isEnabled()
+        assert window.done_notice.isVisible()
+        assert not window.update_card.isVisible()
+        window._done_timer.timeout.emit()
+        assert window.update_card.isVisible()
 
 
 class TestToolUpdates:
@@ -2267,7 +2380,7 @@ class TestCooldowns:
             return UpdateCheck(updates=updates, failed=(), launcher=launcher_update(), launcher_failed=False)
 
         def offers_update() -> bool:
-            return window.update_notice.isVisibleTo(window) or "2.0" in window.application_buttons[0].toolTip()
+            return window.update_launcher_action.isVisible() or "2.0" in window.application_buttons[0].toolTip()
 
         monkeypatch.setattr("perutzms_launcher.ui.window.check_for_updates", check_for_updates)
         fake_installed(tool("rawtrace-qc", ("gui",)))
@@ -2869,8 +2982,9 @@ class TestFirstStart:
         """Start the launcher with command line arguments and return the messages it shows."""
         messages: list[str] = []
 
-        def show_message(_parent, _title, _heading, text, _picture=None, **_options) -> None:
+        def show_message(parent, _title, _heading, text, _picture=None, **_options) -> QtWidgets.QDialog:
             messages.append(text)
+            return QtWidgets.QDialog(parent)
 
         def start(*arguments: str) -> list[str]:
             messages.clear()

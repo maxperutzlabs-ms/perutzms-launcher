@@ -4,7 +4,9 @@ This page describes how the launcher updates itself and the tools, and how old a
 
 ## Update the launcher
 
-When a newer version of the launcher is available, an arrow with the word "Update" appears at the end of the strip. Click it to see what is new since your version, and confirm: the launcher closes, updates itself and starts again, and then says whether the update worked. This can take a few minutes, during which you see nothing of the launcher; don't start it yourself in that time. The launcher loads the list of changes from GitHub; if it cannot, it links to the [releases page](https://github.com/maxperutzlabs-ms/perutzms-launcher/releases) instead, and you can still update. The launcher looks for a newer version when it starts, once a day while it runs, and when you choose "Refresh" in the strip's menu.
+When a newer version of the launcher is available, a card appears beside the strip, and the ☰ button gets a dot. Click "See what is new" on the card, or choose "Update launcher…" in the strip's menu, to see what is new since your version, and confirm with "Update now": the launcher closes, updates itself and starts again, and then says whether the update worked. This can take a few minutes, during which you see nothing of the launcher; don't start it yourself in that time. The launcher loads the list of changes from GitHub; if it cannot, it links to the [releases page](https://github.com/maxperutzlabs-ms/perutzms-launcher/releases) instead, and you can still update. The launcher looks for a newer version when it starts, once a day while it runs, and when you choose "Refresh" in the strip's menu.
+
+With "Later" on the card, or "Not now" in the question, the card goes and does not come back for this version, also after a restart. The dot and the menu entry stay until you update. The next version shows the card again. If the strip hides automatically, the card hides and appears together with it.
 
 To update the launcher by hand, see [The launcher cannot update itself](https://github.com/maxperutzlabs-ms/perutzms-launcher#the-launcher-cannot-update-itself) in the README.
 

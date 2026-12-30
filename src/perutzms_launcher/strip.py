@@ -87,6 +87,15 @@ class Badge(StrEnum):
     UNKNOWN = "unknown"
 
 
+class UpdateNotice(StrEnum):
+    """How the strip announces a newer version of the launcher."""
+
+    CARD = "card"
+    """A card beside the strip, and the dot on the menu button."""
+    DOT = "dot"
+    """Only the dot, because the user chose "Later" for this version."""
+
+
 @dataclass(frozen=True)
 class StripApplication:
     """An application shown in the strip, with its state and actions.
@@ -338,6 +347,25 @@ def known_updates(previous: UpdateCheck | None, check: UpdateCheck) -> UpdateChe
             else check.configuration
         ),
     )
+
+
+def update_notice(
+    check: UpdateCheck | None, postponed_update: str | None
+) -> UpdateNotice | None:
+    """Return how to announce the known update of the launcher.
+
+    Args:
+        check: The updates now known, or None before the first check.
+        postponed_update: The version for which the user chose "Later", or None.
+
+    Returns:
+        The kind of notice, or None if no update is known.
+    """
+    if check is None or check.launcher is None:
+        return None
+    if check.launcher.upgrade_version == postponed_update:
+        return UpdateNotice.DOT
+    return UpdateNotice.CARD
 
 
 def without_cooldown_updates(check: UpdateCheck) -> UpdateCheck:
