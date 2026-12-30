@@ -1,0 +1,4 @@
+error: No solution found when resolving dependencies
+  cause: Because there are no versions of pycowsay and you require pycowsay, we can conclude that your requirements are unsatisfiable.
+
+hint: `pycowsay` was filtered by `exclude-newer` to only include packages uploaded before 2005-01-01T23:00:00Z. The latest version satisfying the requirement is v0.0.0.2, published at 2023-10-18T02:48:50.303Z. Consider using `exclude-newer-package` to override the cutoff for this package.

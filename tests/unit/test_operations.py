@@ -178,6 +178,8 @@ class TestFailures:
             ("install-git-repository-not-found", lambda: operations.install(GIT_PACKAGE), "could not be reached"),
             ("install-git-tag-not-found", lambda: operations.install(GIT_PACKAGE), "'tag'"),
             ("install-no-network", lambda: operations.install(package()), "package index"),
+            ("install-exclude-newer", lambda: operations.install(package()), "exclude-newer"),
+            ("install-no-matching-version", lambda: operations.install(package()), "no release"),
             ("uninstall-running", lambda: operations.uninstall("demo-tool", executables=()), "in use"),
         ],
     )
@@ -192,6 +194,97 @@ class TestFailures:
 
         assert hint in str(error_info.value)
         assert error_info.value.stderr == stderr
+
+    def test_executable_exists_names_owning_tool(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        stderr = (RECORDINGS / "install-executable-exists.stderr").read_text(encoding="utf-8")
+        tool_list = "other-tool v1.0.0 (C:\\tools\\other-tool)\n- pycowsay (C:\\bin\\PYCOWSAY.EXE)\n"
+
+        def run_uv(arguments: Sequence[str], **_: object) -> subprocess.CompletedProcess[str]:
+            if arguments[0] == "tool" and arguments[1] == "list":
+                return subprocess.CompletedProcess(["uv", *arguments], 0, tool_list, "")
+            raise UvError("generic", command=["uv", *arguments], returncode=2, stdout="", stderr=stderr)
+
+        monkeypatch.setattr("perutzms_launcher.uv.run_uv", run_uv)
+
+        with pytest.raises(UvError) as error_info:
+            operations.install(package())
+
+        message = str(error_info.value)
+        assert "pycowsay.exe" in message
+        assert "other-tool" in message
+        assert "Uninstall" in message
+
+    def test_executables_exist_plural_lists_all_files(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        stderr = "error: Executables already exist: demo-a.exe, demo-b.exe (use `--force` to overwrite)\n"
+        tool_list = "other-tool v1.0.0 (C:\\tools\\other-tool)\n- demo-a (C:\\bin\\demo-a.exe)\n"
+
+        def run_uv(arguments: Sequence[str], **_: object) -> subprocess.CompletedProcess[str]:
+            if arguments[0] == "tool" and arguments[1] == "list":
+                return subprocess.CompletedProcess(["uv", *arguments], 0, tool_list, "")
+            if list(arguments) == ["tool", "dir", "--bin"]:
+                return subprocess.CompletedProcess(["uv", *arguments], 0, "C:\\Users\\user\\.local\\bin\n", "")
+            raise UvError("generic", command=["uv", *arguments], returncode=2, stdout="", stderr=stderr)
+
+        monkeypatch.setattr("perutzms_launcher.uv.run_uv", run_uv)
+
+        with pytest.raises(UvError) as error_info:
+            operations.install(package())
+
+        message = str(error_info.value)
+        assert "demo-a.exe" in message
+        assert "other-tool" in message
+        assert str(Path("C:\\Users\\user\\.local\\bin") / "demo-b.exe") in message
+
+    @pytest.mark.parametrize(
+        ("list_fails", "bin_dir", "expected"),
+        [
+            (False, "C:\\Users\\user\\.local\\bin", str(Path("C:\\Users\\user\\.local\\bin") / "pycowsay.exe")),
+            (True, "C:\\Users\\user\\.local\\bin", str(Path("C:\\Users\\user\\.local\\bin") / "pycowsay.exe")),
+            (True, None, "pycowsay.exe"),
+        ],
+    )
+    def test_executable_exists_without_owner_names_path_or_falls_back(
+        self, monkeypatch: pytest.MonkeyPatch, list_fails: bool, bin_dir: str | None, expected: str
+    ) -> None:
+        stderr = (RECORDINGS / "install-executable-exists.stderr").read_text(encoding="utf-8")
+
+        def run_uv(arguments: Sequence[str], **_: object) -> subprocess.CompletedProcess[str]:
+            if arguments[0] == "tool" and arguments[1] == "list":
+                if list_fails:
+                    raise UvError("failed", command=["uv", *arguments], returncode=1, stdout="", stderr="")
+                return subprocess.CompletedProcess(["uv", *arguments], 0, "", "")
+            if list(arguments) == ["tool", "dir", "--bin"]:
+                if bin_dir is None:
+                    raise UvError("failed", command=["uv", *arguments], returncode=1, stdout="", stderr="")
+                return subprocess.CompletedProcess(["uv", *arguments], 0, f"{bin_dir}\n", "")
+            raise UvError("generic", command=["uv", *arguments], returncode=2, stdout="", stderr=stderr)
+
+        monkeypatch.setattr("perutzms_launcher.uv.run_uv", run_uv)
+
+        with pytest.raises(UvError) as error_info:
+            operations.install(package())
+
+        message = str(error_info.value)
+        assert expected in message
+        assert "Remove or rename" in message
+
+    def test_executable_exists_mentions_damaged_tool(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        stderr = (RECORDINGS / "install-executable-exists.stderr").read_text(encoding="utf-8")
+        list_stderr = "warning: Ignoring malformed tool `broken-tool`\n"
+
+        def run_uv(arguments: Sequence[str], **_: object) -> subprocess.CompletedProcess[str]:
+            if arguments[0] == "tool" and arguments[1] == "list":
+                return subprocess.CompletedProcess(["uv", *arguments], 0, "", list_stderr)
+            if list(arguments) == ["tool", "dir", "--bin"]:
+                return subprocess.CompletedProcess(["uv", *arguments], 0, "C:\\Users\\user\\.local\\bin\n", "")
+            raise UvError("generic", command=["uv", *arguments], returncode=2, stdout="", stderr=stderr)
+
+        monkeypatch.setattr("perutzms_launcher.uv.run_uv", run_uv)
+
+        with pytest.raises(UvError) as error_info:
+            operations.install(package())
+
+        assert "broken-tool" in str(error_info.value)
 
     @pytest.mark.parametrize(
         ("error_class", "returncode", "hint"), [(UvError, 2, "Try again"), (UvTimeoutError, None, "in time")]

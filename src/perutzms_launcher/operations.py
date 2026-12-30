@@ -5,9 +5,10 @@ is in use, `ToolInUseError` is raised and nothing is changed, because `uv` would
 delete the tool's packages and then fail on the running program.
 
 A failed call raises `UvError` with a message that says what to do: for the known
-git failures, for an unreachable package index, for files that are in use, for a
-timeout, and otherwise a general one. The output of `uv` stays on the error and
-in the log.
+git failures, for an unreachable package index, for a version held back by
+`exclude-newer`, for a version constraint with no matching release, for a program
+file that already exists, for files that are in use, for a timeout, and otherwise
+a general one. The output of `uv` stays on the error and in the log.
 """
 
 from __future__ import annotations
@@ -18,11 +19,22 @@ from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from pathlib import Path
 
-from perutzms_launcher import git, system, uv
+from perutzms_launcher import git, installed, system, uv
 from perutzms_launcher.definitions import PackageDefinition, Source
-from perutzms_launcher.errors import TRY_AGAIN, ToolInUseError, UvError, UvTimeoutError
+from perutzms_launcher.errors import (
+    TRY_AGAIN,
+    LauncherError,
+    ToolInUseError,
+    UvError,
+    UvTimeoutError,
+)
 
 _FILES_IN_USE = re.compile(r"\(os error (5|32)\)")
+_EXECUTABLE_EXISTS = re.compile(
+    r"error: Executables? already exists?: (?P<names>.+?)(?: \(use|$)", re.MULTILINE
+)
+_EXCLUDE_NEWER = "filtered by `exclude-newer`"
+_NO_SOLUTION = "error: No solution found when resolving dependencies"
 
 _logger = logging.getLogger(__name__)
 
@@ -237,9 +249,114 @@ def _failure_message(stderr: str, name: str, verb: str) -> str:
             f"{name} could not be {verb}, because the package index could not be "
             "reached. Check your network connection, then try again."
         )
+    if _EXCLUDE_NEWER in stderr:
+        return (
+            f"{name} could not be {verb}, because a required release is held back "
+            "by the exclude-newer setting in your uv settings. Try again when the "
+            "release is old enough, or change that setting."
+        )
+    if _NO_SOLUTION in stderr:
+        return (
+            f"{name} could not be {verb}, because no release of it, or of a package "
+            "it needs, fits. Check the package name and version in the definition "
+            "file. The log has the details."
+        )
+    if match := _EXECUTABLE_EXISTS.search(stderr):
+        filenames = [item.strip() for item in match["names"].split(",") if item.strip()]
+        return _executable_exists_message(filenames, name, verb)
     if _FILES_IN_USE.search(stderr):
         return _in_use_message(name, verb)
     return f"{name} could not be {verb}. {TRY_AGAIN}"
+
+
+def _executable_exists_message(filenames: Sequence[str], name: str, verb: str) -> str:
+    tools = _read_tools_quietly()
+    owners = _find_executable_owners(filenames, tools)
+    unowned = [filename for filename in filenames if filename not in owners]
+    if not unowned:
+        owner_names = ", ".join(dict.fromkeys(owners.values()))
+        programs = ", ".join(filenames)
+        return (
+            f"{name} could not be {verb}, because {programs} already belong to "
+            f"{owner_names}. Uninstall {owner_names} first if you want to replace "
+            "it."
+            if len(dict.fromkeys(owners.values())) == 1
+            else f"{name} could not be {verb}, because {programs} already belong to "
+            f"the installed tools {owner_names}. Uninstall them first if you want to "
+            "replace them."
+        )
+    paths = (
+        [_executable_path(filename, bin_dir) for filename in unowned]
+        if (bin_dir := _read_bin_dir()) is not None
+        else unowned
+    )
+    parts = [f"{name} could not be {verb}, because {', '.join(paths)} already exist."]
+    if owners:
+        owner_names = ", ".join(dict.fromkeys(owners.values()))
+        owned = ", ".join(owners)
+        parts.append(
+            f"{owned} already belong to {owner_names}; uninstall first if you want "
+            "to replace them."
+        )
+    broken = tools.broken if tools is not None else ()
+    if broken:
+        broken_names = ", ".join(broken)
+        parts.append(
+            f"A file may belong to the damaged tool {broken_names}; repair or "
+            "uninstall it first."
+            if len(broken) == 1
+            else f"A file may belong to the damaged tools {broken_names}; repair or "
+            "uninstall them first."
+        )
+    else:
+        parts.append(
+            "It may be left over from an earlier installation or belong to other "
+            "software. Remove or rename this file, then try again."
+            if len(paths) == 1
+            else "They may be left over from an earlier installation or belong to "
+            "other software. Remove or rename these files, then try again."
+        )
+    return " ".join(parts)
+
+
+def _read_tools_quietly() -> installed.InstalledTools | None:
+    try:
+        return installed.read_installed_tools()
+    except LauncherError:
+        _logger.warning("Could not read installed tools to check program ownership")
+        return None
+
+
+def _find_executable_owners(
+    filenames: Sequence[str], tools: installed.InstalledTools | None
+) -> dict[str, str]:
+    if tools is None:
+        return {}
+    owners: dict[str, str] = {}
+    for filename in filenames:
+        target = filename.casefold()
+        for tool in tools.tools.values():
+            if any(
+                executable.name.casefold() == target
+                for executable in tool.executables.values()
+            ):
+                owners[filename] = tool.name
+                break
+    return owners
+
+
+def _read_bin_dir() -> Path | None:
+    try:
+        result = uv.run_uv(["tool", "dir", "--bin"], timeout=uv.QUERY_TIMEOUT)
+    except LauncherError:
+        _logger.warning("Could not find the uv tool bin folder")
+        return None
+    folder = result.stdout.strip()
+    return Path(folder) if folder else None
+
+
+def _executable_path(filename: str, bin_dir: Path) -> str:
+    return str(bin_dir / filename)
 
 
 def _in_use_message(name: str, verb: str) -> str:

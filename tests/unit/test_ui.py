@@ -1097,6 +1097,7 @@ class TestOperations:
         elif isinstance(error, UvError):
             [box] = boxes
             assert (box.windowTitle(), box.text(), box.informativeText()) == ("XlsxPress", "XlsxPress", str(error))
+            assert "Show log" in [button.text() for button in box.buttons()]
         else:
             assert [TRY_AGAIN in box.text() for box in boxes] == [True]
 
@@ -1421,7 +1422,9 @@ class TestToolUpdates:
         wait_until(qt_application, window.refresh_action.isEnabled)
 
         assert calls == [("RawTrace QC", Action.UPDATE), ("Demo", Action.UPDATE)]
-        assert question(window).text().startswith("Demo could not be updated.")
+        failure = question(window)
+        assert failure.text().startswith("Demo could not be updated.")
+        assert "Show log" in [button.text() for button in failure.buttons()]
 
     def test_update_all_with_one_update_asks_like_a_single_update(
         self, qt_application, fake_installed, fake_operation, fake_update, refreshed, monkeypatch

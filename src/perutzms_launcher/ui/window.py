@@ -1424,6 +1424,7 @@ class StripWindow(QWidget):
             TITLE,
             text,
             details="\n\n".join(str(error) for _, error in failures),
+            action=("Show log", lambda: self._open_file(log_file())),
         )
         self.refresh()
 
@@ -1470,7 +1471,13 @@ class StripWindow(QWidget):
     def _operation_failed(self, operation: _Operation, error: Exception) -> None:
         self._operation = None
         if isinstance(error, LauncherError):
-            show_message(self, operation.name, operation.name, details=str(error))
+            show_message(
+                self,
+                operation.name,
+                operation.name,
+                details=str(error),
+                action=("Show log", lambda: self._open_file(log_file())),
+            )
         else:
             report_unexpected_error(self, error)
         self.refresh()

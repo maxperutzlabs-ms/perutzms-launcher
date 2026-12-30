@@ -11,6 +11,7 @@
 
 - Updating, reinstalling or uninstalling a tool while it is running no longer breaks it: the launcher changes nothing and asks you to close the tool first. "Update all" still updates the other tools.
 - A tool whose installation is damaged, for example because its files were partly deleted, can be repaired from the strip. The launcher showed it as not installed, and "Install" failed every time. It now says that the installation is damaged: click the icon to install the tool again, or uninstall it with a right-click.
+- When an installation fails, the message now names the cause when it is a release held back by uv's `exclude-newer` setting, no matching release (for example a wrong package name or version), or program files that already exist (naming the installed tool that owns them, or their paths if they are left over or belong to other software). Failed operation messages also have a "Show log" button.
 
 ## [0.3.0] - 2026-12-14
 
