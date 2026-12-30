@@ -80,7 +80,7 @@ def show_message(
         )
     box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
     box.adjustSize()
-    _open_centred(box, parent)
+    open_centred(box, parent)
     return box
 
 
@@ -129,7 +129,7 @@ def ask(
         box.rejected.connect(on_cancel)
     box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
     box.adjustSize()
-    _open_centred(box, parent)
+    open_centred(box, parent)
 
 
 def ask_about_list(
@@ -157,12 +157,12 @@ def ask_about_list(
     """
     listing = QPlainTextEdit("\n\n".join(items))
     listing.setReadOnly(True)
-    dialog, _ = _question_dialog(
+    dialog, _ = question_dialog(
         parent, title, (question, details), listing, accept_text
     )
     dialog.accepted.connect(on_accept)
     dialog.resize(_DIALOG_SIZE)
-    _open_centred(dialog, parent)
+    open_centred(dialog, parent)
 
 
 def ask_about_document(
@@ -211,12 +211,12 @@ def ask_about_document(
     layout.setContentsMargins(0, _SECTION_SPACE, 0, 0)
     layout.addWidget(label)
     layout.addWidget(browser)
-    dialog, _ = _question_dialog(
+    dialog, _ = question_dialog(
         parent, title, (question, details), section, accept_text
     )
     dialog.accepted.connect(on_accept)
     dialog.resize(_DIALOG_SIZE)
-    _open_centred(dialog, parent)
+    open_centred(dialog, parent)
     return browser
 
 
@@ -254,16 +254,17 @@ def ask_for_text(
     """
     field = QLineEdit(text)
     texts = (question, details) if problem is None else (problem, question, details)
-    dialog, buttons = _question_dialog(parent, title, texts, field, accept_text)
+    dialog, buttons = question_dialog(parent, title, texts, field, accept_text)
     buttons.addButton(
         default_text, QDialogButtonBox.ButtonRole.ResetRole
     ).clicked.connect(lambda: field.setText(default))
     dialog.accepted.connect(lambda: on_accept(field.text().strip()))
     dialog.resize(_DIALOG_SIZE.width(), dialog.sizeHint().height())
-    _open_centred(dialog, parent)
+    open_centred(dialog, parent)
 
 
-def _open_centred(dialog: QDialog, parent: QWidget) -> None:
+def open_centred(dialog: QDialog, parent: QWidget) -> None:
+    """Open a dialog centred on the available area of `parent`'s screen."""
     screen = parent.screen() or QGuiApplication.primaryScreen()
     if screen is not None:
         area = screen.availableGeometry()
@@ -273,13 +274,26 @@ def _open_centred(dialog: QDialog, parent: QWidget) -> None:
     dialog.open()
 
 
-def _question_dialog(
+def question_dialog(
     parent: QWidget,
     title: str,
     texts: Sequence[str],
     widget: QWidget,
     accept_text: str,
 ) -> tuple[QDialog, QDialogButtonBox]:
+    """Create a dialog with texts, a widget and buttons to accept and to cancel.
+
+    Args:
+        parent: The widget that the dialog belongs to.
+        title: Title of the dialog.
+        texts: Paragraphs above the widget, shown as plain text.
+        widget: The widget below the texts.
+        accept_text: Text of the button that accepts.
+
+    Returns:
+        The dialog, which is deleted when the user closes it, and its buttons.
+        Open it with `open_centred()`.
+    """
     dialog = QDialog(parent)
     dialog.setWindowTitle(title)
     dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)

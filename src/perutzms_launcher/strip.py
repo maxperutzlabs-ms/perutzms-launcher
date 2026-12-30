@@ -281,6 +281,29 @@ def known_updates(previous: UpdateCheck | None, check: UpdateCheck) -> UpdateChe
     )
 
 
+def without_cooldown_updates(check: UpdateCheck) -> UpdateCheck:
+    """Forget the known updates that depend on the release cooldowns.
+
+    These are the updates of the launcher and of the packages from PyPI. After a
+    cooldown has changed, they may no longer be installable.
+
+    Args:
+        check: The updates known before the change.
+
+    Returns:
+        The check without these updates.
+    """
+    return replace(
+        check,
+        updates={
+            package_id: update
+            for package_id, update in check.updates.items()
+            if update.source is not Source.PYPI
+        },
+        launcher=None,
+    )
+
+
 def with_updates(state: StripState, updates: Mapping[str, PackageUpdate]) -> StripState:
     """Mark the applications whose package has an update.
 

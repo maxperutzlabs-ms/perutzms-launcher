@@ -45,6 +45,24 @@ class Cooldowns:
         return arguments
 
 
+@dataclass(frozen=True)
+class PackageCooldown:
+    """The cooldown of a single package, and where it comes from.
+
+    Attributes:
+        name: Canonical name of the package.
+        days: The cooldown in days.
+        default: The default in days, from the list of tools or the launcher, or
+            None if the package has none.
+        chosen: Whether the user has set the cooldown.
+    """
+
+    name: str
+    days: int
+    default: int | None
+    chosen: bool
+
+
 def combine_cooldowns(
     general: int | None, listed: Mapping[str, int], chosen: Mapping[str, int]
 ) -> Cooldowns:
@@ -70,6 +88,55 @@ def combine_cooldowns(
         for name, days in source.items()
     }
     return Cooldowns(general=general, packages=packages)
+
+
+def list_package_cooldowns(
+    listed: Mapping[str, int], chosen: Mapping[str, int]
+) -> tuple[PackageCooldown, ...]:
+    """Return the cooldowns of single packages with their origin, sorted by name.
+
+    Args:
+        listed: The cooldowns in days from the list of tools, keyed by package
+            name.
+        chosen: The cooldowns in days from the user's settings, keyed by
+            canonical package name.
+
+    Returns:
+        Every package with a cooldown of its own.
+    """
+    defaults = combine_cooldowns(None, listed, {}).packages
+    return tuple(
+        PackageCooldown(name, days, defaults.get(name), name in chosen)
+        for name, days in sorted(
+            combine_cooldowns(None, listed, chosen).packages.items()
+        )
+    )
+
+
+def choose_package_cooldown(
+    listed: Mapping[str, int], chosen: Mapping[str, int], name: str, days: int
+) -> dict[str, int]:
+    """Set the user's cooldown of a package.
+
+    The default of the package is not kept as the user's own, so that the package
+    follows a later change of the default.
+
+    Args:
+        listed: The cooldowns in days from the list of tools, keyed by package
+            name.
+        chosen: The cooldowns in days from the user's settings, keyed by
+            canonical package name.
+        name: Name of the package.
+        days: The new cooldown in days.
+
+    Returns:
+        The new cooldowns for the user's settings.
+    """
+    name = canonicalize_name(name)
+    changed = {**chosen, name: days}
+    if combine_cooldowns(None, listed, {}).packages.get(name) == days:
+        del changed[name]
+    return changed
 
 
 def is_valid_cooldown(value: Any) -> bool:

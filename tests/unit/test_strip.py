@@ -23,6 +23,7 @@ from perutzms_launcher.strip import (
     update_packages,
     with_known_programs,
     with_updates,
+    without_cooldown_updates,
 )
 from perutzms_launcher.updates import PackageUpdate, UpdateCheck
 
@@ -367,6 +368,18 @@ class TestUpdates:
             check.configuration_failed,
         )
         assert known_updates(None, check) is check
+
+    def test_updates_that_depend_on_cooldowns_are_forgotten(self) -> None:
+        check = UpdateCheck(
+            updates={"pypi": PackageUpdate(Source.PYPI, "1.1"), "git": PackageUpdate(Source.GIT, "v1.1")},
+            failed=(),
+            launcher=tool("perutzms-launcher", extras=()),
+            launcher_failed=False,
+        )
+
+        result = without_cooldown_updates(check)
+
+        assert (result.updates, result.launcher) == ({"git": check.updates["git"]}, None)
 
     @pytest.mark.parametrize(
         ("failed", "failing", "day", "failure", "when"),

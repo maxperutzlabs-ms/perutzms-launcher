@@ -76,10 +76,10 @@ my-library = 0
 - The name is that of the Python package on PyPI, as in `distribution`, not a package ID. Upper and lower case, `.`, `_` and `-` make no difference, and a package must not be listed twice in different spellings.
 - The value is a whole number of days. 0 means no cooldown.
 - The cooldown applies wherever the package is installed, also as a dependency of another tool. So the package does not have to be a tool in the list, for example if it is a library that several tools share.
-- A cooldown that you set for a package in the launcher's menu replaces the one from the list of tools.
+- A cooldown that you set for a package with "Release cooldown…" in the strip's menu replaces the one from the list of tools.
 - A package without a cooldown of its own gets the general cooldown of the launcher. However, if your uv settings (`uv.toml`) have an entry for this package in `exclude-newer-package`, uv uses that entry.
 
-Your own definition files cannot have this table: the launcher rejects a file that contains it. Set your cooldowns in the launcher's menu instead.
+Your own definition files cannot have this table: the launcher rejects a file that contains it. Set your cooldowns with "Release cooldown…" in the strip's menu instead (see [Release cooldown](https://github.com/maxperutzlabs-ms/perutzms-launcher#release-cooldown) in the README).
 
 When a new version of the list of tools changes a cooldown, the launcher asks you to accept the change, as for every change of what is installed.
 

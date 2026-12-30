@@ -3,7 +3,13 @@
 from __future__ import annotations
 
 import pytest
-from perutzms_launcher.cooldown import Cooldowns, combine_cooldowns
+from perutzms_launcher.cooldown import (
+    Cooldowns,
+    PackageCooldown,
+    choose_package_cooldown,
+    combine_cooldowns,
+    list_package_cooldowns,
+)
 
 
 class TestCombineCooldowns:
@@ -25,6 +31,31 @@ class TestCombineCooldowns:
         self, listed: dict[str, int], chosen: dict[str, int], expected: dict[str, int]
     ) -> None:
         assert combine_cooldowns(7, listed, chosen) == Cooldowns(general=7, packages=expected)
+
+
+class TestListPackageCooldowns:
+    def test_tells_defaults_from_the_users_choices(self) -> None:
+        packages = list_package_cooldowns({"XlsxPress": 2}, {"xlsxpress": 5, "profasta": 0})
+
+        assert packages == (
+            PackageCooldown("perutzms-launcher", days=1, default=1, chosen=False),
+            PackageCooldown("profasta", days=0, default=None, chosen=True),
+            PackageCooldown("xlsxpress", days=5, default=2, chosen=True),
+        )
+
+
+class TestChoosePackageCooldown:
+    @pytest.mark.parametrize(
+        ("name", "days", "expected"),
+        [
+            ("ProFasta", 3, {"xlsxpress": 5, "profasta": 3}),
+            ("xlsxpress", 0, {"xlsxpress": 0}),
+            ("XlsxPress", 2, {}),
+        ],
+        ids=["new-package", "other-value", "default-is-not-kept"],
+    )
+    def test_changes_one_package(self, name: str, days: int, expected: dict[str, int]) -> None:
+        assert choose_package_cooldown({"xlsxpress": 2}, {"xlsxpress": 5}, name, days) == expected
 
 
 class TestCooldowns:

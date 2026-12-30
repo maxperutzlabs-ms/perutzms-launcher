@@ -4,7 +4,7 @@
 
 A small desktop launcher for the Python tools of the [mass spectrometry facility of the Max Perutz Labs](https://github.com/maxperutzlabs-ms). You use it to find, install, launch and update the facility's applications from one place.
 
-The launcher shows a strip of application icons at the edge of the screen. Click an icon to start its application, to install it if it is not installed yet, or to repair it if its installation is damaged. For a tool without a window of its own, such as XlsxPress, a click shows its information instead. Right-click an icon to update, reinstall or uninstall it, or to see its information and documentation. The strip's menu (the ☰ button, or a right-click on the strip) lets you refresh the strip, update every tool with a newer version in one go, choose where the launcher is shown, start it when you sign in, open its log file, uninstall other tools that uv has installed, and quit.
+The launcher shows a strip of application icons at the edge of the screen. Click an icon to start its application, to install it if it is not installed yet, or to repair it if its installation is damaged. For a tool without a window of its own, such as XlsxPress, a click shows its information instead. Right-click an icon to update, reinstall or uninstall it, or to see its information and documentation. The strip's menu (the ☰ button, or a right-click on the strip) lets you refresh the strip, update every tool with a newer version in one go, choose where the launcher is shown, set how old a release must be before it is installed, start it when you sign in, open its log file, uninstall other tools that uv has installed, and quit.
 
 The launcher uses [uv](https://docs.astral.sh/uv/) to install the applications. Each application gets its own Python environment, so the applications do not interfere with each other or with other Python installations on your computer.
 
@@ -38,13 +38,7 @@ The launcher runs on Windows.
 
 4. Start the launcher (see "Start" below) and choose "Start at sign-in" in the strip's menu. The launcher then starts by itself every time you sign in to Windows.
 
-> **Tip: release cooldown.** If your uv settings have a cooldown, that is, uv's `exclude-newer` setting, for example in `%APPDATA%\uv\uv.toml`, uv ignores releases that are newer than the cooldown. The launcher then cannot offer its own new releases right away. To get updates immediately, install the launcher with this command. It exempts only the launcher from the cooldown:
->
-> ```powershell
-> uv tool install --managed-python --exclude-newer-package perutzms-launcher=false perutzms-launcher
-> ```
->
-> If the launcher is already installed, add `--reinstall` to the same command; it replaces the installed launcher.
+> **Tip: release cooldown.** If your uv settings (`uv.toml`) have a cooldown, that is, uv's `exclude-newer` setting, step 2 may install an older release of the launcher, or find none. To install the newest one, add `--exclude-newer-package perutzms-launcher=false` to the command. Once installed, the launcher uses its own cooldown (see "Release cooldown").
 
 ## Start
 
@@ -90,6 +84,21 @@ If the launcher cannot check which tools are installed, a red sign appears at th
 The top of the strip's menu shows the launcher's version and says when it last looked for updates, or that it could not, for example without network. The arrows it found before stay while it runs, and it looks again the next day, or when you choose "Refresh". If it says every time that it could not look, the log names the tool, or the list of tools, and the reason, for example a private repository without a sign-in.
 
 A tool from a git repository follows the newest release tag of the repository that its definition allows, if its definition has no `tag`. A tool with a fixed `tag` in its definition has no "Update"; change its `tag` instead (see [Configuration](https://github.com/maxperutzlabs-ms/perutzms-launcher/blob/main/docs/configuration.md)).
+
+## Release cooldown
+
+A new release of a package can be faulty or even malicious. Such a release is often noticed and removed within a few days. Therefore the launcher installs a release from PyPI only when it is at least 7 days old. This applies to every installation, reinstallation and update, to the packages that a tool needs, and to the check for updates. The launcher itself has a cooldown of 1 day, and the list of tools can set the cooldown of single packages.
+
+To change this, choose "Release cooldown…" in the strip's menu:
+
+- The general cooldown applies to every package without a cooldown of its own. 0 days switches the protection off. With "Set no general cooldown and use uv's own settings", the launcher leaves the general cooldown to your uv settings (`uv.toml`).
+- The table shows the packages with a cooldown of their own, their defaults, and which of them you have changed. You can change the days, or add a package by its name on PyPI, for example to get the releases of a library sooner. The cooldown applies wherever the package is installed, also when another tool needs it. "Use default" brings the default back, and "Remove" removes a package that you added.
+
+When you save a change, the launcher checks for updates again.
+
+What you set in the launcher goes before your uv settings. However, an entry for a package under `exclude-newer-package` in your `uv.toml` still applies to a package that is not in the launcher's table. A tool from a git repository has no cooldown itself, but the packages that it needs do.
+
+uv remembers the cooldowns with which a tool was installed. After you remove a package from the table or choose uv's own settings, the check for updates can therefore still use the earlier cooldown for an installed tool. "Update" in the menu of the tool uses the new settings at once, and so does the check from then on.
 
 ## The list of tools
 

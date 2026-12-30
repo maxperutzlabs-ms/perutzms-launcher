@@ -59,7 +59,7 @@ from perutzms_launcher.ui.messages import (
 )
 from perutzms_launcher.ui.window import StripWindow
 from perutzms_launcher.ui.worker import run_in_background
-from PySide6 import QtCore, QtGui, QtWidgets
+from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
 UV_PROBLEM = UvNotFoundError("uv is missing")
 UV_TIMEOUT = UvTimeoutError("uv timed out", command=["uv"], returncode=None, stdout="", stderr="")
@@ -1815,6 +1815,105 @@ class TestAutostart:
         window = refreshed()
 
         assert not window.autostart_action.isEnabled()
+
+
+class TestCooldowns:
+    @pytest.fixture
+    def cooldown_dialog(self, fake_installed, refreshed) -> QtWidgets.QDialog:
+        path = accepted_default_configuration_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(DEMO_DEFINITION + "[cooldowns]\ndemo-tool = 2\n", encoding="utf-8")
+        fake_installed(tool("demo-tool"))
+        window = refreshed()
+        window._settings = replace(window._settings, package_cooldowns={"demo-lib": 0, "demo-tool": 5})
+        window.cooldown_action.trigger()
+        return changes_dialog(window)
+
+    def test_changes_are_saved_and_checked(self, qt_application, fake_update, cooldown_dialog, window) -> None:
+        table = cooldown_dialog.findChild(QtWidgets.QTableWidget)
+        assert [table.item(row, 0).text() for row in range(3)] == ["demo-lib", "demo-tool", "perutzms-launcher"]
+        assert [table.item(row, 2).text() for row in range(3)] == ["none", "2", "1"]
+        assert [table.item(row, 3).text() for row in range(3)] == ["yes", "yes", "no"]
+
+        table.cellWidget(2, 1).setValue(3)
+        table.cellWidget(1, 4).click()
+        table.cellWidget(0, 4).click()
+        cooldown_dialog.findChild(QtWidgets.QCheckBox).setChecked(True)
+        answer(cooldown_dialog.findChild(QtWidgets.QDialogButtonBox), "Save")
+        wait_until(qt_application, window.refresh_action.isEnabled)
+
+        assert load_settings() == Settings(cooldown=None, package_cooldowns={"perutzms-launcher": 3})
+        assert fake_update[1]["cooldowns"] == Cooldowns(None, {"perutzms-launcher": 3, "demo-tool": 2})
+
+    def test_enter_adds_the_package_and_save_includes_a_name_not_added_yet(self, cooldown_dialog, window) -> None:
+        name = next(
+            field
+            for field in cooldown_dialog.findChildren(QtWidgets.QLineEdit)
+            if field.placeholderText() == "Package name"
+        )
+        buttons = cooldown_dialog.findChild(QtWidgets.QDialogButtonBox)
+        save = next(button for button in buttons.buttons() if button.text() == "Save")
+
+        name.setText("Added_By.Enter")
+        QtTest.QTest.keyClick(name, QtCore.Qt.Key.Key_Return)
+        assert cooldown_dialog.isVisible()
+        assert name.text() == ""
+        name.setText("no name")
+        assert not save.isEnabled()
+        name.setText("pending")
+        save.click()
+
+        assert load_settings().package_cooldowns == {"demo-lib": 0, "demo-tool": 5, "added-by-enter": 1, "pending": 1}
+
+    def test_changed_cooldowns_of_the_list_of_tools_start_a_check(self, fake_installed, fake_update, refreshed) -> None:
+        fake_installed()
+        refreshed()
+        path = accepted_default_configuration_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(DEMO_DEFINITION + "[cooldowns]\ndemo-tool = 2\n", encoding="utf-8")
+
+        refreshed()
+
+        calls, outcome = fake_update
+        assert len(calls) == 2
+        assert outcome["cooldowns"].packages["demo-tool"] == 2
+
+    def test_change_during_a_check_forgets_updates_and_checks_again(
+        self, qt_application, fake_installed, monkeypatch: pytest.MonkeyPatch, refreshed
+    ) -> None:
+        generals: list[int | None] = []
+        release = threading.Event()
+        release.set()
+
+        def check_for_updates(_statuses, _address: str, cooldowns: Cooldowns) -> UpdateCheck:
+            generals.append(cooldowns.general)
+            release.wait(5)
+            if cooldowns.general == 30:
+                return UpdateCheck(updates={}, failed=("rawtrace-qc",), launcher=None, launcher_failed=True)
+            updates = {"rawtrace-qc": PackageUpdate(Source.PYPI, "2.0")}
+            return UpdateCheck(updates=updates, failed=(), launcher=launcher_update(), launcher_failed=False)
+
+        def offers_update() -> bool:
+            return window.update_notice.isVisibleTo(window) or "2.0" in window.application_buttons[0].toolTip()
+
+        monkeypatch.setattr("perutzms_launcher.ui.window.check_for_updates", check_for_updates)
+        fake_installed(tool("rawtrace-qc", ("gui",)))
+        window = refreshed()
+        assert offers_update()
+        release.clear()
+        window._check_timer.timeout.emit()
+        wait_until(qt_application, lambda: len(generals) == 2)
+
+        window.cooldown_action.trigger()
+        dialog = changes_dialog(window)
+        dialog.findChild(QtWidgets.QSpinBox).setValue(30)
+        answer(dialog.findChild(QtWidgets.QDialogButtonBox), "Save")
+        assert not offers_update()
+        release.set()
+        wait_until(qt_application, window.refresh_action.isEnabled)
+
+        assert generals == [7, 7, 30]
+        assert not offers_update()
 
 
 class TestRunInBackground:

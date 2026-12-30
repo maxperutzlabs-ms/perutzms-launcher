@@ -353,8 +353,8 @@ def _check_top_level(data: dict[str, Any], path: Path, level: Level) -> None:
             path,
             "At the top level",
             "the table 'cooldowns' is not allowed in your own definition files. "
-            "Remove it, and set the release cooldown of a package in the launcher's "
-            "menu instead.",
+            'Remove it, and set the release cooldown of a package with "Release '
+            "cooldown…\" in the strip's menu instead.",
         )
     _check_known_keys(data, known, path, "At the top level")
 

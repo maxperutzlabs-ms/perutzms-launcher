@@ -384,16 +384,16 @@ def _failure_message(stderr: str, name: str, verb: str) -> str:
             return (
                 f"{name} could not be {verb}, because your package index does not "
                 "say when releases were published, so the launcher's release "
-                "cooldown holds them all back. To use this index, set the cooldown "
-                'to 0 days or "not set" in the launcher\'s menu. A package with a '
-                "cooldown of its own needs 0 days there, too."
+                'cooldown holds them all back. To use this index, choose "Release '
+                "cooldown…\" in the strip's menu and set the general cooldown to 0 "
+                "days. A package with a cooldown of its own needs 0 days there, too."
             )
         return (
             f"{name} could not be {verb}, because a release that it needs is too "
             "new for the launcher's release cooldown. Try again when the release is "
-            "old enough, or change the cooldown in the launcher's menu. If that does "
-            "not help, your uv settings (uv.toml) may hold the release back. The log "
-            "has the details."
+            'old enough, or change the cooldown with "Release cooldown…" in the '
+            "strip's menu. If that does not help, your uv settings (uv.toml) may hold "
+            "the release back. The log has the details."
         )
     if _NO_SOLUTION.search(text):
         return (

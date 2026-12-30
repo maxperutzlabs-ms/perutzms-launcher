@@ -87,6 +87,7 @@ from perutzms_launcher.system import (
     disable_autostart,
     enable_autostart,
 )
+from perutzms_launcher.ui.cooldowns import ask_for_cooldowns
 from perutzms_launcher.ui.icons import ICON_SIZE, application_icon
 from perutzms_launcher.ui.messages import (
     ask,
@@ -251,6 +252,11 @@ class StripWindow(QWidget):
     ships a new address, `check_shipped_address()` asks whether to switch to it
     from an address of the user's own.
 
+    "Release cooldown…" in the menu changes the release cooldowns, also while the
+    strip is busy. When the cooldowns have changed since the last check, by the
+    user or with an accepted list of tools, the launcher forgets the updates that
+    depend on them and checks again.
+
     Args:
         settings: The launcher's settings; the placement, screen and behaviour
             are taken from them.
@@ -279,6 +285,7 @@ class StripWindow(QWidget):
         self._check_due = True
         self._asking_for_address = False
         self._known: UpdateCheck | None = None
+        self._checked_cooldowns: Cooldowns | None = None
         self._checked_at: datetime | None = None
         self._watched_screen: QScreen | None = None
         self._placing = False
@@ -382,6 +389,9 @@ class StripWindow(QWidget):
         self.autostart_action.triggered.connect(self._set_autostart)
         self.configuration_action = self.menu.addAction("Tool list source…")
         self.configuration_action.triggered.connect(lambda: self._ask_for_address())
+        self.cooldown_action = self.menu.addAction("Release cooldown…")
+        self.cooldown_action.setEnabled(False)
+        self.cooldown_action.triggered.connect(self._ask_for_cooldowns)
         self.menu.addSeparator()
         self.menu.addAction("Show log").triggered.connect(
             lambda: self._open_file(log_file())
@@ -941,13 +951,14 @@ class StripWindow(QWidget):
         self._checking = True
         self._update_availability()
         packages = () if self._state is None else self._state.packages
+        self._checked_cooldowns = self._cooldowns()
         run_in_background(
             self,
             partial(
                 check_for_updates,
                 packages,
                 self._settings.default_configuration_address_in_use,
-                self._cooldowns(),
+                self._checked_cooldowns,
             ),
             self._show_updates,
             self._update_check_failed,
@@ -960,10 +971,48 @@ class StripWindow(QWidget):
             self._settings.package_cooldowns,
         )
 
+    def _ask_for_cooldowns(self) -> None:
+        if self._state is None:
+            return
+        ask_for_cooldowns(
+            self,
+            TITLE,
+            self._settings.cooldown,
+            self._state.cooldowns,
+            self._settings.package_cooldowns,
+            self._change_cooldowns,
+        )
+
+    def _change_cooldowns(self, general: int | None, packages: dict[str, int]) -> None:
+        settings = replace(self._settings, cooldown=general, package_cooldowns=packages)
+        if settings == self._settings:
+            return
+        self._settings = settings
+        self._save_settings()
+        self._forget_outdated_check()
+        self._show_known_updates()
+        self._start_due_check()
+
+    def _forget_outdated_check(self) -> None:
+        if self._checked_cooldowns in (None, self._cooldowns()):
+            return
+        self._check_due = True
+        if self._known is not None:
+            self._known = strip.without_cooldown_updates(self._known)
+
     def _show_updates(self, check: UpdateCheck) -> None:
         check, configuration_applied = self._apply_configuration(check)
         self._known = strip.known_updates(self._known, check)
         self._checked_at = datetime.now()
+        self._forget_outdated_check()
+        self._checking = False
+        self._show_known_updates()
+        if configuration_applied:
+            self.refresh()
+        else:
+            self._start_due_check()
+
+    def _show_known_updates(self) -> None:
         update = self._launcher_update()
         if update is not None:
             self.update_notice.setToolTip(
@@ -971,13 +1020,12 @@ class StripWindow(QWidget):
                 "Click to update."
             )
         self.update_notice.setVisible(update is not None)
-        self.configuration_notice.setVisible(self._known.configuration is not None)
+        self.configuration_notice.setVisible(
+            self._known is not None and self._known.configuration is not None
+        )
         if self._state is not None:
             self._show_applications(self._state)
-        self._checking = False
         self._update_availability()
-        if configuration_applied:
-            self.refresh()
 
     def _apply_configuration(self, check: UpdateCheck) -> tuple[UpdateCheck, bool]:
         download = check.configuration
@@ -1193,7 +1241,9 @@ class StripWindow(QWidget):
 
     def _show_state(self, state: StripState) -> None:
         state = strip.with_known_programs(self._state, state)
-        self._show_applications(state)
+        self._state = state
+        self._forget_outdated_check()
+        self._show_known_updates()
         self._show_other_tools(state)
         self.uv_notice.setVisible(state.uv_problem is not None)
         self.problems_notice.setVisible(bool(state.problems))
@@ -1287,6 +1337,7 @@ class StripWindow(QWidget):
         self.update_notice.setEnabled(not busy)
         self.configuration_notice.setEnabled(not busy)
         self.configuration_action.setEnabled(not busy)
+        self.cooldown_action.setEnabled(self._state is not None)
         updatable = () if self._state is None else strip.updatable(self._state)
         self.update_all_action.setText(f"Update all ({len(updatable)})")
         self.update_all_action.setEnabled(not busy and bool(updatable))
