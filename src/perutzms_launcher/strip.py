@@ -172,7 +172,7 @@ def refresh() -> StripState:
 
     Hidden applications are left out of the strip, but their package is still
     reconciled. If `uv` is missing or fails, the configuration is still shown,
-    and only the information and documentation actions are available. If only the
+    and only the documentation and information actions are available. If only the
     format of `uv`'s list is unknown, the applications whose program is named in it
     and still exists can also be launched.
 
@@ -247,8 +247,8 @@ def with_known_programs(previous: StripState | None, state: StripState) -> Strip
         state: The strip after the refresh.
 
     Returns:
-        The strip with `StripApplication.executables` and `click` set, or `state`
-        itself if the installed tools are known.
+        The strip with `StripApplication.executables`, `click` and `actions` set, or
+        `state` itself if the installed tools are known.
     """
     if previous is None or state.uv_problem is None:
         return state
@@ -261,11 +261,18 @@ def with_known_programs(previous: StripState | None, state: StripState) -> Strip
         executables = application.executables or known.get(
             canonicalize_name(application.package.distribution), {}
         )
+        click = _click(application.application, application.state, executables)
         applications.append(
             replace(
                 application,
                 executables=executables,
-                click=_click(application.application, application.state, executables),
+                click=click,
+                actions=_actions(
+                    application.application,
+                    application.package,
+                    application.state,
+                    click,
+                ),
             )
         )
     return replace(state, applications=tuple(applications))
@@ -356,7 +363,7 @@ def with_updates(state: StripState, updates: Mapping[str, PackageUpdate]) -> Str
 
 
 def updatable(state: StripState) -> tuple[StripApplication, ...]:
-    """Return the packages that "Update all" updates.
+    """Return the packages that "Update all tools" updates.
 
     Args:
         state: The strip, with the updates marked by `with_updates()`.
@@ -508,8 +515,8 @@ def _applications(
             package=package,
             state=state,
             installed=tool,
-            click=_click(application, state, executables),
-            actions=_actions(application, package, state),
+            click=(click := _click(application, state, executables)),
+            actions=_actions(application, package, state, click),
             executables=executables,
         )
         for package, state, tool, executables in statuses
@@ -540,18 +547,18 @@ def _actions(
     application: ApplicationDefinition,
     package: PackageDefinition,
     state: PackageState | None,
+    click: Action,
 ) -> tuple[Action, ...]:
-    actions = [Action.INFORMATION]
+    installed = state in (PackageState.INSTALLED, PackageState.INSTALLATION_CHANGE)
+    actions = [] if click is Action.INFORMATION else [click]
+    if installed and (package.source != Source.GIT or package.follows_tags):
+        actions.append(Action.UPDATE)
     if application.documentation is not None:
         actions.append(Action.DOCUMENTATION)
-    if state is PackageState.NOT_INSTALLED:
-        actions.append(Action.INSTALL)
-    elif state is PackageState.BROKEN:
-        actions += [Action.REINSTALL, Action.UNINSTALL]
-    elif state is not None:
-        if package.source != Source.GIT or package.follows_tags:
-            actions.append(Action.UPDATE)
+    actions.append(Action.INFORMATION)
+    if installed:
         actions.append(Action.REINSTALL)
+    if installed or state is PackageState.BROKEN:
         actions.append(Action.UNINSTALL)
     return tuple(actions)
 

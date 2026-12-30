@@ -60,29 +60,30 @@ Press `Win+R`, type `perutzms-launcher` and press Enter. The strip appears at th
 
 | What you want to do | How |
 | --- | --- |
-| Install, start or repair a tool | Click its icon. For an installed tool without a window of its own, such as XlsxPress, a click shows its information instead. |
+| Install, start or repair a tool | Click its icon. For an installed tool without a window of its own, such as XlsxPress, a click shows its details instead. |
 | Update, reinstall or uninstall a tool | Right-click its icon |
-| See a tool's information or documentation | Right-click its icon |
-| Update the launcher | Click "Update" at the end of the strip, which appears when there is a newer version |
+| See a tool's details or documentation | Right-click its icon |
+| Update the launcher | Click "Update" at the end of the strip, or choose "Update launcher…" in its menu; both appear when there is a newer version |
 | Open the strip's menu | Click the ☰ button, or right-click the strip |
 
-A line that runs around an icon says that something happens: green while the tool starts, grey while it is installed, updated, reinstalled or uninstalled. Until it stops, a click on the icon does nothing, but its menu still shows the tool's information and documentation.
+A line that runs around an icon says that something happens: green while the tool starts, grey while it is installed, updated, reinstalled or uninstalled. Until it stops, a click on the icon does nothing, but its menu still shows the tool's details and documentation.
 
 The strip's menu has these entries:
 
 | Entry | What it does |
 | --- | --- |
+| Update launcher… | Shows what is new in a newer version of the launcher and installs it; the entry appears only when there is one |
+| Update all tools… | Updates every tool that has a newer version; the number says how many there are |
 | Refresh | Checks again which tools are installed, reads your definition files and looks for updates |
-| Update all | Updates every tool that has a newer version |
 | Other installed tools | Uninstalls tools that uv has installed but that are neither in the list of tools nor in your definition files |
 | Show at | Moves the strip to the left, right or bottom edge or into a normal window, and to another screen |
 | Window behaviour | At a screen edge, "Always on top" keeps the strip above other windows. "Auto-hide" also collapses it to a thin line until the mouse touches it or you activate it from the taskbar. |
 | Start at sign-in | Starts the launcher when you sign in to Windows; choose it once more to turn it off |
 | Tool list source… | Uses [another list of tools](#the-list-of-tools) |
 | Release cooldown… | Sets [how old a release must be](#release-cooldown) before it is installed |
+| Help & documentation | Opens this page in your web browser |
 | Show log, Open log folder | Opens the log file or its folder, for example to report a problem |
 | Open definitions folder | Opens the folder for [your own tools](#add-your-own-tools), and creates it if it does not exist |
-| Help & documentation | Opens this page in your web browser |
 | Quit | Closes the launcher |
 
 Only one launcher runs at a time. If you start it again while its strip is open, it brings the running strip to the front instead. While it is finishing an installation or update after you quit it, or while it is updating itself, starting it again says that it is already running until that has finished.
@@ -91,7 +92,7 @@ Only one launcher runs at a time. If you start it again while its strip is open,
 
 The launcher looks for newer versions of itself and of the tools when it starts, once a day while it runs, and when you choose "Refresh" in the strip's menu.
 
-- **A tool:** its icon gets a round grey badge with an upward arrow in the lower right corner. Right-click the icon and choose "Update to" the new version, or choose "Update all" in the strip's menu.
+- **A tool:** its icon gets a round grey badge with an upward arrow in the lower right corner. Right-click the icon and choose "Update to" the new version, or choose "Update all tools…" in the strip's menu.
 - **The launcher:** an arrow with the word "Update" appears at the end of the strip. Click it to see what is new, and confirm. The launcher closes, updates itself and starts again. This can take a few minutes, during which you see nothing of the launcher; don't start it yourself in that time. If no "Update" appears or the update fails, you can [update it by hand](#the-launcher-cannot-update-itself).
 
 [Updates](https://github.com/maxperutzlabs-ms/perutzms-launcher/blob/main/docs/updates.md) describes the details, for example how tools from a git repository are updated.

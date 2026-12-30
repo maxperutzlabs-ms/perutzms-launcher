@@ -93,6 +93,7 @@ from perutzms_launcher.ui.application_button import Activity, ApplicationButton
 from perutzms_launcher.ui.colors import current_colors
 from perutzms_launcher.ui.cooldowns import ask_for_cooldowns
 from perutzms_launcher.ui.icons import ICON_SIZE, application_icon, initials_picture
+from perutzms_launcher.ui.menu_header import MenuHeader
 from perutzms_launcher.ui.messages import (
     ask,
     ask_about_document,
@@ -111,7 +112,7 @@ _STATE_TEXT = {
     PackageState.INSTALLED: "Installed",
     PackageState.NOT_INSTALLED: "Not installed",
     PackageState.INSTALLATION_CHANGE: "Installed, but differently from its definition",
-    PackageState.BROKEN: "The installation is damaged; reinstall it to repair it",
+    PackageState.BROKEN: "The installation is damaged",
     None: "Unknown: the launcher could not check which tools are installed",
 }
 
@@ -120,9 +121,30 @@ _STARTABLE_TEXT = (
     "tools are installed"
 )
 
+_CLICK_TEXT = {
+    Action.LAUNCH: "Click to start",
+    Action.INFORMATION: "Click to see its details",
+    Action.INSTALL: "Click to install",
+    Action.REINSTALL: "Click to repair",
+}
+
+_MENU_ENTRY = {
+    Action.LAUNCH: ("Start", Sign.START),
+    Action.INFORMATION: ("Details", Sign.DETAILS),
+    Action.DOCUMENTATION: ("Documentation", Sign.DOCUMENTATION),
+    Action.INSTALL: ("Install…", Sign.INSTALL),
+    Action.UPDATE: ("Update…", Sign.UPDATE),
+    Action.REINSTALL: ("Reinstall…", Sign.REFRESH),
+    Action.UNINSTALL: ("Uninstall…", Sign.UNINSTALL),
+}
+
+_HEADER_TEXT = {
+    PackageState.NOT_INSTALLED: "Not installed",
+    PackageState.BROKEN: "Damaged",
+    None: "State unknown",
+}
+
 _ACTION_TEXT = {
-    Action.INFORMATION: "Information",
-    Action.DOCUMENTATION: "Documentation",
     Action.INSTALL: "Install",
     Action.UPDATE: "Update",
     Action.REINSTALL: "Reinstall",
@@ -198,6 +220,7 @@ _SEPARATOR_LENGTH = 40
 _SEPARATOR_STYLE = "background: rgba(128, 128, 128, 70);"
 """A half-transparent grey, which fits the light and the dark mode."""
 
+_MENU_SIGN_SIZE = 16
 _NOTICE_SIGN_SIZE = 22
 _NOTICE_FONT_SIZE = 11
 
@@ -266,7 +289,7 @@ class StripWindow(QWidget):
     application whose package has an update gets a badge; the launcher's own
     update shows a notice. Where a check fails, the result of the previous one
     stays. The top of the menu says when updates were last checked, and
-    "Update all" updates every package with an update, one after another, as one
+    "Update all tools" updates every package with an update, one after another, as one
     operation. A new default configuration applies after a refresh: the strip
     refreshes after it accepted one that needs no confirmation, and after the
     user accepted one.
@@ -384,16 +407,17 @@ class StripWindow(QWidget):
 
         self.menu = QMenu(self)
         self.menu.aboutToShow.connect(self._prepare_menu)
-        self.version_action = self.menu.addAction(f"{TITLE} {__version__}")
-        self.version_action.setEnabled(False)
-        self.check_status_action = self.menu.addAction("")
-        self.check_status_action.setEnabled(False)
-        self.check_status_action.setVisible(False)
-        self.menu.addSeparator()
+        self.menu_header = MenuHeader(self.menu, f"{TITLE} {__version__}")
+        self.menu.addAction(self.menu_header)
+        self.update_launcher_action = self.menu.addAction("Update launcher…")
+        self.update_launcher_action.setFont(_emphasized(self.menu.font()))
+        self.update_launcher_action.setVisible(False)
+        self.update_launcher_action.triggered.connect(self._confirm_self_update)
+        self.update_all_action = self.menu.addAction("Update all tools…")
+        self.update_all_action.triggered.connect(self._confirm_update_all)
         self.refresh_action = self.menu.addAction("Refresh")
         self.refresh_action.triggered.connect(self._refresh_and_check)
-        self.update_all_action = self.menu.addAction("Update all")
-        self.update_all_action.triggered.connect(self._confirm_update_all)
+        self.menu.addSeparator()
         self.other_tools_menu = self.menu.addMenu("Other installed tools")
         self.other_tools_menu.setToolTipsVisible(True)
         placement_menu = self.menu.addMenu("Show at")
@@ -437,20 +461,19 @@ class StripWindow(QWidget):
         self.cooldown_action.setEnabled(False)
         self.cooldown_action.triggered.connect(self._ask_for_cooldowns)
         self.menu.addSeparator()
-        self.menu.addAction("Show log").triggered.connect(
-            lambda: self._open_file(log_file())
-        )
+        self.help_action = self.menu.addAction("Help && documentation")
+        self.help_action.triggered.connect(lambda: open_web_page(self, QUrl(HELP_URL)))
+        self.log_action = self.menu.addAction("Show log")
+        self.log_action.triggered.connect(lambda: self._open_file(log_file()))
         self.menu.addAction("Open log folder").triggered.connect(
             lambda: self._open_file(log_file().parent)
         )
         self.menu.addAction("Open definitions folder").triggered.connect(
             self._open_definitions_folder
         )
-        self.menu.addAction("Help && documentation").triggered.connect(
-            lambda: open_web_page(self, QUrl(HELP_URL))
-        )
         self.menu.addSeparator()
-        self.menu.addAction("Quit").triggered.connect(QApplication.quit)
+        self.quit_action = self.menu.addAction("Quit")
+        self.quit_action.triggered.connect(QApplication.quit)
         self._menu_button = QToolButton(self)
         self._menu_button.setText("☰")
         self._menu_button.setAccessibleName("Menu")
@@ -1099,7 +1122,11 @@ class StripWindow(QWidget):
                 f"Version {update.upgrade_version} of the launcher is available. "
                 "Click to update."
             )
+            self.update_launcher_action.setText(
+                f"Update launcher…\t{update.upgrade_version}"
+            )
         self.update_notice.setVisible(update is not None)
+        self.update_launcher_action.setVisible(update is not None)
         self.configuration_notice.setVisible(
             self._known is not None and self._known.configuration is not None
         )
@@ -1126,10 +1153,9 @@ class StripWindow(QWidget):
     def _show_check_status(self) -> None:
         if self._known is None or self._checked_at is None:
             return
-        self.check_status_action.setText(
+        self.menu_header.set_detail(
             strip.check_status(self._known, self._checked_at, datetime.now())
         )
-        self.check_status_action.setVisible(True)
 
     def _launcher_update(self) -> InstalledTool | None:
         return None if self._known is None else self._known.launcher
@@ -1354,6 +1380,7 @@ class StripWindow(QWidget):
         for button in self.application_buttons:
             self._application_layout.addWidget(button)
         self._separator.setVisible(bool(self.application_buttons))
+        self._draw_signs()
 
     def _set_autostart(self, enable: bool) -> None:
         executable = None if self._state is None else self._state.autostart_executable
@@ -1422,11 +1449,14 @@ class StripWindow(QWidget):
             not busy and not self.other_tools_menu.isEmpty()
         )
         self.update_notice.setEnabled(not busy)
+        self.update_launcher_action.setEnabled(not busy)
         self.configuration_notice.setEnabled(not busy)
         self.configuration_action.setEnabled(not busy)
         self.cooldown_action.setEnabled(self._state is not None)
         updatable = () if self._state is None else strip.updatable(self._state)
-        self.update_all_action.setText(f"Update all ({len(updatable)})")
+        self.update_all_action.setText(
+            f"Update all tools…\t{len(updatable)}" if updatable else "Update all tools…"
+        )
         self.update_all_action.setEnabled(not busy and bool(updatable))
         if self._state is None:
             return
@@ -1438,8 +1468,11 @@ class StripWindow(QWidget):
             button.show_activity(activity)
             button.setToolTip(_tooltip(application, self._activity_text(activity)))
             for menu_action in button.actions():
-                if menu_action.data() in OPERATIONS:
+                action = menu_action.data()
+                if action in OPERATIONS:
                     menu_action.setEnabled(not busy and activity is None)
+                elif action == Action.LAUNCH:
+                    menu_action.setEnabled(activity is None)
 
     def _activity(self, application: StripApplication) -> Activity | None:
         if (
@@ -1463,13 +1496,35 @@ class StripWindow(QWidget):
         button.setStyleSheet(_NO_MENU_INDICATOR)
         button.clicked.connect(partial(self._click, application))
         button.setContextMenuPolicy(Qt.ContextMenuPolicy.ActionsContextMenu)
-        for action in application.actions:
-            if handler := self._handlers.get(action):
-                menu_action = QAction(_action_text(application, action), button)
-                menu_action.setData(action)
-                menu_action.triggered.connect(partial(handler, application))
-                button.addAction(menu_action)
+        self._add_menu_entries(button, application)
         return button
+
+    def _add_menu_entries(
+        self, button: ApplicationButton, application: StripApplication
+    ) -> None:
+        button.addAction(
+            MenuHeader(
+                button,
+                application.application.name,
+                _header_text(application),
+                application_icon(initials_picture(application.application.name), None),
+            )
+        )
+        group = None
+        for action in application.actions:
+            if group is not None and group != _menu_group(application, action):
+                separator = QAction(button)
+                separator.setSeparator(True)
+                button.addAction(separator)
+            group = _menu_group(application, action)
+            menu_action = QAction(_menu_text(application, action), button)
+            menu_action.setData(action)
+            if group == 0 and (
+                action is not Action.UPDATE or application.update is not None
+            ):
+                menu_action.setFont(_emphasized(button.font()))
+            menu_action.triggered.connect(partial(self._handlers[action], application))
+            button.addAction(menu_action)
 
     def _click(self, application: StripApplication) -> None:
         if self._activity(application) is None:
@@ -1821,6 +1876,20 @@ class StripWindow(QWidget):
             (self.configuration_notice, Sign.NEW_LIST, colors.text),
         ):
             button.setIcon(sign_icon(sign, color, _NOTICE_SIGN_SIZE))
+        for action, sign in (
+            (self.update_launcher_action, Sign.UPDATE),
+            (self.update_all_action, Sign.UPDATE),
+            (self.refresh_action, Sign.REFRESH),
+            (self.help_action, Sign.HELP),
+            (self.log_action, Sign.LOG),
+            (self.quit_action, Sign.QUIT),
+        ):
+            action.setIcon(sign_icon(sign, colors.neutral, _MENU_SIGN_SIZE))
+        for button in self.application_buttons:
+            for action in button.actions():
+                if action.data() in _MENU_ENTRY:
+                    _, sign = _MENU_ENTRY[action.data()]
+                    action.setIcon(sign_icon(sign, colors.neutral, _MENU_SIGN_SIZE))
 
     def _show_uv_problem(self) -> None:
         if self._state is not None and self._state.uv_problem is not None:
@@ -1856,10 +1925,34 @@ def _icon(application: StripApplication, activity: Activity | None) -> QIcon:
     )
 
 
-def _action_text(application: StripApplication, action: Action) -> str:
+def _emphasized(font: QFont) -> QFont:
+    emphasized = QFont(font)
+    emphasized.setWeight(QFont.Weight.DemiBold)
+    return emphasized
+
+
+def _menu_text(application: StripApplication, action: Action) -> str:
     if action is Action.UPDATE and application.update is not None:
-        return f"Update to {application.update.version}"
-    return _ACTION_TEXT[action]
+        return f"Update to {application.update.version}…"
+    if action is Action.REINSTALL and application.state is PackageState.BROKEN:
+        return "Repair…"
+    text, _ = _MENU_ENTRY[action]
+    return text
+
+
+def _menu_group(application: StripApplication, action: Action) -> int:
+    if action in (Action.DOCUMENTATION, Action.INFORMATION):
+        return 1
+    return 0 if action in (application.click, Action.UPDATE) else 2
+
+
+def _header_text(application: StripApplication) -> str:
+    if application.installed is None:
+        return _HEADER_TEXT[application.state]
+    text = f"{application.installed.display_version} installed"
+    if application.state is PackageState.INSTALLATION_CHANGE:
+        return f"{text}, not as defined"
+    return text
 
 
 def _state_text(application: StripApplication) -> str:
@@ -1869,14 +1962,27 @@ def _state_text(application: StripApplication) -> str:
 
 
 def _tooltip(application: StripApplication, activity: str | None) -> str:
-    lines = [
-        application.application.name,
-        application.application.description,
-        _state_text(application) if activity is None else activity,
-    ]
-    if activity is None and application.update is not None:
-        lines.append(f"Update available: {application.update.version}")
-    return "\n".join(line for line in lines if line)
+    definition = application.application
+    head = f"<b>{html.escape(definition.name)}</b>"
+    if definition.description:
+        head += f"<br>{html.escape(definition.description)}"
+    state = [activity] if activity is not None else _state_and_click(application)
+    return f"{head}<hr>{'<br>'.join(html.escape(line) for line in state)}"
+
+
+def _state_and_click(application: StripApplication) -> list[str]:
+    click = _CLICK_TEXT[application.click]
+    if application.installed is None:
+        return [_state_text(application), click]
+    version = application.installed.display_version
+    if application.update is not None:
+        return [
+            f"Version {application.update.version} is available, you have {version}",
+            f"{click}, right-click to update",
+        ]
+    if application.state is PackageState.INSTALLATION_CHANGE:
+        return [_state_text(application), f"{click}, right-click to reinstall"]
+    return [f"Version {version} is installed", click]
 
 
 def _confirmation(application: StripApplication, action: Action) -> tuple[str, str]:

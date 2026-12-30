@@ -143,16 +143,17 @@ class TestStripApplicationBadge:
 
 class TestRefresh:
     @pytest.mark.parametrize(
-        ("installed", "broken", "state", "gui_click", "cli_click", "operations"),
+        ("installed", "broken", "state", "gui_click", "cli_click", "first", "last"),
         [
-            (None, (), PackageState.NOT_INSTALLED, Action.INSTALL, Action.INSTALL, (Action.INSTALL,)),
+            (None, (), PackageState.NOT_INSTALLED, Action.INSTALL, Action.INSTALL, (), ()),
             (
                 None,
                 ("demo-tool",),
                 PackageState.BROKEN,
                 Action.REINSTALL,
                 Action.REINSTALL,
-                (Action.REINSTALL, Action.UNINSTALL),
+                (),
+                (Action.UNINSTALL,),
             ),
             (
                 tool("demo-tool"),
@@ -160,7 +161,8 @@ class TestRefresh:
                 PackageState.INSTALLED,
                 Action.LAUNCH,
                 Action.INFORMATION,
-                (Action.UPDATE, Action.REINSTALL, Action.UNINSTALL),
+                (Action.UPDATE,),
+                (Action.REINSTALL, Action.UNINSTALL),
             ),
             (
                 tool("demo-tool", extras=()),
@@ -168,32 +170,31 @@ class TestRefresh:
                 PackageState.INSTALLATION_CHANGE,
                 Action.LAUNCH,
                 Action.INFORMATION,
-                (Action.UPDATE, Action.REINSTALL, Action.UNINSTALL),
+                (Action.UPDATE,),
+                (Action.REINSTALL, Action.UNINSTALL),
             ),
         ],
     )
     def test_each_state_gives_its_click_and_actions(
-        self, fake_installed, installed, broken, state, gui_click, cli_click, operations
+        self, fake_installed, installed, broken, state, gui_click, cli_click, first, last
     ) -> None:
         fake_installed(*([installed] if installed else []), broken=broken)
 
         result = refresh()
 
+        cli_first = first if cli_click is Action.INFORMATION else (cli_click, *first)
         assert demo_applications(result) == {
-            "gui": (state, gui_click, (Action.INFORMATION, Action.DOCUMENTATION, *operations)),
-            "cli": (state, cli_click, (Action.INFORMATION, *operations)),
+            "gui": (state, gui_click, (gui_click, *first, Action.DOCUMENTATION, Action.INFORMATION, *last)),
+            "cli": (state, cli_click, (*cli_first, Action.INFORMATION, *last)),
         }
         assert all(app.installed is installed for app in result.applications if app.package.id == "demo")
 
     @pytest.mark.parametrize(
-        ("tag", "operations"),
-        [
-            ("v1.0", (Action.REINSTALL, Action.UNINSTALL)),
-            (None, (Action.UPDATE, Action.REINSTALL, Action.UNINSTALL)),
-        ],
+        ("tag", "update"),
+        [("v1.0", ()), (None, (Action.UPDATE,))],
     )
     def test_git_package_offers_update_only_if_it_follows_release_tags(
-        self, fake_installed, git_definition, tag, operations
+        self, fake_installed, git_definition, tag, update
     ) -> None:
         git_definition(tag)
         fake_installed(tool("demo-tool", requirement=GitRequirement(GIT_URL, "v1.0")))
@@ -201,7 +202,7 @@ class TestRefresh:
         assert demo_applications(refresh())["cli"] == (
             PackageState.INSTALLED,
             Action.INFORMATION,
-            (Action.INFORMATION, *operations),
+            (*update, Action.INFORMATION, Action.REINSTALL, Action.UNINSTALL),
         )
 
     def test_shows_visible_applications_in_order_with_problems_and_reconciles_hidden_ones(
@@ -242,7 +243,7 @@ class TestRefresh:
         assert len(state.problems) == 1
         assert len(state.applications) == 4
         assert demo_applications(state) == {
-            "gui": (None, Action.INFORMATION, (Action.INFORMATION, Action.DOCUMENTATION)),
+            "gui": (None, Action.INFORMATION, (Action.DOCUMENTATION, Action.INFORMATION)),
             "cli": (None, Action.INFORMATION, (Action.INFORMATION,)),
         }
         assert all(app.installed is None for app in state.applications)
@@ -258,7 +259,7 @@ class TestRefresh:
         state = refresh()
 
         assert demo_applications(state) == {
-            "gui": (None, Action.LAUNCH, (Action.INFORMATION, Action.DOCUMENTATION)),
+            "gui": (None, Action.LAUNCH, (Action.LAUNCH, Action.DOCUMENTATION, Action.INFORMATION)),
             "cli": (None, Action.INFORMATION, (Action.INFORMATION,)),
         }
         launched = next(app for app in state.applications if app.click is Action.LAUNCH)
@@ -292,7 +293,7 @@ class TestWithKnownPrograms:
         failed = with_known_programs(with_known_programs(good, refresh()), refresh())
 
         assert demo_applications(failed) == {
-            "gui": (None, Action.LAUNCH, (Action.INFORMATION, Action.DOCUMENTATION)),
+            "gui": (None, Action.LAUNCH, (Action.LAUNCH, Action.DOCUMENTATION, Action.INFORMATION)),
             "cli": (None, Action.INFORMATION, (Action.INFORMATION,)),
         }
         assert all(app.installed is None for app in failed.applications)

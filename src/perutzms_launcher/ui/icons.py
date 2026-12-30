@@ -230,9 +230,7 @@ def _sign(badge: Badge) -> QPainterPath:
         case Badge.UPDATE:
             return sign_path(Sign.UPDATE)
         case Badge.NOT_INSTALLED:
-            return lines(
-                [(12, 3), (12, 15)], [(6, 10), (12, 16), (18, 10)], [(5, 21), (19, 21)]
-            )
+            return sign_path(Sign.INSTALL)
         case Badge.INSTALLATION_CHANGE:
             return lines([(4, 9), (20, 9)], [(4, 15), (20, 15)], [(16, 4), (8, 20)])
         case Badge.BROKEN:

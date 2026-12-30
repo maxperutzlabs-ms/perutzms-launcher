@@ -275,10 +275,10 @@ class TestStripWindow:
 
         expected = [("RawTrace QC", rawtrace_badge), ("XlsxPress", xlsxpress_badge)]
         buttons = window.application_buttons
-        assert [button.toolTip().splitlines()[0] for button in buttons] == ["RawTrace QC", "XlsxPress"]
+        assert [button.accessibleName() for button in buttons] == ["RawTrace QC", "XlsxPress"]
         for button, (name, badge) in zip(buttons, expected, strict=True):
             assert image(button.icon()) == drawn(name, badge, pale=error is not None)
-        assert ("unknown" in buttons[0].toolTip().splitlines()[-1].lower()) is (error is not None)
+        assert ("unknown" in buttons[0].toolTip().lower()) is (error is not None)
         assert window.uv_notice.isVisibleTo(window) is (error is not None)
 
     def test_every_button_has_a_name_for_screen_readers(self, fake_installed, refreshed) -> None:
@@ -295,7 +295,6 @@ class TestStripWindow:
         monkeypatch.setattr(window_module, "current_colors", lambda: LIGHT)
         fake_installed()
         window = refreshed()
-        window._draw_signs()
         button = window.application_buttons[0]
         light = image(button.icon())
         light_notice = image(window.configuration_notice.icon())
@@ -913,7 +912,7 @@ class TestApplicationActions:
         button = window.application_buttons[0]
         finished, running = FakeProcess(), FakeProcess()
         outcome["process"] = finished
-        button.click()
+        menu_action(button, "Start").trigger()
         wait_until(qt_application, lambda: button.activity is None)
         finished.returncode = 0
         release = threading.Event()
@@ -923,8 +922,9 @@ class TestApplicationActions:
         button.click()
         assert button.activity is Activity.STARTING
         assert "Starting…" in button.toolTip()
-        assert not menu_action(button, "Uninstall").isEnabled()
-        assert menu_action(button, "Information").isEnabled()
+        assert not menu_action(button, "Uninstall…").isEnabled()
+        assert menu_action(button, "Details").isEnabled()
+        assert not menu_action(button, "Start").isEnabled()
         assert image(button.icon()) == drawn("RawTrace QC", None)
         release.set()
         wait_until(qt_application, lambda: button.activity is None)
@@ -1007,6 +1007,39 @@ class TestApplicationActions:
         if buttons:
             buttons[0].click()
             assert [Path(url) for url in opened_urls] == [output_path]
+
+    @pytest.mark.parametrize(
+        ("tools", "broken", "entries"),
+        [
+            (
+                (tool("rawtrace-qc", ("gui",)),),
+                (),
+                ["RawTrace QC, 1.0 installed", "Start", "Update…", "", "Documentation", "Details", ""]
+                + ["Reinstall…", "Uninstall…"],
+            ),
+            (
+                (),
+                ("rawtrace-qc",),
+                ["RawTrace QC, Damaged", "Repair…", "", "Documentation", "Details", "", "Uninstall…"],
+            ),
+        ],
+    )
+    def test_menu_starts_with_the_main_action(self, fake_installed, refreshed, tools, broken, entries) -> None:
+        fake_installed(*tools, broken=broken)
+
+        button = refreshed().application_buttons[0]
+
+        assert [action.text() for action in button.actions()] == entries
+
+    def test_tool_texts_are_shown_as_plain_text(self, fake_installed, refreshed, user_config_directory) -> None:
+        definitions = user_config_directory / "definitions"
+        definitions.mkdir(parents=True)
+        (definitions / "name.toml").write_text(
+            "[packages.rawtrace-qc.applications.gui]\nname = '<i>A</i>'\n", encoding="utf-8"
+        )
+        fake_installed()
+
+        assert "&lt;i&gt;A&lt;/i&gt;" in refreshed().application_buttons[0].toolTip()
 
     def test_documentation_opens_in_the_browser(self, fake_installed, opened_urls, refreshed) -> None:
         fake_installed()
@@ -1157,7 +1190,7 @@ class TestUvTimeout:
 
         assert fake_update[0] == [["rawtrace-qc", "xlsxpress"]]
         assert not window.uv_notice.isVisibleTo(window)
-        assert "Update" in [action.text() for action in window.application_buttons[0].actions()]
+        assert "Update…" in [action.text() for action in window.application_buttons[0].actions()]
 
     def test_retry_waits_while_the_strip_is_busy(
         self, qt_application, fake_installed, fake_update, monkeypatch, timed_out
@@ -1187,11 +1220,11 @@ class TestOperations:
         ("tools", "index", "trigger", "action", "accept"),
         [
             ((), 1, None, Action.INSTALL, True),
-            ((), 0, "Install", Action.INSTALL, True),
-            ((tool("rawtrace-qc", ("gui",)),), 0, "Update", Action.UPDATE, True),
-            ((tool("rawtrace-qc"),), 0, "Reinstall", Action.REINSTALL, True),
-            ((tool("rawtrace-qc", ("gui",)),), 0, "Uninstall", Action.UNINSTALL, True),
-            ((tool("rawtrace-qc", ("gui",)),), 0, "Uninstall", Action.UNINSTALL, False),
+            ((), 0, "Install…", Action.INSTALL, True),
+            ((tool("rawtrace-qc", ("gui",)),), 0, "Update…", Action.UPDATE, True),
+            ((tool("rawtrace-qc"),), 0, "Reinstall…", Action.REINSTALL, True),
+            ((tool("rawtrace-qc", ("gui",)),), 0, "Uninstall…", Action.UNINSTALL, True),
+            ((tool("rawtrace-qc", ("gui",)),), 0, "Uninstall…", Action.UNINSTALL, False),
         ],
     )
     def test_operation_asks_first_and_runs_only_when_accepted(
@@ -1201,7 +1234,7 @@ class TestOperations:
         calls, _ = fake_operation
         window = refreshed()
         button = window.application_buttons[index]
-        name = button.toolTip().splitlines()[0]
+        name = button.accessibleName()
 
         if trigger is None:
             button.click()
@@ -1229,7 +1262,7 @@ class TestOperations:
 
         refreshed()
         assert fake_update[1]["cooldowns"] == expected
-        menu_action(window.application_buttons[0], "Update").trigger()
+        menu_action(window.application_buttons[0], "Update…").trigger()
         answer(question(window), "Update")
         wait_until(qt_application, window.refresh_action.isEnabled)
 
@@ -1260,7 +1293,7 @@ class TestOperations:
         fake_installed(tool("rawtrace-qc", extras))
         window = refreshed()
 
-        menu_action(window.application_buttons[0], "Reinstall").trigger()
+        menu_action(window.application_buttons[0], "Reinstall…").trigger()
 
         details = question(window).informativeText()
         assert expected in details
@@ -1272,7 +1305,7 @@ class TestOperations:
         fake_installed(tool("demo-tool"))
         window = refreshed()
 
-        menu_action(window.application_buttons[2], "Uninstall").trigger()
+        menu_action(window.application_buttons[2], "Uninstall…").trigger()
 
         details = question(window).informativeText()
         assert all(name in details for name in ("Demo", "Demo CLI", "Demo Hidden"))
@@ -1311,11 +1344,11 @@ class TestOperations:
         assert not [box for box in window.findChildren(QtWidgets.QMessageBox) if box.isVisible()]
         assert xlsxpress.activity is Activity.CHANGING
         assert "installed, please wait" in xlsxpress.toolTip()
-        assert menu_action(xlsxpress, "Information").isEnabled()
+        assert menu_action(xlsxpress, "Details").isEnabled()
         assert image(xlsxpress.icon()) == drawn("XlsxPress", None, pale=True)
         assert not window.refresh_action.isEnabled()
-        assert not menu_action(rawtrace, "Uninstall").isEnabled()
-        assert menu_action(rawtrace, "Information").isEnabled()
+        assert not menu_action(rawtrace, "Uninstall…").isEnabled()
+        assert menu_action(rawtrace, "Details").isEnabled()
         rawtrace.click()
         wait_until(qt_application, lambda: rawtrace.activity is None)
         assert fake_launch[0] == ["RawTrace QC"]
@@ -1334,7 +1367,7 @@ class TestOperations:
         assert calls == [("XlsxPress", Action.INSTALL)]
         assert len(refreshes) == 1
         assert not any(button.activity for button in window.application_buttons)
-        assert menu_action(window.application_buttons[0], "Uninstall").isEnabled()
+        assert menu_action(window.application_buttons[0], "Uninstall…").isEnabled()
         boxes = [box for box in window.findChildren(QtWidgets.QMessageBox) if box.isVisible()]
         assert window.done_notice.isVisible() is (error is None)
         if error is None:
@@ -1443,7 +1476,7 @@ class TestOtherTools:
         busy = accept
         assert window.refresh_action.isEnabled() is not busy
         assert window.other_tools_menu.menuAction().isEnabled() is not busy
-        assert menu_action(window.application_buttons[0], "Uninstall").isEnabled() is not busy
+        assert menu_action(window.application_buttons[0], "Uninstall…").isEnabled() is not busy
         assert window.application_buttons[0].isEnabled()
         release.set()
         wait_until(qt_application, window.refresh_action.isEnabled)
@@ -1497,6 +1530,8 @@ class TestSelfUpdate:
         assert len(calls) == 1
         assert window.update_notice.isVisibleTo(window)
         assert "2.0" in window.update_notice.toolTip()
+        assert window.update_launcher_action.isVisible()
+        assert "2.0" in window.update_launcher_action.text()
 
         outcome.update(launcher=None, launcher_failed=True)
         window.refresh_action.trigger()
@@ -1510,6 +1545,7 @@ class TestSelfUpdate:
         wait_until(qt_application, lambda: len(calls) == 3 and window.refresh_action.isEnabled())
 
         assert not window.update_notice.isVisibleTo(window)
+        assert not window.update_launcher_action.isVisible()
 
     @pytest.mark.parametrize("error", [None, LaunchError("could not start", output_path=None)])
     def test_click_asks_then_starts_the_helper_and_quits(
@@ -1648,6 +1684,7 @@ class TestSelfUpdate:
         qt_application.processEvents()
         assert len(calls) == 1
         assert not window.update_notice.isEnabled()
+        assert not window.update_launcher_action.isEnabled()
         release.set()
         wait_until(qt_application, lambda: len(calls) == 2 and window.refresh_action.isEnabled())
 
@@ -1669,9 +1706,9 @@ class TestToolUpdates:
         button = window.application_buttons[0]
         assert len(calls) == 1
         assert image(button.icon()) == drawn("RawTrace QC", Badge.UPDATE)
-        assert "2.0" in button.toolTip()
+        assert "Version 2.0 is available, you have 1.0" in button.toolTip()
 
-        menu_action(button, "Update to 2.0").trigger()
+        menu_action(button, "Update to 2.0…").trigger()
         box = question(window)
         assert "2.0" in box.text()
         fake_installed(tool("rawtrace-qc", ("gui",), version="2.0"))
@@ -1694,14 +1731,12 @@ class TestToolUpdates:
         wait_until(qt_application, lambda: len(calls) == 1)
         window.menu.aboutToShow.emit()
         assert not window.refresh_action.isEnabled()
-        assert not window.check_status_action.isVisible()
+        assert window.menu_header.text() == f"{TITLE} {__version__}"
         release.set()
         wait_until(qt_application, window.refresh_action.isEnabled)
         window.menu.aboutToShow.emit()
 
-        assert window.check_status_action.isVisible()
-        assert not window.check_status_action.isEnabled()
-        assert window.check_status_action.text().startswith("Update check failed")
+        assert "Update check failed" in window.menu_header.text()
 
     def test_update_of_a_package_following_tags_applies_its_definition(
         self, fake_installed, refreshed, user_config_directory
@@ -1714,7 +1749,7 @@ class TestToolUpdates:
         fake_installed(tool("xlsxpress"))
         window = refreshed()
 
-        menu_action(window.application_buttons[1], "Update").trigger()
+        menu_action(window.application_buttons[1], "Update…").trigger()
 
         details = question(window).informativeText()
         assert "as the definition says" in details
@@ -1741,7 +1776,7 @@ class TestToolUpdates:
         window.refresh_action.trigger()
         wait_until(qt_application, window.refresh_action.isEnabled)
         assert window.update_all_action.isEnabled()
-        assert window.update_all_action.text() == "Update all (2)"
+        assert window.update_all_action.text() == "Update all tools…\t2"
         window.update_all_action.trigger()
         box = question(window)
         assert "RawTrace QC to 2.0\nDemo to 2.0" in box.informativeText()
@@ -1749,6 +1784,7 @@ class TestToolUpdates:
         wait_until(qt_application, lambda: len(calls) == 1)
         assert not window.refresh_action.isEnabled()
         assert all(button.activity is Activity.CHANGING for button in window.application_buttons[:4:2])
+        assert not menu_action(window.application_buttons[0], "Start").isEnabled()
         release.set()
         wait_until(qt_application, window.refresh_action.isEnabled)
 
@@ -1775,7 +1811,7 @@ class TestToolUpdates:
         monkeypatch.setattr("perutzms_launcher.strip.run_operation", run_and_update)
         fake_update[1]["updates"] = {"rawtrace-qc": PackageUpdate(Source.PYPI, "2.0")}
         window = refreshed()
-        assert window.update_all_action.text() == "Update all (1)"
+        assert window.update_all_action.text() == "Update all tools…\t1"
 
         window.update_all_action.trigger()
         box = question(window)
@@ -1805,7 +1841,7 @@ class TestToolUpdates:
         )
         window = refreshed()
 
-        menu_action(window.application_buttons[1], "Information").trigger()
+        menu_action(window.application_buttons[1], "Details").trigger()
 
         assert "<td>Installed version:</td><td>v6.0</td>" in question(window).text()
 
@@ -1856,7 +1892,7 @@ class TestToolUpdates:
                 current[:] = [replace(tool("rawtrace-qc", ("gui",)), version=new_version)]
 
         monkeypatch.setattr("perutzms_launcher.ui.window.run_operation", run_and_change)
-        menu_action(window.application_buttons[0], "Update to 2.0").trigger()
+        menu_action(window.application_buttons[0], "Update to 2.0…").trigger()
         box = question(window)
         assert "2.0" in box.informativeText()
         answer(box, "Update")
@@ -2113,7 +2149,7 @@ class TestDefaultConfiguration:
 
         assert window.configuration_notice.isVisibleTo(window) is not accept
         assert accepted_default_configuration_path().is_file() is accept
-        names = [button.toolTip().splitlines()[0] for button in window.application_buttons]
+        names = [button.accessibleName() for button in window.application_buttons]
         assert names == (["Demo", "Demo CLI"] if accept else ["RawTrace QC", "XlsxPress"])
         assert load_settings().default_configuration_address == (NEW_CONFIGURATION.address if accept else None)
         assert len(calls) == 1
@@ -2190,7 +2226,7 @@ class TestDefaultConfiguration:
 
         settings = load_settings()
         assert (settings.placement, settings.default_configuration_address) == (Placement.BOTTOM, NAMES_CHANGED.address)
-        assert [button.toolTip().splitlines()[0] for button in window.application_buttons] == ["Demo", "Demo CLI"]
+        assert [button.accessibleName() for button in window.application_buttons] == ["Demo", "Demo CLI"]
         assert not window.configuration_notice.isVisibleTo(window)
         assert len(checks) == 1
 
@@ -2204,7 +2240,7 @@ class TestDefaultConfiguration:
         window = refreshed()
         window.menu.aboutToShow.emit()
 
-        assert window.check_status_action.text().startswith("Update check failed")
+        assert "Update check failed" in window.menu_header.text()
         assert message_texts(window) == []
 
 

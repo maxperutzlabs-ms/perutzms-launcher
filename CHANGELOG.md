@@ -13,6 +13,8 @@
 - The icons show the state of a tool more clearly. Each has at most one round badge, in the lower right corner: grey with an upward arrow for an update, grey with a download arrow for a tool that is not installed, amber with "≠" for a tool that is installed differently from its definition, red with "!" for a damaged one, and grey with "?" if the state is unknown. The icon of a tool that is not installed or damaged is grey. The colours fit the light and the dark mode of Windows.
 - A line runs around the icon of a tool while something happens to it: green while it starts, grey while it is installed, updated, reinstalled or uninstalled. Its menu stays usable meanwhile, for example to open the documentation. If you have switched off animations in Windows, the line stands still.
 - A thin line separates the tools in the strip from the notices at its end, and every notice has a word under its sign: "New list" for a changed list of tools, "Update" for a new version of the launcher, and "Problem", with a red sign if the launcher cannot check which tools are installed and an amber one for problems with your definition files.
+- The menus start with what you need most. The menu of a tool names the tool and its installed version and begins with the new entry "Start" (or "Install…" or "Repair…"), followed by the update; "Information" is now called "Details". The strip's menu begins with "Update launcher…", which is new and appears only when there is a newer version, and "Update all tools…". The entries for these actions have a small sign, and "…" marks those that open a question or a window first.
+- The tooltip of a tool now also says which version is installed and what a click does.
 
 ### Fixed
 
