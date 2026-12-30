@@ -62,6 +62,7 @@ from perutzms_launcher.errors import (
 from perutzms_launcher.installed import InstalledTool
 from perutzms_launcher.launch import LaunchedApplication, launch
 from perutzms_launcher.logs import log_file
+from perutzms_launcher.merge import ChangeKind, ConfigurationChanges
 from perutzms_launcher.operations import uninstall
 from perutzms_launcher.reconcile import PackageState
 from perutzms_launcher.self_update import start_update
@@ -95,8 +96,8 @@ from perutzms_launcher.ui.icons import ICON_SIZE, application_icon, initials_pic
 from perutzms_launcher.ui.menu_header import MenuHeader
 from perutzms_launcher.ui.messages import (
     ask,
+    ask_about_changes,
     ask_about_document,
-    ask_about_list,
     ask_for_text,
     open_url,
     open_web_page,
@@ -159,9 +160,12 @@ _PARTICIPLE = {
 }
 
 _NOTHING_INSTALLED = (
-    "Accepting does not install, update or remove any tool. New tools appear in the "
-    "strip, ready to install. An installed tool that is neither in the list nor in "
-    'your own definition files moves to "Other installed tools" in the menu.'
+    "Accepting installs and removes nothing. New tools appear in the strip, ready to "
+    "install."
+)
+_REMOVED_TOOLS = (
+    "An installed tool that is neither in the list nor in your own definition files "
+    'moves to "Other installed tools" in the menu.'
 )
 
 _FIRST_START_DETAILS = (
@@ -1222,17 +1226,16 @@ class StripWindow(QWidget):
         download = None if self._known is None else self._known.configuration
         if download is None or self._busy():
             return
-        ask_about_list(
+        facility = download.address == DEFAULT_CONFIGURATION_ADDRESS
+        ask_about_changes(
             self,
             TITLE,
-            "The list of tools has changed",
-            details=(
-                f"These changes of the list at {download.address} need your "
-                "confirmation. Until you accept them, the launcher keeps the list in "
-                "use."
-            ),
-            items=download.changes.descriptions,
-            note=_NOTHING_INSTALLED,
+            "The facility changed its list of tools"
+            if facility
+            else "The list of tools has changed",
+            details="" if facility else f"The list is at {download.address}.",
+            changes=download.changes.tools,
+            note=_changes_note(download.changes),
             accept_text="Accept changes",
             cancel_text=_NOT_NOW,
             on_accept=partial(self._accept_configuration, download),
@@ -1320,18 +1323,22 @@ class StripWindow(QWidget):
         self, download: DownloadedConfiguration
     ) -> None:
         self._download_finished()
-        ask_about_list(
+        facility = download.address == DEFAULT_CONFIGURATION_ADDRESS
+        new_list = "it" if facility else f"the list at {download.address}"
+        same = "" if download.changes.tools else " It has the same tools as now."
+        ask_about_changes(
             self,
             TITLE,
-            "Use this list of tools?",
+            "Use the facility's list of tools?"
+            if facility
+            else "Use this list of tools?",
             details=(
-                f"If you accept, the launcher uses the list at {download.address} "
-                "instead of the one in use, and keeps it up to date from there. This "
-                "is what changes:"
-            ),
-            items=download.changes.descriptions
-            or ("Nothing: it has the same tools as the list in use.",),
-            note=_NOTHING_INSTALLED if download.changes.descriptions else "",
+                f"The launcher then uses {new_list} "
+                "instead of the current list, and keeps it up to date."
+            )
+            + same,
+            changes=download.changes.tools,
+            note=_changes_note(download.changes),
             accept_text="Accept",
             on_accept=partial(self._accept_configuration, download),
         )
@@ -1932,6 +1939,14 @@ class StripWindow(QWidget):
                 "",
                 items=[str(problem) for problem in self._state.problems],
             )
+
+
+def _changes_note(changes: ConfigurationChanges) -> str:
+    if not changes.tools:
+        return ""
+    if any(change.kind is ChangeKind.REMOVED for change in changes.tools):
+        return f"{_NOTHING_INSTALLED} {_REMOVED_TOOLS}"
+    return _NOTHING_INSTALLED
 
 
 def _join(names: Sequence[str]) -> str:

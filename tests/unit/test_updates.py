@@ -19,7 +19,7 @@ from perutzms_launcher.installed import (
     Requirement,
     UrlRequirement,
 )
-from perutzms_launcher.merge import ConfigurationChanges
+from perutzms_launcher.merge import ChangeKind, ConfigurationChanges, ToolChange
 from perutzms_launcher.reconcile import PackageState, PackageStatus
 from perutzms_launcher.updates import PackageUpdate, UpdateCheck, check_for_updates
 
@@ -105,8 +105,9 @@ def fake_git(monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str, str | Exception
 
 
 def downloaded(*, is_new: bool = True, needs_confirmation: bool = False) -> DownloadedConfiguration:
+    change = ToolChange("Demo", "demo", ChangeKind.CHANGED, "Changed.")
     return DownloadedConfiguration(
-        ADDRESS, CONTENT, is_new, ConfigurationChanges(needs_confirmation, ("Changed.",) if is_new else ())
+        ADDRESS, CONTENT, is_new, ConfigurationChanges(needs_confirmation, (change,) if is_new else ())
     )
 
 

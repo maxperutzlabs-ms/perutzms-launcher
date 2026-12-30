@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QLabel,
     QPushButton,
+    QScrollArea,
     QTextEdit,
     QVBoxLayout,
     QWidget,
@@ -44,7 +45,7 @@ _TITLE_BAR = 40
 """Height in pixels kept free for the title bar, which Qt knows only later."""
 _HEADING_SCALE = 1.45
 _LIST_HEIGHT = 240
-"""Height in pixels from which a list scrolls instead of growing."""
+"""Height in pixels from which a list or a card scrolls instead of growing."""
 
 
 class MessageDialog(QDialog):
@@ -180,13 +181,22 @@ class MessageDialog(QDialog):
         self._texts.append(text)
 
     def add_card(self, card: Card) -> None:
-        """Add a box with rows, whose texts may change while the dialog is open.
+        """Add a box with rows, which scrolls if it is long.
 
         Args:
-            card: The box.
+            card: The box. Its texts may change while the dialog is open.
         """
         self._texts.append(card)
-        self._body.addWidget(card)
+        if card.heightForWidth(self._width - 2 * _MARGIN) <= _LIST_HEIGHT:
+            self._body.addWidget(card)
+            return
+        area = QScrollArea()
+        area.setFrameShape(QFrame.Shape.NoFrame)
+        area.setWidgetResizable(True)
+        area.setWidget(card)
+        area.setMinimumHeight(_LIST_HEIGHT)
+        self._body.addWidget(area, 1)
+        self._resizable = True
 
     def add_table(self, rows: Sequence[tuple[str, str]]) -> None:
         """Add a table of names and values.
@@ -270,7 +280,6 @@ class MessageDialog(QDialog):
         layout = self.layout()
         if layout is None:
             return
-        self.ensurePolished()
         # Qt would pass style sheets and changed texts on to the outer layouts only
         # when it processes events.
         for widget in reversed(self.findChildren(QWidget)):
@@ -281,6 +290,12 @@ class MessageDialog(QDialog):
         layout.invalidate()
         layout.activate()
         width = max(self._width, layout.totalMinimumSize().width())
+        for area in self.findChildren(QScrollArea):
+            if (content := area.widget()) is not None:
+                # Its own size hint ignores that the texts wrap.
+                area.setMaximumHeight(content.heightForWidth(width - 2 * _MARGIN))
+        layout.invalidate()
+        layout.activate()
         height = layout.totalHeightForWidth(width)
         if not self._resizable:
             self.setFixedSize(width, height)

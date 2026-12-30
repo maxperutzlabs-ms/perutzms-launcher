@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
-from perutzms_launcher.ui.colors import LINE_STYLE
+from perutzms_launcher.ui.colors import LINE_STYLE, current_colors
 from perutzms_launcher.ui.labels import MutedLabel, TextLabel
 
 _STYLE = """
@@ -15,6 +16,32 @@ Card {
     border-radius: 6px;
 }
 """
+
+
+class Tag(QLabel):
+    """A short text on a colored background, for the end of a `CardRow`.
+
+    Args:
+        text: The text.
+        warning: If True, the color is the one for something that the user should
+            check. Otherwise, it is grey. Defaults to False.
+    """
+
+    def __init__(self, text: str, *, warning: bool = False) -> None:
+        super().__init__(text)
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self._warning = warning
+        self._apply_colors()
+        QGuiApplication.styleHints().colorSchemeChanged.connect(self._apply_colors)
+
+    def _apply_colors(self) -> None:
+        colors = current_colors()
+        background = colors.warning if self._warning else colors.neutral
+        text = colors.on_warning if self._warning else colors.on_neutral
+        self.setStyleSheet(
+            f"background: {background.name()}; color: {text.name()};"
+            "border-radius: 3px; padding: 2px 7px;"
+        )
 
 
 class CardRow(QWidget):
@@ -33,6 +60,7 @@ class CardRow(QWidget):
         super().__init__()
         self._title = TextLabel("")
         self._detail = MutedLabel("")
+        self._tag = side if isinstance(side, Tag) else None
         texts = QVBoxLayout()
         texts.setSpacing(2)
         texts.addWidget(self._title)
@@ -57,8 +85,11 @@ class CardRow(QWidget):
         self._detail.setVisible(bool(detail))
 
     def text(self) -> str:
-        """Return the title and the detail, one per line."""
-        return "\n".join(filter(None, (self._title.text(), self._detail.text())))
+        """Return the title, with the text of a `Tag`, and the detail below it."""
+        title = self._title.text()
+        if self._tag is not None:
+            title = f"{title} ({self._tag.text()})"
+        return "\n".join(filter(None, (title, self._detail.text())))
 
 
 class Card(QFrame):

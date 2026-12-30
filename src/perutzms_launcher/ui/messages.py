@@ -32,6 +32,8 @@ from perutzms_launcher import (
     uv,
 )
 from perutzms_launcher.errors import TRY_AGAIN
+from perutzms_launcher.merge import ChangeKind, ToolChange
+from perutzms_launcher.ui.card import Card, CardRow, Tag
 from perutzms_launcher.ui.message_dialog import MessageDialog
 from perutzms_launcher.ui.signs import Sign
 
@@ -45,6 +47,12 @@ _ADDRESS_BUTTONS = (
     ("Get Git", git.DOWNLOAD_URL, (git.DOWNLOAD_URL,)),
     ("Get uv", uv.INSTALL_URL, (uv.INSTALL_URL,)),
 )
+
+_KIND_TEXT = {
+    ChangeKind.NEW: "New tool",
+    ChangeKind.CHANGED: "Changed",
+    ChangeKind.REMOVED: "Removed",
+}
 
 _WIDE = 560
 _DOCUMENT_HEIGHT = 240
@@ -141,37 +149,38 @@ def ask(
     _open_question(dialog, accept_text, on_accept, default_cancel=default_cancel)
 
 
-def ask_about_list(
+def ask_about_changes(
     parent: QWidget,
     title: str,
     question: str,
     *,
     details: str,
-    items: Sequence[str],
+    changes: Sequence[ToolChange],
     note: str,
     accept_text: str,
     on_accept: Callable[[], None],
     cancel_text: str = "Cancel",
 ) -> None:
-    """Ask the user to confirm an action that a list describes, like `ask()`.
+    """Ask the user to accept changes of the list of tools, like `ask()`.
 
-    A long list is shown in a box that scrolls, so that it still fits on the
-    screen. All texts are shown as plain text.
+    A box shows a row per tool with a line per change. It scrolls if it is long,
+    so that the dialog still fits on the screen. All texts are shown as plain text.
 
     Args:
         parent: The widget that the dialog belongs to.
         title: Title of the window.
         question: The question, in a short sentence.
-        details: What the list is, shown above it.
-        items: The list, one paragraph per item.
-        note: What happens when the user accepts, shown in grey below the list.
+        details: What the user should know before the changes, or `''`.
+        changes: The changes. Without changes, there is no box.
+        note: What happens when the user accepts, shown in grey below the box.
         accept_text: Text of the button that accepts, such as "Accept".
         on_accept: Called when the user accepts. Nothing is called on cancel.
         cancel_text: Text of the button that cancels. Defaults to `'Cancel'`.
     """
     dialog = MessageDialog(parent, title, question, width=_WIDE)
     dialog.add_text(details)
-    dialog.add_list(items)
+    if changes:
+        dialog.add_card(_changes_card(changes))
     dialog.add_text(note, muted=True)
     _open_question(dialog, accept_text, on_accept, cancel_text=cancel_text)
 
@@ -373,6 +382,18 @@ def _open_question(
     )
     dialog.accepted.connect(on_accept)
     dialog.open_centred()
+
+
+def _changes_card(changes: Sequence[ToolChange]) -> Card:
+    lines: dict[tuple[str, str, ChangeKind], list[str]] = {}
+    for change in changes:
+        key = (change.package, change.tool, change.kind)
+        lines.setdefault(key, []).append(change.text)
+    card = Card()
+    for (_, tool, kind), texts in lines.items():
+        tag = Tag(_KIND_TEXT[kind], warning=kind is not ChangeKind.NEW)
+        card.add_row(CardRow(tool, "\n".join(texts), tag))
+    return card
 
 
 def _address_actions(

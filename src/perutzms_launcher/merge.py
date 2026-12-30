@@ -32,6 +32,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from difflib import get_close_matches
+from enum import StrEnum
 from itertools import chain, groupby
 from typing import Any
 
@@ -68,6 +69,40 @@ class Configuration:
     cooldowns: Mapping[str, int]
 
 
+class ChangeKind(StrEnum):
+    """What happens to a tool in a new default configuration."""
+
+    NEW = "new"
+    CHANGED = "changed"
+    REMOVED = "removed"
+
+
+@dataclass(frozen=True)
+class ToolChange:
+    """One change of a tool in a new default configuration.
+
+    Attributes:
+        tool: Names of the applications that change, on one line. A renamed one
+            has its old name, which the user knows. If only the release cooldown of
+            another package changes, the name of that package.
+        package: ID of the package that the tool belongs to, or the name of the
+            other package.
+        kind: What happens to the tool. A changed tool can have several changes.
+        text: What changes, for the user. Values from the file are quoted, so that
+            they cannot add lines.
+    """
+
+    tool: str
+    package: str
+    kind: ChangeKind
+    text: str
+
+    @property
+    def sentence(self) -> str:
+        """The change with the names of the tool and the package, for the log."""
+        return f"{self.tool} (package {self.package!r}), {self.kind}: {self.text}"
+
+
 @dataclass(frozen=True)
 class ConfigurationChanges:
     """Changes between the default configuration in use and a new one.
@@ -75,14 +110,14 @@ class ConfigurationChanges:
     Attributes:
         needs_confirmation: Whether the user must accept the new configuration
             before it applies, because it changes what is installed or started.
-        descriptions: The changes as sentences for the user, one per new or
-            removed package, one per changed field and one per changed release
-            cooldown. If any change needs a confirmation, only those changes are
-            described. Empty if nothing changed.
+        tools: The changes, one per new or removed package or application, one
+            per changed field and one per changed release cooldown. If any change
+            needs a confirmation, only those changes are included. Empty if
+            nothing changed.
     """
 
     needs_confirmation: bool
-    descriptions: tuple[str, ...]
+    tools: tuple[ToolChange, ...]
 
 
 _Conflict = tuple[tuple[str, ...], list[DefinitionFile]]
@@ -90,6 +125,21 @@ _Conflict = tuple[tuple[str, ...], list[DefinitionFile]]
 _FIELDS_WITHOUT_CONFIRMATION = frozenset(
     {"name", "description", "icon", "documentation", "visible"}
 )
+
+_FIELD_TEXT = {
+    "distribution": "Package",
+    "source": "Source",
+    "url": "Git repository",
+    "tag": "Git tag",
+    "extras": "Extras",
+    "version": "Allowed versions",
+    "name": "Name",
+    "description": "Description",
+    "icon": "Icon",
+    "documentation": "Documentation",
+    "entry_point": "Program",
+    "visible": "Shown in the strip",
+}
 
 
 def merge_definitions(files: Iterable[DefinitionFile]) -> Configuration:
@@ -207,75 +257,140 @@ def describe_changes(
             complete.
 
     Returns:
-        Whether a confirmation is needed, and the changes as text for the user.
+        Whether a confirmation is needed, and the changes, for the user.
     """
-    changes: list[tuple[bool, str]] = []
+    changes: list[tuple[bool, ToolChange]] = []
     for package_id in dict.fromkeys([*new.packages, *in_use.packages]):
         old_package = in_use.packages.get(package_id, {})
         new_package = new.packages.get(package_id, {})
-        old_fields = dict(_leaves(old_package))
-        new_fields = dict(_leaves(new_package))
-        changed = [
-            field
-            for field in dict.fromkeys([*old_fields, *new_fields])
-            if field not in old_fields
-            or field not in new_fields
-            or _comparable(field, old_fields[field])
-            != _comparable(field, new_fields[field])
-        ]
-        if not changed:
-            continue
         if package_id not in in_use.packages:
-            changes.append((True, _describe_new_package(package_id, new_package)))
-            continue
-        if package_id not in new.packages:
-            changes.append(
-                (
-                    True,
-                    "The new list of tools no longer contains "
-                    f"{_package_label(package_id, old_package)}. If it is installed, "
-                    "it stays installed.",
-                )
+            change = ToolChange(
+                _tool_names(new_package),
+                package_id,
+                ChangeKind.NEW,
+                _describe_new_package(new_package),
             )
-            continue
-        label = _package_label(package_id, new_package)
-        old_applications = old_package.get("applications", {})
-        new_applications = new_package.get("applications", {})
-        described: set[str] = set()
-        for field in changed:
-            if field[0] == "applications" and (
-                field[1] not in old_applications or field[1] not in new_applications
-            ):
-                if field[1] not in described:
-                    described.add(field[1])
-                    changes.append(
-                        _describe_application_change(
-                            label,
-                            old_applications.get(field[1]),
-                            new_applications.get(field[1]),
-                        )
-                    )
-                continue
-            changes.append(
-                (
-                    _needs_confirmation(field),
-                    _describe_field_change(
-                        label, field, old_fields.get(field), new_fields.get(field)
-                    ),
-                )
+            changes.append((True, change))
+        elif package_id not in new.packages:
+            change = ToolChange(
+                _tool_names(old_package),
+                package_id,
+                ChangeKind.REMOVED,
+                "No longer in the list. If it is installed, it stays installed.",
             )
-    changes.extend(
-        (True, _describe_cooldown_change(name, old_days, new_days))
-        for name in dict.fromkeys([*new.cooldowns, *in_use.cooldowns])
-        if (old_days := in_use.cooldowns.get(name))
-        != (new_days := new.cooldowns.get(name))
-    )
+            changes.append((True, change))
+        else:
+            changes.extend(_compare_packages(package_id, old_package, new_package))
+    changes.extend((True, change) for change in _compare_cooldowns(in_use, new))
     needs_confirmation = any(confirm for confirm, _ in changes)
     return ConfigurationChanges(
         needs_confirmation=needs_confirmation,
-        descriptions=tuple(
-            text for confirm, text in changes if confirm or not needs_confirmation
+        tools=tuple(
+            change for confirm, change in changes if confirm or not needs_confirmation
         ),
+    )
+
+
+def _compare_packages(
+    package_id: str, old: Mapping[str, Any], new: Mapping[str, Any]
+) -> Iterator[tuple[bool, ToolChange]]:
+    """Yield the changes, each with whether it needs a confirmation."""
+    old_applications = old["applications"]
+    new_applications = new["applications"]
+    for application_id in dict.fromkeys([*new_applications, *old_applications]):
+        if application_id in old_applications and application_id in new_applications:
+            continue
+        added = application_id in new_applications
+        application = (new_applications if added else old_applications)[application_id]
+        distribution = _format_value(new["distribution"])
+        yield (
+            "entry_point" in application,
+            ToolChange(
+                _one_line(application["name"]),
+                package_id,
+                ChangeKind.NEW if added else ChangeKind.REMOVED,
+                f"{_describe_program(application)} It belongs to the package "
+                f"{distribution}."
+                if added
+                else "No longer in the list. Its package "
+                f"{distribution} stays in the list.",
+            ),
+        )
+    old_fields = dict(_leaves(old))
+    new_fields = dict(_leaves(new))
+    for field in dict.fromkeys([*old_fields, *new_fields]):
+        in_application = field[0] == "applications"
+        if in_application and (
+            field[1] not in old_applications or field[1] not in new_applications
+        ):
+            continue
+        old_value = old_fields.get(field)
+        new_value = new_fields.get(field)
+        if (
+            old_value is not None
+            and new_value is not None
+            and _comparable(field, old_value) == _comparable(field, new_value)
+        ):
+            continue
+        yield (
+            _needs_confirmation(field),
+            ToolChange(
+                _one_line(old_applications[field[1]]["name"])
+                if in_application
+                else _tool_names(old),
+                package_id,
+                ChangeKind.CHANGED,
+                _describe_field_change(field[-1], old_value, new_value),
+            ),
+        )
+
+
+def _compare_cooldowns(
+    in_use: DefinitionFile, new: DefinitionFile
+) -> Iterator[ToolChange]:
+    for name in dict.fromkeys([*new.cooldowns, *in_use.cooldowns]):
+        old_days = in_use.cooldowns.get(name)
+        new_days = new.cooldowns.get(name)
+        if old_days == new_days:
+            continue
+        text = f"{_format_cooldown(name, new_days)} instead of " + _format_cooldown(
+            name, old_days
+        )
+        if new_days == 0:
+            text += "; new releases are installed without waiting"
+        old_id = _find_package_id(name, in_use)
+        new_id = _find_package_id(name, new)
+        if new_id is not None and new_id in in_use.packages:
+            package_id, package = new_id, in_use.packages[new_id]
+            kind = ChangeKind.CHANGED
+        elif new_id is not None:
+            package_id, package = new_id, new.packages[new_id]
+            kind = ChangeKind.NEW
+        elif old_id is not None and old_id not in new.packages:
+            package_id, package = old_id, in_use.packages[old_id]
+            kind = ChangeKind.REMOVED
+        else:
+            yield ToolChange(
+                name,
+                name,
+                ChangeKind.CHANGED,
+                f"Release cooldown of this package: {text}",
+            )
+            continue
+        yield ToolChange(
+            _tool_names(package), package_id, kind, f"Release cooldown: {text}"
+        )
+
+
+def _find_package_id(name: str, file: DefinitionFile) -> str | None:
+    """Return the ID of the package that installs a distribution."""
+    return next(
+        (
+            package_id
+            for package_id, package in file.packages.items()
+            if canonicalize_name(package["distribution"]) == name
+        ),
+        None,
     )
 
 
@@ -283,13 +398,19 @@ def _needs_confirmation(field: tuple[str, ...]) -> bool:
     return field[0] != "applications" or field[-1] not in _FIELDS_WITHOUT_CONFIRMATION
 
 
-def _package_label(package_id: str, package: Mapping[str, Any]) -> str:
-    names = [application["name"] for application in package["applications"].values()]
-    return f"{', '.join(names)} (package {package_id!r})"
+def _tool_names(package: Mapping[str, Any]) -> str:
+    return ", ".join(
+        _one_line(application["name"])
+        for application in package["applications"].values()
+    )
 
 
-def _describe_new_package(package_id: str, package: Mapping[str, Any]) -> str:
-    installs = f"It installs {_format_value(package['distribution'])}"
+def _one_line(name: str) -> str:
+    return " ".join(name.split())
+
+
+def _describe_new_package(package: Mapping[str, Any]) -> str:
+    installs = f"Installs {_format_value(package['distribution'])}"
     if extras := package.get("extras"):
         installs += f" with the extras {_format_value(extras)}"
     version = package.get("version")
@@ -305,80 +426,39 @@ def _describe_new_package(package_id: str, package: Mapping[str, Any]) -> str:
         installs += " from PyPI"
         if version is not None:
             installs += f", in a version that {_format_value(version)} allows"
-    return " ".join(
-        [
-            f"{_package_label(package_id, package)} is new.",
-            f"{installs}.",
-            *map(_describe_application, package["applications"].values()),
+    applications = list(package["applications"].values())
+    if len(applications) == 1:
+        programs = [_describe_program(applications[0])]
+    else:
+        programs = [
+            f"{_format_value(application['name'])}: {_describe_program(application)}"
+            for application in applications
         ]
-    )
+    return " ".join([f"{installs}.", *programs])
 
 
-def _describe_application_change(
-    label: str,
-    old: Mapping[str, Any] | None,
-    new: Mapping[str, Any] | None,
-) -> tuple[bool, str]:
-    if new is not None:
-        return (
-            "entry_point" in new,
-            f"{label}: the application {_format_value(new['name'])} is new. "
-            f"{_describe_application(new)}",
-        )
-    assert old is not None
-    return (
-        "entry_point" in old,
-        f"{label}: the application {_format_value(old['name'])} is removed.",
-    )
-
-
-def _describe_application(application: Mapping[str, Any]) -> str:
-    name = _format_value(application["name"])
+def _describe_program(application: Mapping[str, Any]) -> str:
     if "entry_point" in application:
-        return f"{name} starts the program {_format_value(application['entry_point'])}."
-    return f"{name} has no program to start."
+        return f"Starts the program {_format_value(application['entry_point'])}."
+    return "Has no program to start."
 
 
-def _describe_field_change(
-    label: str, field: tuple[str, ...], old: Any, new: Any
-) -> str:
-    name = _field_name(field)
+def _describe_field_change(field: str, old: Any, new: Any) -> str:
+    name = _FIELD_TEXT[field]
     if old is None:
-        return f"{label}: {name} is set to {_format_value(new)}."
+        return f"{name}: {_format_value(new)}, not set before"
     if new is None:
-        return f"{label}: {name} is removed; it was {_format_value(old)}."
-    return f"{label}: {name} changes from {_format_value(old)} to {_format_value(new)}."
+        return f"{name}: no longer set, {_format_value(old)} before"
+    return f"{name}: {_format_value(new)} instead of {_format_value(old)}"
 
 
-def _describe_cooldown_change(name: str, old: int | None, new: int | None) -> str:
-    label = f"The release cooldown of the package {_format_value(name)}"
-    if new is None:
-        assert old is not None
-        default = combine_cooldowns(None, {}, {}).packages.get(name)
-        replacement = (
-            "The general release cooldown"
-            if default is None
-            else f"The launcher's own default of {_format_days(default)}"
-        )
-        return (
-            f"{label} is removed; it was {_format_days(old)}. {replacement} applies "
-            "instead, unless you have set one for this package."
-        )
-    if old is None:
-        change = f"is set to {_format_days(new)}"
-    else:
-        change = f"changes from {_format_days(old)} to {_format_days(new)}"
-    if new == 0:
-        effect = "New releases of it are installed without waiting"
-    else:
-        effect = (
-            "Releases of it are installed only when they are at least "
-            f"{_format_days(new)} old"
-        )
-    return (
-        f"{label} {change}. {effect}, unless you have set another cooldown for this "
-        "package."
-    )
+def _format_cooldown(name: str, days: int | None) -> str:
+    if days is not None:
+        return _format_days(days)
+    default = combine_cooldowns(None, {}, {}).packages.get(name)
+    if default is None:
+        return "the general one"
+    return f"the launcher's own default of {_format_days(default)}"
 
 
 def _format_days(days: int) -> str:

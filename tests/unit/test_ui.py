@@ -29,7 +29,7 @@ from perutzms_launcher.errors import (
 from perutzms_launcher.git import DOWNLOAD_URL
 from perutzms_launcher.installed import GitRequirement, InstalledTool, InstalledTools
 from perutzms_launcher.launch import LaunchedApplication
-from perutzms_launcher.merge import ConfigurationChanges
+from perutzms_launcher.merge import ChangeKind, ConfigurationChanges, ToolChange
 from perutzms_launcher.reconcile import PackageStatus
 from perutzms_launcher.settings import (
     DEFAULT_CONFIGURATION_ADDRESS,
@@ -52,11 +52,12 @@ from perutzms_launcher.ui import app as app_module
 from perutzms_launcher.ui import icons as icons_module
 from perutzms_launcher.ui import window as window_module
 from perutzms_launcher.ui.application_button import Activity
+from perutzms_launcher.ui.card import CardRow
 from perutzms_launcher.ui.colors import DARK, LIGHT
 from perutzms_launcher.ui.icons import ICON_SIZE, application_icon, initials_picture
 from perutzms_launcher.ui.messages import (
     ask,
-    ask_about_list,
+    ask_about_changes,
     ask_for_text,
     install_excepthook,
     open_web_page,
@@ -643,12 +644,12 @@ class TestStripWindow:
                 icon_menu.popup(window.pos())
                 widget = icon_menu
             else:
-                ask_about_list(
+                ask_about_changes(
                     window,
                     "Title",
                     "Question?",
                     details="Details",
-                    items=("Item",),
+                    changes=(DEMO_CHANGE,),
                     note="",
                     accept_text="Accept",
                     on_accept=lambda: None,
@@ -2211,15 +2212,17 @@ class TestRunInBackground:
         assert outcomes == []
 
 
+DEMO_CHANGE = ToolChange("<b>Demo</b>", "demo", ChangeKind.NEW, "Starts <i>demo</i>.")
+
 NEW_CONFIGURATION = DownloadedConfiguration(
     "https://example.org/configuration.toml",
     DEMO_DEFINITION.encode(),
     True,
-    ConfigurationChanges(True, ("The default configuration adds <b>Demo</b> (package 'demo').",)),
+    ConfigurationChanges(True, (DEMO_CHANGE,)),
 )
 
 
-NAMES_CHANGED = replace(NEW_CONFIGURATION, changes=ConfigurationChanges(False, ("Changed.",)))
+NAMES_CHANGED = replace(NEW_CONFIGURATION, changes=ConfigurationChanges(False, (DEMO_CHANGE,)))
 
 
 class TestDefaultConfiguration:
@@ -2249,6 +2252,28 @@ class TestDefaultConfiguration:
         assert names == (["Demo", "Demo CLI"] if accept else ["RawTrace QC", "XlsxPress"])
         assert load_settings().default_configuration_address == (NEW_CONFIGURATION.address if accept else None)
         assert len(calls) == 1
+
+    @pytest.mark.parametrize("address", [DEFAULT_CONFIGURATION_ADDRESS, NEW_CONFIGURATION.address])
+    def test_notice_shows_a_row_per_tool_with_a_line_per_change(
+        self, fake_installed, fake_update, refreshed, address
+    ) -> None:
+        fake_installed()
+        changed = ToolChange("Other", "other", ChangeKind.CHANGED, "Program: new")
+        changes = ConfigurationChanges(
+            True, (DEMO_CHANGE, changed, replace(DEMO_CHANGE, text="Release cooldown: 1 day"))
+        )
+        fake_update[1]["configuration"] = replace(NEW_CONFIGURATION, address=address, changes=changes)
+        window = refreshed()
+
+        window.configuration_notice.click()
+
+        dialog = question(window)
+        rows = [row.text() for row in dialog.findChildren(CardRow)]
+        assert rows == [
+            f"<b>Demo</b> (New tool)\n{DEMO_CHANGE.text}\nRelease cooldown: 1 day",
+            "Other (Changed)\nProgram: new",
+        ]
+        assert (address in dialog_text(dialog)) is (address != DEFAULT_CONFIGURATION_ADDRESS)
 
     def test_address_saved_with_a_list_that_cannot_be_stored_survives_later_changes(
         self, fake_installed, fake_update, refreshed
@@ -2417,7 +2442,7 @@ class TestDefaultConfigurationAddress:
         wait_until(qt_application, window.refresh_action.isEnabled)
         dialog = question(window)
         assert OTHER_ADDRESS in dialog_text(dialog)
-        assert (download.changes.descriptions or ("same tools",))[0] in dialog_text(dialog)
+        assert (DEMO_CHANGE.text if download.changes.tools else "same tools") in dialog_text(dialog)
         if waiting:
             assert window.configuration_notice.isVisibleTo(window)
         answer(dialog, "Accept" if accept else "Cancel")
@@ -2521,12 +2546,12 @@ class TestMessages:
                 on_accept=lambda: None,
             )
         elif kind == "list":
-            ask_about_list(
+            ask_about_changes(
                 window,
                 "Title",
                 "Question?",
                 details="Details",
-                items=("Item 1", "Item 2"),
+                changes=(DEMO_CHANGE,),
                 note="",
                 accept_text="Accept",
                 on_accept=lambda: None,
@@ -2578,6 +2603,18 @@ class TestMessages:
         dialog = show_message(window, "Title", "Heading", "Text. " * 200, items=["Item"] * 30)
 
         assert small.availableGeometry().contains(dialog.geometry())
+
+    def test_many_changes_of_the_tool_list_scroll(self, window) -> None:
+        changes = [replace(DEMO_CHANGE, package=str(number)) for number in range(40)]
+
+        ask_about_changes(
+            window, "Title", "Question?", details="", changes=changes, note="", accept_text="OK", on_accept=lambda: None
+        )
+
+        dialog = question(window)
+        [area] = dialog.findChildren(QtWidgets.QScrollArea)
+        assert area.widget().height() > area.height()
+        assert window.screen().availableGeometry().contains(dialog.geometry())
 
     def test_repeated_unexpected_error_opens_no_second_message(self, window) -> None:
         for _ in range(2):

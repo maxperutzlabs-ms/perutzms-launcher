@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import http.client
+import logging
 import urllib.error
 from collections.abc import Callable
 from pathlib import Path
@@ -225,7 +226,10 @@ class TestDownloadDefaultConfiguration:
 
 
 class TestAcceptDefaultConfiguration:
-    def test_stores_download_as_it_is_and_saves_address_in_settings(self, serve: Callable[..., list[str]]) -> None:
+    def test_stores_download_as_it_is_and_saves_address_in_settings(
+        self, serve: Callable[..., list[str]], caplog: pytest.LogCaptureFixture
+    ) -> None:
+        caplog.set_level(logging.INFO)
         content = MY_TOOL.encode().replace(b"\n", b"\r\n")
         serve(content)
         download = download_default_configuration(ADDRESS)
@@ -236,6 +240,7 @@ class TestAcceptDefaultConfiguration:
         assert load_settings() == settings
         assert accepted_default_configuration_path().read_bytes() == content
         assert list(load_configuration().packages) == ["my-tool"]
+        assert "(package 'my-tool'), new: Installs" in caplog.text
 
     def test_address_that_cannot_be_saved_keeps_the_list_in_use(
         self, serve: Callable[..., list[str]], user_config_directory: Path

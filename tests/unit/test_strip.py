@@ -11,7 +11,7 @@ from perutzms_launcher.cooldown import Cooldowns
 from perutzms_launcher.definitions import Source
 from perutzms_launcher.errors import ToolInUseError, UnreadableToolListError, UvError, UvNotFoundError
 from perutzms_launcher.installed import GitRequirement, InstalledTool, InstalledTools, Requirement
-from perutzms_launcher.merge import ConfigurationChanges
+from perutzms_launcher.merge import ChangeKind, ConfigurationChanges, ToolChange
 from perutzms_launcher.reconcile import PackageState
 from perutzms_launcher.strip import (
     Action,
@@ -366,7 +366,10 @@ class TestUpdates:
     def test_failed_packages_launcher_and_configuration_keep_their_previous_update(self, failing) -> None:
         launcher = tool("perutzms-launcher", extras=())
         configuration = DownloadedConfiguration(
-            "https://example.org/default_configuration.toml", b"", True, ConfigurationChanges(True, ("Changed.",))
+            "https://example.org/default_configuration.toml",
+            b"",
+            True,
+            ConfigurationChanges(True, (ToolChange("Demo", "demo", ChangeKind.CHANGED, "Changed."),)),
         )
         previous = UpdateCheck(
             updates={

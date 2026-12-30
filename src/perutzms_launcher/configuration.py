@@ -168,11 +168,7 @@ def download_default_configuration(address: str) -> DownloadedConfiguration:
 
     in_use, problem = load_default_configuration()
     changes = describe_changes(in_use, new)
-    is_new = (
-        problem is not None
-        or bool(changes.descriptions)
-        or _order(in_use) != _order(new)
-    )
+    is_new = problem is not None or bool(changes.tools) or _order(in_use) != _order(new)
     return DownloadedConfiguration(
         address=address, content=content, is_new=is_new, changes=changes
     )
@@ -220,6 +216,8 @@ def accept_default_configuration(
             f"that you have access to the folder. {TRY_AGAIN}"
         ) from error
     _logger.info("Default configuration from %s accepted", download.address)
+    for change in download.changes.tools:
+        _logger.info("Tool list: %s", change.sentence)
     return settings
 
 

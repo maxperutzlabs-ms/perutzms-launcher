@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from packaging.specifiers import SpecifierSet
 from perutzms_launcher.definitions import DefinitionFile, Level, load_definition_file
-from perutzms_launcher.merge import ConfigurationChanges, describe_changes, merge_definitions
+from perutzms_launcher.merge import ChangeKind, ConfigurationChanges, describe_changes, merge_definitions
 
 DEFAULT = DefinitionFile(
     path=Path("default.toml"),
@@ -300,25 +300,32 @@ class TestDescribeChanges:
             load_definition_file(in_use, Level.DEFAULT), load_definition_file(new, Level.DEFAULT)
         )
 
-        assert changes == ConfigurationChanges(needs_confirmation=False, descriptions=())
+        assert changes == ConfigurationChanges(needs_confirmation=False, tools=())
 
     @pytest.mark.parametrize(
-        ("change", "needs_confirmation", "values"),
+        ("change", "needs_confirmation", "tools", "values"),
         [
-            (lambda package: package.update(version=">=0.4"), True, ['">=0.4"']),
-            (lambda package: package.pop("extras"), True, ['["gui", "cli"]']),
+            (lambda package: package.update(version=">=0.4"), True, {"RawTrace QC"}, ['">=0.4"']),
+            (lambda package: package.pop("extras"), True, {"RawTrace QC"}, ['["gui", "cli"]']),
             (
                 lambda package: package["applications"]["gui"].update(entry_point="qc"),
                 True,
+                {"RawTrace QC"},
                 ['"rawtrace-qc-gui"', '"qc"'],
             ),
             (
                 lambda package: package["applications"].update(cli={"name": "QC CLI", "entry_point": "qc"}),
                 True,
-                ['"qc"'],
+                {"QC CLI"},
+                ['"qc"', '"rawtrace-qc"'],
             ),
-            (lambda package: package["applications"].update(cli={"name": "QC CLI"}), False, ['"QC CLI"']),
-            (lambda package: package["applications"]["gui"].update(name="QC", visible=False), False, ['"QC"', "false"]),
+            (lambda package: package["applications"].update(cli={"name": "QC CLI"}), False, {"QC CLI"}, ["no program"]),
+            (
+                lambda package: package["applications"]["gui"].update(name="QC", visible=False),
+                False,
+                {"RawTrace QC"},
+                ['"QC"', "false"],
+            ),
         ],
         ids=[
             "field-added",
@@ -330,25 +337,26 @@ class TestDescribeChanges:
         ],
     )
     def test_describes_changed_fields_with_their_values(
-        self, change: Callable[[dict[str, Any]], object], needs_confirmation: bool, values: list[str]
+        self, change: Callable[[dict[str, Any]], object], needs_confirmation: bool, tools: set[str], values: list[str]
     ) -> None:
         changes = describe_changes(DEFAULT, with_qc_changes(change))
 
         assert changes.needs_confirmation is needs_confirmation
-        assert changes.descriptions
-        text = " ".join(changes.descriptions)
+        assert {change.tool for change in changes.tools} == tools
+        text = " ".join(change.text for change in changes.tools)
         assert all(value in text for value in values)
 
     def test_leaves_out_changes_without_confirmation_next_to_others(self) -> None:
         def change(package: dict[str, Any]) -> None:
-            package["applications"]["gui"]["name"] = "QC"
+            package["applications"]["gui"]["name"] = "XlsxPress"
             package["version"] = "<1"
 
         changes = describe_changes(DEFAULT, with_qc_changes(change))
 
         assert changes.needs_confirmation is True
-        assert len(changes.descriptions) == 1
-        assert '"<1"' in changes.descriptions[0]
+        (changed,) = changes.tools
+        assert changed.tool == "RawTrace QC"
+        assert '"<1"' in changed.text
 
     @pytest.mark.parametrize(
         ("package", "values"),
@@ -380,15 +388,16 @@ class TestDescribeChanges:
         changes = describe_changes(DEFAULT, default_file({**DEFAULT.packages, "my-tool": package}))
 
         assert changes.needs_confirmation is True
-        (description,) = changes.descriptions
-        assert all(value in description for value in values)
+        (new,) = changes.tools
+        assert new.kind is ChangeKind.NEW
+        assert all(value in new.text for value in values)
 
     def test_describes_a_removed_package(self) -> None:
         changes = describe_changes(DEFAULT, default_file({"xlsxpress": DEFAULT.packages["xlsxpress"]}))
 
         assert changes.needs_confirmation is True
-        (description,) = changes.descriptions
-        assert "'rawtrace-qc'" in description
+        (removed,) = changes.tools
+        assert (removed.package, removed.kind) == ("rawtrace-qc", ChangeKind.REMOVED)
 
     def test_describes_a_removed_application_as_a_whole(self) -> None:
         in_use = with_qc_changes(
@@ -398,8 +407,9 @@ class TestDescribeChanges:
         changes = describe_changes(in_use, DEFAULT)
 
         assert changes.needs_confirmation is True
-        (description,) = changes.descriptions
-        assert '"QC CLI"' in description
+        (removed,) = changes.tools
+        assert (removed.tool, removed.kind) == ("QC CLI", ChangeKind.REMOVED)
+        assert '"rawtrace-qc"' in removed.text
 
     @pytest.mark.parametrize(
         ("old", "new"),
@@ -410,14 +420,38 @@ class TestDescribeChanges:
         changes = describe_changes(default_file(DEFAULT.packages, old), default_file(DEFAULT.packages, new))
 
         assert changes.needs_confirmation is True
-        (description,) = changes.descriptions
-        assert '"my-library"' in description
+        (change,) = changes.tools
+        assert (change.tool, change.kind) == ("my-library", ChangeKind.CHANGED)
 
     @pytest.mark.parametrize(
-        ("name", "expected"), [("my-library", "general release cooldown"), ("perutzms-launcher", "default of 1 day")]
+        ("name", "expected"), [("my-library", "the general one"), ("perutzms-launcher", "default of 1 day")]
     )
     def test_removed_cooldown_names_the_one_that_applies_instead(self, name: str, expected: str) -> None:
         changes = describe_changes(default_file(DEFAULT.packages, {name: 3}), default_file(DEFAULT.packages, {}))
 
-        (description,) = changes.descriptions
-        assert expected in description
+        (change,) = changes.tools
+        assert expected in change.text
+
+    def test_cooldown_of_a_listed_tool_belongs_to_the_tool(self) -> None:
+        new_tool = {
+            "distribution": "My_Tool",
+            "source": "pypi",
+            "applications": {"gui": {"name": "My\nTool", "entry_point": "my-tool"}},
+        }
+        packages = {**DEFAULT.packages, "mine": new_tool}
+
+        changes = describe_changes(DEFAULT, default_file(packages, {"xlsxpress": 3, "my-tool": 1}))
+
+        assert [(change.tool, change.package, change.kind) for change in changes.tools] == [
+            ("My Tool", "mine", ChangeKind.NEW),
+            ("XlsxPress", "xlsxpress", ChangeKind.CHANGED),
+            ("My Tool", "mine", ChangeKind.NEW),
+        ]
+
+    def test_cooldown_of_a_replaced_distribution_names_that_package(self) -> None:
+        in_use = default_file(DEFAULT.packages, {"rawtrace-qc": 1})
+        new = with_qc_changes(lambda package: package.update(distribution="other-qc"))
+
+        changes = describe_changes(in_use, default_file(new.packages, {"rawtrace-qc": 0}))
+
+        assert [change.tool for change in changes.tools] == ["RawTrace QC", "rawtrace-qc"]
