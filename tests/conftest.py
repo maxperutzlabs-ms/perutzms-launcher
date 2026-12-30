@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import logging
 import sys
-from collections.abc import Iterator
+import urllib.error
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Self
 
 import pytest
 from perutzms_launcher.configuration import DownloadedConfiguration
@@ -87,6 +89,46 @@ def default_configuration_download(monkeypatch: pytest.MonkeyPatch) -> dict[str,
 
     monkeypatch.setattr("perutzms_launcher.updates.download_default_configuration", download_default_configuration)
     return outcome
+
+
+class FakeResponse:
+    def __init__(self, content: bytes, url: str) -> None:
+        self.content = content
+        self.url = url
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        return None
+
+    def read(self, size: int) -> bytes:
+        return self.content[:size]
+
+
+@pytest.fixture(autouse=True)
+def serve(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Callable[..., list[str]]:
+    """Replace downloads from the web; by default they fail as they do without network.
+
+    Autouse, so that only tests marked `network` download from the internet. Call it with the content to serve or the error to raise,
+    and optionally the address that the download ends at. It returns the list of requested addresses.
+    """
+
+    def serve(content: bytes | Exception, final_url: str | None = None) -> list[str]:
+        requested: list[str] = []
+
+        def urlopen(address: str, timeout: float) -> FakeResponse:
+            requested.append(address)
+            if isinstance(content, Exception):
+                raise content
+            return FakeResponse(content, final_url or address)
+
+        monkeypatch.setattr("urllib.request.urlopen", urlopen)
+        return requested
+
+    if request.node.get_closest_marker("network") is None:
+        serve(urllib.error.URLError("no network in tests"))
+    return serve
 
 
 @pytest.fixture(autouse=True)

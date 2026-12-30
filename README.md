@@ -58,7 +58,7 @@ Only one launcher runs at a time. If you start it again while its strip is open,
 
 ## Update
 
-When a newer version of the launcher is available, an arrow appears at the end of the strip. Click it and confirm: the launcher closes, updates itself and starts again, and then says whether the update worked. This can take a few minutes, during which you see nothing of the launcher; don't start it yourself in that time. The launcher looks for a newer version when it starts, once a day while it runs, and when you choose "Refresh" in the strip's menu.
+When a newer version of the launcher is available, an arrow appears at the end of the strip. Click it to see what is new since your version, and confirm: the launcher closes, updates itself and starts again, and then says whether the update worked. This can take a few minutes, during which you see nothing of the launcher; don't start it yourself in that time. The launcher loads the list of changes from GitHub; if it cannot, it links to the [releases page](https://github.com/maxperutzlabs-ms/perutzms-launcher/releases) instead, and you can still update. The launcher looks for a newer version when it starts, once a day while it runs, and when you choose "Refresh" in the strip's menu.
 
 To update the launcher by hand, quit it (strip menu, "Quit"), then run in PowerShell:
 

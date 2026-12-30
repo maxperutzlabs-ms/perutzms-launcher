@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Before the launcher updates itself, it now shows what is new since your version, also for versions that you skipped. If it cannot load the changes, it links to the releases page on GitHub instead. You see this for the first time when you update from this version to a later one.
+
 ### Changed
 
 - **Breaking:** The launcher needs uv 0.11.33 or newer and checks this when it starts. If uv is too old, missing or does not answer, a message with the command to update or install uv appears instead of the strip, and you cannot start your tools from the launcher until uv works. To avoid this, run `uv self update` in PowerShell before you update the launcher (`winget upgrade --id astral-sh.uv` if you installed uv with WinGet).

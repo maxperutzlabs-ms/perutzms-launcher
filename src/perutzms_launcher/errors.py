@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from enum import Enum, auto
 from pathlib import Path
 
 TRY_AGAIN = (
@@ -39,6 +40,35 @@ class DefaultConfigurationError(LauncherError):
 
     The configuration in use stays as it is.
     """
+
+
+class DownloadProblem(Enum):
+    """Why a download failed."""
+
+    NOT_FOUND = auto()
+    """There is no public file at the address."""
+    NO_CONNECTION = auto()
+    """The server could not be reached or did not send the file."""
+    NOT_HTTPS = auto()
+    """The address forwards to an address that is not `https`."""
+    TOO_LARGE = auto()
+    """The file is larger than the launcher allows."""
+
+
+class DownloadError(LauncherError):
+    """Raise when a file cannot be downloaded from the web.
+
+    Args:
+        address: The address of the file.
+        problem: Why the download failed.
+
+    Attributes:
+        problem: Why the download failed.
+    """
+
+    def __init__(self, address: str, problem: DownloadProblem) -> None:
+        self.problem = problem
+        super().__init__(f"The file at {address!r} cannot be downloaded. {TRY_AGAIN}")
 
 
 class SettingsError(LauncherError):

@@ -6,7 +6,6 @@ import http.client
 import urllib.error
 from collections.abc import Callable
 from pathlib import Path
-from typing import Self
 
 import pytest
 from perutzms_launcher.configuration import (
@@ -37,38 +36,6 @@ XLSXPRESS_FIRST = (
     + b"\n"
     + TEST_DEFAULT[: TEST_DEFAULT.index(b"[packages.xlsxpress]")]
 )
-
-
-class FakeResponse:
-    def __init__(self, content: bytes, url: str) -> None:
-        self.content = content
-        self.url = url
-
-    def __enter__(self) -> Self:
-        return self
-
-    def __exit__(self, *args: object) -> None:
-        return None
-
-    def read(self, size: int) -> bytes:
-        return self.content[:size]
-
-
-@pytest.fixture
-def serve(monkeypatch: pytest.MonkeyPatch) -> Callable[..., list[str]]:
-    def serve(content: bytes | Exception, final_url: str = ADDRESS) -> list[str]:
-        requested: list[str] = []
-
-        def urlopen(address: str, timeout: float) -> FakeResponse:
-            requested.append(address)
-            if isinstance(content, Exception):
-                raise content
-            return FakeResponse(content, final_url)
-
-        monkeypatch.setattr("urllib.request.urlopen", urlopen)
-        return requested
-
-    return serve
 
 
 def write_accepted(content: bytes) -> Path:

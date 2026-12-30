@@ -44,6 +44,7 @@ from PySide6.QtWidgets import (
 )
 
 from perutzms_launcher import __version__, strip
+from perutzms_launcher.changelog import RELEASES_URL, download_new_entries
 from perutzms_launcher.configuration import (
     DownloadedConfiguration,
     accept_default_configuration,
@@ -88,6 +89,7 @@ from perutzms_launcher.system import (
 from perutzms_launcher.ui.icons import ICON_SIZE, application_icon
 from perutzms_launcher.ui.messages import (
     ask,
+    ask_about_document,
     ask_about_list,
     ask_for_text,
     report_unexpected_error,
@@ -133,6 +135,8 @@ _NOTHING_INSTALLED = (
     'in your own definition files appears under "Other installed tools" in the '
     "menu."
 )
+
+_SEE_RELEASES = f"See the [releases page on GitHub]({RELEASES_URL}) for what is new."
 
 _DONE_DISPLAY_TIME = 5000
 """How long the notice of a finished operation is shown, in milliseconds."""
@@ -987,7 +991,7 @@ class StripWindow(QWidget):
         update = self._launcher_update()
         if update is None or self._busy():
             return
-        ask(
+        changes = ask_about_document(
             self,
             TITLE,
             f"Update the launcher to version {update.latest}?",
@@ -995,8 +999,29 @@ class StripWindow(QWidget):
             "few minutes, and you see nothing of it meanwhile. Do not start the "
             "launcher yourself in that time. Applications that you started from "
             "the launcher keep running.",
+            "Loading what is new…",
             "Update",
             self._start_self_update,
+            self._open_web_page,
+        )
+
+        def show_entries(entries: str) -> None:
+            changes.setMarkdown(
+                entries or f"The changelog does not list the changes. {_SEE_RELEASES}"
+            )
+
+        def show_failure(error: Exception) -> None:
+            changes.setMarkdown(f"The changes could not be loaded. {_SEE_RELEASES}")
+            if not isinstance(error, LauncherError):
+                report_unexpected_error(self, error)
+
+        # The update helper waits only a limited time for the launcher to exit.
+        run_in_background(
+            changes,
+            partial(download_new_entries, update.version, str(update.latest)),
+            show_entries,
+            show_failure,
+            finish_on_quit=False,
         )
 
     def _start_self_update(self) -> None:
@@ -1562,10 +1587,10 @@ class StripWindow(QWidget):
 
     def _open_documentation(self, application: StripApplication) -> None:
         if application.application.documentation is not None:
-            self._open(
-                QUrl(application.application.documentation),
-                "Open it in your web browser.",
-            )
+            self._open_web_page(QUrl(application.application.documentation))
+
+    def _open_web_page(self, url: QUrl) -> None:
+        self._open(url, "Open it in your web browser.")
 
     def _open_file(self, path: Path) -> None:
         self._open(QUrl.fromLocalFile(str(path)), "Open it in Explorer.")

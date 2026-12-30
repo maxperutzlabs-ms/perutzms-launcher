@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 from perutzms_launcher import __version__, strip
+from perutzms_launcher.changelog import CHANGELOG_ADDRESS, RELEASES_URL
 from perutzms_launcher.configuration import DownloadedConfiguration, accepted_default_configuration_path
 from perutzms_launcher.definitions import Source
 from perutzms_launcher.errors import (
@@ -1306,6 +1307,18 @@ class TestOtherTools:
         assert "Close ruff" in box.informativeText()
 
 
+CHANGELOG = b"""# Changelog
+
+## [2.0] - 2026-02-02
+
+- New [strip](https://example.org/strip) and [file](file:///C:/file.txt).
+
+## [1.0] - 2026-01-01
+
+- First release.
+"""
+
+
 def launcher_update() -> InstalledTool:
     return replace(tool("perutzms-launcher"), latest="2.0")
 
@@ -1352,17 +1365,83 @@ class TestSelfUpdate:
                 raise error
 
         monkeypatch.setattr("perutzms_launcher.ui.window.start_update", start_update)
+        monkeypatch.setattr("perutzms_launcher.ui.window.download_new_entries", lambda _running, _offered: "")
         monkeypatch.setattr(QtWidgets.QApplication, "quit", lambda: quits.append(True))
         window = refreshed()
 
         window.update_notice.click()
-        box = question(window)
-        assert "2.0" in box.text()
-        answer(box, "Update")
+        dialog = changes_dialog(window)
+        assert "2.0" in dialog_text(dialog)
+        answer(dialog.findChild(QtWidgets.QDialogButtonBox), "Update")
 
         assert started == [outcome["launcher"]]
         assert quits == ([True] if error is None else [])
         assert ("could not start" in message_texts(window)) is (error is not None)
+
+    @pytest.mark.parametrize(
+        ("content", "expected", "links"),
+        [
+            (CHANGELOG, "New strip", ["https://example.org/strip"]),
+            (b"# Changelog\n", "does not list", [RELEASES_URL]),
+            (OSError("no network"), "could not be loaded", [RELEASES_URL]),
+        ],
+        ids=["entries", "no-entry", "no-network"],
+    )
+    def test_question_shows_what_is_new_and_opens_only_web_links(
+        self, qt_application, fake_installed, fake_update, refreshed, serve, opened_urls, content, expected, links
+    ) -> None:
+        fake_installed()
+        fake_update[1]["launcher"] = launcher_update()
+        requested = serve(content)
+        window = refreshed()
+
+        window.update_notice.click()
+        browser = changes_dialog(window).findChild(QtWidgets.QTextBrowser)
+        wait_until(qt_application, lambda: expected in browser.toPlainText())
+
+        assert requested == [CHANGELOG_ADDRESS]
+        assert "First release" not in browser.toPlainText()
+        for link in (*links, "file:///C:/file.txt"):
+            browser.anchorClicked.emit(QtCore.QUrl(link))
+        assert opened_urls == links
+        assert expected in browser.toPlainText()
+
+    @pytest.mark.parametrize("button", ["Update", "Cancel"])
+    def test_answer_while_the_changes_load_does_not_wait_for_them(
+        self, qt_application, fake_installed, fake_update, refreshed, monkeypatch, button
+    ) -> None:
+        fake_installed()
+        fake_update[1]["launcher"] = launcher_update()
+        started: list[InstalledTool] = []
+        errors: list[object] = []
+        loading, release, finished = threading.Event(), threading.Event(), threading.Event()
+
+        def download_new_entries(running: str, offered: str) -> str:
+            loading.set()
+            release.wait(5)
+            finished.set()
+            return "Late entry"
+
+        monkeypatch.setattr("perutzms_launcher.ui.window.download_new_entries", download_new_entries)
+        monkeypatch.setattr("perutzms_launcher.ui.window.start_update", started.append)
+        monkeypatch.setattr(QtWidgets.QApplication, "quit", lambda: None)
+        monkeypatch.setattr(sys, "excepthook", lambda *error: errors.append(error))
+        window = refreshed()
+        window.update_notice.click()
+        dialog = changes_dialog(window)
+        assert loading.wait(5)
+
+        answer(dialog.findChild(QtWidgets.QDialogButtonBox), button)
+
+        assert len(started) == (button == "Update")
+        assert QtCore.QThreadPool.globalInstance().waitForDone(1000)
+        assert not finished.is_set()
+        wait_until(qt_application, lambda: not shiboken6.isValid(dialog))
+        release.set()
+        assert finished.wait(5)
+        time.sleep(0.05)
+        qt_application.processEvents()
+        assert errors == []
 
     def test_no_check_or_update_while_an_operation_runs(
         self, qt_application, fake_installed, fake_operation, fake_update, refreshed

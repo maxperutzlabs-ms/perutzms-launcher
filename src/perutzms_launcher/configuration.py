@@ -7,10 +7,7 @@ default configuration in use, and stored when it is accepted.
 
 from __future__ import annotations
 
-import http.client
 import logging
-import urllib.error
-import urllib.request
 from dataclasses import dataclass
 from importlib.resources import as_file, files
 from pathlib import Path
@@ -23,10 +20,13 @@ from perutzms_launcher.definitions import (
     load_definition_file,
     parse_definition_file,
 )
+from perutzms_launcher.download import download_file
 from perutzms_launcher.errors import (
     TRY_AGAIN,
     DefaultConfigurationError,
     DefinitionError,
+    DownloadError,
+    DownloadProblem,
     SettingsError,
 )
 from perutzms_launcher.files import replace_file
@@ -39,8 +39,6 @@ from perutzms_launcher.merge import (
 from perutzms_launcher.settings import Settings, find_address_problem, save_settings
 
 _FILE_NAME = "default_configuration.toml"
-_MAX_DOWNLOAD_SIZE = 1_000_000
-_TIMEOUT = 10
 
 _logger = logging.getLogger(__name__)
 
@@ -148,7 +146,10 @@ def download_default_configuration(address: str) -> DownloadedConfiguration:
     """
     if (problem := find_address_problem(address)) is not None:
         raise DefaultConfigurationError(problem)
-    content = _download(address)
+    try:
+        content = download_file(address)
+    except DownloadError as error:
+        raise _download_error(address, error.problem) from error
     try:
         new = parse_definition_file(
             content, Path(urlsplit(address).path.rpartition("/")[2]), Level.DEFAULT
@@ -245,46 +246,30 @@ def _check_usable(file: DefinitionFile) -> None:
         )
 
 
-def _download(address: str) -> bytes:
-    try:
-        with urllib.request.urlopen(address, timeout=_TIMEOUT) as response:
-            final_scheme = urlsplit(response.url).scheme
-            content = response.read(_MAX_DOWNLOAD_SIZE + 1)
-    except urllib.error.HTTPError as error:
-        _logger.warning(
-            "Default configuration not downloaded from %s: %s", address, error
-        )
-        if error.code in {404, 410}:
-            raise DefaultConfigurationError(
+def _download_error(
+    address: str, problem: DownloadProblem
+) -> DefaultConfigurationError:
+    match problem:
+        case DownloadProblem.NOT_FOUND:
+            return DefaultConfigurationError(
                 f"There is no file at the address {address!r}. Check the address "
                 "of the list of tools. The launcher can only download public "
                 "files."
-            ) from error
-        raise _connection_error(address) from error
-    except (OSError, http.client.HTTPException) as error:
-        _logger.warning(
-            "Default configuration not downloaded from %s: %r", address, error
-        )
-        raise _connection_error(address) from error
-    if final_scheme != "https":
-        _logger.warning(
-            "Default configuration from %s not used: forwarded to a %r address",
-            address,
-            final_scheme,
-        )
-        raise DefaultConfigurationError(
-            f"The address {address!r} forwards to an address that does not start "
-            "with 'https://', so the launcher does not use the file. Check the "
-            "address of the list of tools."
-        )
-    if len(content) > _MAX_DOWNLOAD_SIZE:
-        _logger.warning(
-            "Default configuration from %s not used: larger than %d bytes",
-            address,
-            _MAX_DOWNLOAD_SIZE,
-        )
-        raise _not_a_configuration_error(address)
-    return content
+            )
+        case DownloadProblem.NO_CONNECTION:
+            return DefaultConfigurationError(
+                f"The list of tools cannot be downloaded from {address!r}. Check "
+                "that this computer is connected to the internet. Until then, the "
+                f"launcher keeps the list of tools that it has. {TRY_AGAIN}"
+            )
+        case DownloadProblem.NOT_HTTPS:
+            return DefaultConfigurationError(
+                f"The address {address!r} forwards to an address that does not "
+                "start with 'https://', so the launcher does not use the file. "
+                "Check the address of the list of tools."
+            )
+        case DownloadProblem.TOO_LARGE:
+            return _not_a_configuration_error(address)
 
 
 def _order(file: DefinitionFile) -> list[tuple[str, list[str]]]:
@@ -292,14 +277,6 @@ def _order(file: DefinitionFile) -> list[tuple[str, list[str]]]:
         (package_id, list(package.get("applications", {})))
         for package_id, package in file.packages.items()
     ]
-
-
-def _connection_error(address: str) -> DefaultConfigurationError:
-    return DefaultConfigurationError(
-        f"The list of tools cannot be downloaded from {address!r}. Check that "
-        "this computer is connected to the internet. Until then, the launcher "
-        f"keeps the list of tools that it has. {TRY_AGAIN}"
-    )
 
 
 def _not_a_configuration_error(address: str) -> DefaultConfigurationError:

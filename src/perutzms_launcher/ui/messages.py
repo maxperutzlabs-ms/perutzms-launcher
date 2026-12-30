@@ -12,7 +12,7 @@ from collections.abc import Callable, Sequence
 from types import TracebackType
 
 import shiboken6
-from PySide6.QtCore import QSize, Qt, QThread
+from PySide6.QtCore import QSize, Qt, QThread, QUrl
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QDialog,
@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPlainTextEdit,
+    QTextBrowser,
     QVBoxLayout,
     QWidget,
 )
@@ -155,6 +156,51 @@ def ask_about_list(
     dialog.accepted.connect(on_accept)
     dialog.resize(_DIALOG_SIZE)
     _open_centred(dialog, parent)
+
+
+def ask_about_document(
+    parent: QWidget,
+    title: str,
+    question: str,
+    details: str,
+    document: str,
+    accept_text: str,
+    on_accept: Callable[[], None],
+    open_link: Callable[[QUrl], None],
+) -> QTextBrowser:
+    """Ask the user to confirm an action that a document describes, like `ask()`.
+
+    The document is shown in a box that scrolls. The question and the details are
+    shown as plain text.
+
+    Args:
+        parent: The widget that the dialog belongs to.
+        title: Title of the dialog.
+        question: The question, in a short sentence.
+        details: What happens when the user accepts.
+        document: The document as Markdown.
+        accept_text: Text of the button that accepts, such as "Update".
+        on_accept: Called when the user accepts. Nothing is called on cancel.
+        open_link: Called with the address when the user clicks an `https` link
+            in the document. Other links do nothing.
+
+    Returns:
+        The box with the document, for replacing the document while the dialog is
+        open. It is deleted when the user closes the dialog.
+    """
+    browser = QTextBrowser()
+    browser.setOpenLinks(False)
+    browser.setMarkdown(document)
+    browser.anchorClicked.connect(
+        lambda url: open_link(url) if url.scheme() == "https" else None
+    )
+    dialog, _ = _question_dialog(
+        parent, title, (question, details), browser, accept_text
+    )
+    dialog.accepted.connect(on_accept)
+    dialog.resize(_DIALOG_SIZE)
+    _open_centred(dialog, parent)
+    return browser
 
 
 def ask_for_text(
