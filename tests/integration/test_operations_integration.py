@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
@@ -51,12 +52,17 @@ class TestPackageLifecycle:
         operations.uninstall("pycowsay", executables=())
         assert "pycowsay" not in read_installed_tools().tools
 
-    def test_update_ends_a_cooldown_that_no_longer_applies(self) -> None:
+    def test_finds_held_back_version_and_update_ends_a_cooldown_that_no_longer_applies(self) -> None:
         days_since_2023 = (datetime.now(UTC) - datetime(2023, 1, 1, tzinfo=UTC)).days
-        operations.install(pycowsay(), cooldowns=Cooldowns(general=0, packages={"pycowsay": days_since_2023}))
-        assert read_installed_tools().tools["pycowsay"].version == "0.0.0.1"
+        long_cooldown = Cooldowns(general=0, packages={"pycowsay": days_since_2023})
+        no_cooldown = Cooldowns(general=0, packages={})
+        operations.install(pycowsay(), cooldowns=long_cooldown)
+        tool = read_installed_tools().tools["pycowsay"]
+        assert tool.version == "0.0.0.1"
+        assert operations.is_held_back(replace(tool, latest="0.0.0.2"), cooldowns=long_cooldown)
+        assert not operations.is_held_back(replace(tool, latest="0.0.0.2"), cooldowns=no_cooldown)
 
-        operations.update(pycowsay(), cooldowns=Cooldowns(general=0, packages={}), executables=())
+        operations.update(pycowsay(), cooldowns=no_cooldown, executables=())
 
         assert read_installed_tools().tools["pycowsay"].version == "0.0.0.2"
         operations.uninstall("pycowsay", executables=())

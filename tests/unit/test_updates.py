@@ -110,6 +110,22 @@ def downloaded(*, is_new: bool = True, needs_confirmation: bool = False) -> Down
     )
 
 
+@pytest.fixture(autouse=True)
+def held_back(monkeypatch: pytest.MonkeyPatch) -> dict[str, bool | Exception]:
+    """Replace the dry run of an update; set whether it is held back, or an error, by tool name."""
+    outcomes: dict[str, bool | Exception] = {}
+
+    def is_held_back(tool: InstalledTool, *, cooldowns: Cooldowns) -> bool:
+        assert cooldowns == COOLDOWNS
+        outcome = outcomes.get(tool.name, False)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr("perutzms_launcher.updates.is_held_back", is_held_back)
+    return outcomes
+
+
 def uv_error(error_class: type[UvError] = UvError) -> UvError:
     return error_class("failed", command=["git"], returncode=None, stdout="", stderr="")
 
@@ -132,6 +148,23 @@ class TestCheckForUpdates:
 
         expected_updates = {} if expected is None else {"demo-tool": PackageUpdate(Source.PYPI, expected)}
         assert check == UpdateCheck(updates=expected_updates, failed=(), launcher=None, launcher_failed=False)
+
+    @pytest.mark.parametrize("name", ["demo-tool", "perutzms-launcher"])
+    @pytest.mark.parametrize("fails", [False, True], ids=["held-back", "check-fails"])
+    def test_offers_no_update_that_is_held_back(
+        self, fake_outdated, held_back, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name, fails
+    ) -> None:
+        monkeypatch.setattr(sys, "prefix", str(tmp_path))
+        launcher = replace(tool("perutzms-launcher", latest="2.0"), directory=tmp_path)
+        fake_outdated(tool("demo-tool", latest="2.0"), launcher)
+        held_back[name] = uv_error() if fails else True
+
+        check = check_for_updates([status(package("demo-tool"), tool("demo-tool"))], ADDRESS, COOLDOWNS)
+
+        if name == "demo-tool":
+            assert check == UpdateCheck({}, ("demo-tool",) if fails else (), launcher, False)
+        else:
+            assert check == UpdateCheck({"demo-tool": PackageUpdate(Source.PYPI, "2.0")}, (), None, fails)
 
     def test_finds_newer_release_tags(self, fake_outdated, fake_git) -> None:
         repositories, _ = fake_git

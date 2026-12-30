@@ -1,11 +1,13 @@
 """Finding updates of the launcher, the packages and the default configuration.
 
 One check asks `uv tool list --outdated` once, for the launcher and every package
-from a package index, then lists the tags of the git repository of every package
-that follows release tags, and downloads the default configuration. A failure
-fails only what it concerns: a failed `uv` call fails the launcher and the
-packages from a package index, a failed git call only its package, a failed
-download only the default configuration. Failures are logged.
+from a package index. For each newer version found, it asks `uv` whether a release
+cooldown holds it back. Then it lists the tags of the git repository of every
+package that follows release tags, and downloads the default configuration. A
+failure fails only what it concerns: a failed list of outdated tools fails the
+launcher and the packages from a package index, a failed question about a cooldown
+or a failed git call only its package or the launcher, a failed download only the
+default configuration. Failures are logged.
 """
 
 from __future__ import annotations
@@ -36,6 +38,7 @@ from perutzms_launcher.installed import (
     InstalledTool,
     read_outdated_tools,
 )
+from perutzms_launcher.operations import is_held_back
 from perutzms_launcher.reconcile import PackageState, PackageStatus
 from perutzms_launcher.self_update import find_update
 
@@ -113,8 +116,10 @@ def check_for_updates(
 
     Only packages that are installed as configured are checked, from a package
     index or from git following release tags. A package from a package index has
-    an update if the index has a newer version that its release cooldown allows: with
-    a version constraint, only if that version satisfies it. A git
+    an update if the index has a newer version that the release cooldowns allow, both
+    for the package and for what it needs: with a version constraint, only if that
+    version satisfies it. If the index does not say when releases were published,
+    the package fails. All this holds for the launcher, too. A git
     package has an update if its newest release tag that `version` allows is a
     newer version than the installed tag; a repository without such a tag fails
     the package.
@@ -139,12 +144,13 @@ def check_for_updates(
     except (UvNotFoundError, UvError) as error:
         _logger.warning("The check for updates with uv failed: %s", error)
         outdated = None
-    latest = (
+    upgradable: dict[str, InstalledTool] = (
         {}
         if outdated is None
         else {
-            canonicalize_name(tool.name): tool.upgrade_version
+            canonicalize_name(tool.name): tool
             for tool in outdated.tools.values()
+            if tool.upgrade_version is not None
         }
     )
     updates: dict[str, PackageUpdate] = {}
@@ -157,8 +163,15 @@ def check_for_updates(
         if package.source == Source.PYPI:
             if outdated is None:
                 failed.append(package.id)
-            elif version := latest.get(canonicalize_name(package.distribution)):
-                updates[package.id] = PackageUpdate(Source.PYPI, version)
+            elif newer := upgradable.get(canonicalize_name(package.distribution)):
+                try:
+                    if not is_held_back(newer, cooldowns=cooldowns):
+                        updates[package.id] = PackageUpdate(
+                            Source.PYPI, str(newer.latest)
+                        )
+                except (UvNotFoundError, UvError) as error:
+                    _logger.warning("%s", error)
+                    failed.append(package.id)
             continue
         if not package.follows_tags or package.url is None:
             continue
@@ -181,11 +194,20 @@ def check_for_updates(
             continue
         if tag is not None:
             updates[package.id] = PackageUpdate(Source.GIT, tag)
+    launcher = None if outdated is None else find_update(outdated)
+    launcher_failed = outdated is None
+    if launcher is not None:
+        try:
+            if is_held_back(launcher, cooldowns=cooldowns):
+                launcher = None
+        except (UvNotFoundError, UvError) as error:
+            _logger.warning("%s", error)
+            launcher, launcher_failed = None, True
     check = UpdateCheck(
         updates=updates,
         failed=tuple(failed),
-        launcher=None if outdated is None else find_update(outdated),
-        launcher_failed=outdated is None,
+        launcher=launcher,
+        launcher_failed=launcher_failed,
     )
     try:
         download = download_default_configuration(configuration_address)

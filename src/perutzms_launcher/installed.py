@@ -31,7 +31,6 @@ from perutzms_launcher.cooldown import Cooldowns
 from perutzms_launcher.errors import UnreadableToolListError
 
 _ISSUES_URL = "https://github.com/maxperutzlabs-ms/perutzms-launcher/issues"
-_NO_RETRIES = {"UV_HTTP_RETRIES": "0"}
 
 _TOOL_LINE = re.compile(
     r"(?P<name>\S+) v(?P<version>\S+)(?P<annotations>(?: \[[^\]]*\])*) \((?P<path>.*)\)"
@@ -193,8 +192,9 @@ def read_outdated_tools(cooldowns: Cooldowns) -> InstalledTools:
 
     Args:
         cooldowns: The release cooldowns. They apply to the tools, not to what the
-            tools need, so an update may still be held back. Cooldowns that `uv`
-            stored with a tool still apply where `cooldowns` has none.
+            tools need, so an update may still be held back, which
+            `operations.is_held_back()` finds out. Cooldowns that `uv` stored with a
+            tool still apply where `cooldowns` has none.
 
     Returns:
         The outdated tools, with the newer version in `latest`, and the names of
@@ -205,7 +205,9 @@ def read_outdated_tools(cooldowns: Cooldowns) -> InstalledTools:
         UvError: If `uv tool list` fails.
         UnreadableToolListError: If the output of `uv tool list` cannot be read.
     """
-    return _read_tools(["--outdated", *cooldowns.arguments()], environment=_NO_RETRIES)
+    return _read_tools(
+        ["--outdated", *cooldowns.arguments()], environment=uv.NO_RETRIES
+    )
 
 
 def find_programs(output: str) -> dict[str, dict[str, Path]]:

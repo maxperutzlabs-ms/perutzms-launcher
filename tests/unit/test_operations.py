@@ -12,6 +12,7 @@ from perutzms_launcher import operations
 from perutzms_launcher.cooldown import Cooldowns
 from perutzms_launcher.definitions import ApplicationDefinition, PackageDefinition, Source
 from perutzms_launcher.errors import ToolInUseError, UvError, UvTimeoutError
+from perutzms_launcher.installed import InstalledTool
 
 DATA = Path(__file__).parents[1] / "data"
 RECORDINGS = DATA / "uv-0.13.13"
@@ -149,6 +150,50 @@ class TestCommands:
         operations.upgrade("pycowsay", cooldowns=COOLDOWNS, executables=())
 
         assert uv_calls == [["tool", "uninstall", "pycowsay"], ["tool", "upgrade", *COOLDOWN_ARGUMENTS, "pycowsay"]]
+
+
+class TestIsHeldBack:
+    TOOL = InstalledTool(
+        name="demo-tool",
+        version="1.0",
+        requirement=None,
+        extras=("gui", "cli"),
+        directory=Path.cwd() / "tools" / "demo-tool",
+        executables={},
+        latest="2.0",
+    )
+
+    def test_tries_the_newest_version_outside_the_working_folder(self, uv_calls: list[list[str]]) -> None:
+        assert not operations.is_held_back(self.TOOL, cooldowns=COOLDOWNS)
+
+        dry_run = ["pip", "install", "--dry-run", "--python", str(self.TOOL.directory)]
+        assert uv_calls == [
+            ["--directory", Path.cwd().anchor, *dry_run, *COOLDOWN_ARGUMENTS, "demo-tool[gui,cli]==2.0"]
+        ]
+
+    @pytest.mark.parametrize("version", ["0.11.33", "0.13.13", "0.14.0"])
+    @pytest.mark.parametrize(
+        ("recording", "expected"),
+        [
+            ("install-exclude-newer", True),
+            ("install-exclude-newer-package", True),
+            ("install-no-matching-version", False),
+            ("install-no-network", False),
+        ],
+    )
+    def test_only_a_cooldown_holds_a_version_back(
+        self, failing_uv: Callable[..., None], version: str, recording: str, expected: bool
+    ) -> None:
+        failing_uv((DATA / f"uv-{version}" / f"{recording}.stderr").read_text(encoding="utf-8"))
+
+        assert operations.is_held_back(self.TOOL, cooldowns=COOLDOWNS) is expected
+
+    @pytest.mark.parametrize("version", ["0.11.33", "0.13.13", "0.14.0"])
+    def test_fails_for_an_index_without_upload_dates(self, failing_uv: Callable[..., None], version: str) -> None:
+        failing_uv((DATA / f"uv-{version}" / "install-no-upload-date.stderr").read_text(encoding="utf-8"))
+
+        with pytest.raises(UvError, match="0 days"):
+            operations.is_held_back(self.TOOL, cooldowns=COOLDOWNS)
 
 
 class TestRunningTool:
