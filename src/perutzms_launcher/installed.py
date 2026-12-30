@@ -279,11 +279,10 @@ def _read_tools(
             "The launcher could not read the list of installed tools from uv. A newer "
             "version of the launcher may fix this: quit the launcher, then run "
             "'uv tool install --managed-python --upgrade perutzms-launcher' in "
-            "PowerShell. If that does not help, please send the launcher's log "
-            "file to the facility, or "
-            f"report it at {_ISSUES_URL}. Issues are public, and the log file "
-            "contains your Windows user name and the names and addresses of your "
-            f"tools, so check it before attaching it there. {known_version}",
+            "PowerShell. If that does not help, please report it at "
+            f"{_ISSUES_URL} and attach the launcher's log file. Issues are public, "
+            "and the log file contains your Windows user name and the names and "
+            f"addresses of your tools, so check it first. {known_version}",
             command=result.args,
             returncode=result.returncode,
             stdout=result.stdout,

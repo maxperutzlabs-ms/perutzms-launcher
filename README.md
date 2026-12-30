@@ -169,7 +169,9 @@ The launcher cannot check which tools are installed, or the running launcher is 
 
 ### Report a problem
 
-Choose "Open log folder" in the strip's menu, or open the folder `%LOCALAPPDATA%\perutzms\perutzms-launcher\Logs` if the strip does not appear, and send the file `perutzms-launcher.log` to the facility. You can also open an [issue](https://github.com/maxperutzlabs-ms/perutzms-launcher/issues) and attach the file. Issues are public and the log file contains your Windows user name, the names and addresses of your tools, and the last output of tools that failed to start (which can include file names), so check it first.
+Open an [issue](https://github.com/maxperutzlabs-ms/perutzms-launcher/issues) on GitHub, for which you need a GitHub account. Describe what you did and what happened, and attach the log file `perutzms-launcher.log`. To find the file, choose "Open log folder" in the strip's menu, or open the folder `%LOCALAPPDATA%\perutzms\perutzms-launcher\Logs` if the strip does not appear.
+
+Issues are public and the log file contains your Windows user name, the names and addresses of your tools, and the last output of tools that failed to start (which can include file names), so check it before you attach it.
 
 ## Uninstall
 

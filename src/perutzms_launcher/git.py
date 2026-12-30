@@ -15,7 +15,7 @@ from collections.abc import Iterable
 from packaging.specifiers import SpecifierSet
 from packaging.version import InvalidVersion, Version
 
-from perutzms_launcher import process
+from perutzms_launcher import PRIVATE_REPOSITORIES_URL, process
 from perutzms_launcher.errors import TRY_AGAIN, UvError, UvTimeoutError
 
 QUERY_TIMEOUT = 15.0
@@ -234,8 +234,8 @@ def failure_message(stderr: str, name: str, verb: str) -> str | None:
             f"{name} could not be {verb}, because its git repository could not be "
             "reached. Either the repository address in the definition is wrong, or "
             "the repository is private and Git on this computer has no sign-in for "
-            "it. Check the address. For a private repository, ask the facility how "
-            "to set up access, then try again."
+            "it. Check the address. For a private repository, set up the sign-in as "
+            f"described at {PRIVATE_REPOSITORIES_URL}, then try again."
         )
     if _NO_CONNECTION.search(stderr):
         return (

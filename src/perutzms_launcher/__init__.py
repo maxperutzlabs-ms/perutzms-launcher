@@ -16,9 +16,26 @@ REPAIR_COMMAND = f"uv tool install --managed-python --force {DISTRIBUTION}"
 HELP_URL = "https://github.com/maxperutzlabs-ms/perutzms-launcher#readme"
 """The web page with the launcher's documentation and troubleshooting."""
 
+REPORT_URL = "https://github.com/maxperutzlabs-ms/perutzms-launcher#report-a-problem"
+"""The section of the documentation that says how to report a problem."""
+
+PRIVATE_REPOSITORIES_URL = (
+    "https://github.com/maxperutzlabs-ms/perutzms-launcher/blob/main/docs/"
+    "configuration.md#private-repositories"
+)
+"""The section of the documentation that says how to set up a sign-in for git."""
+
 try:
     __version__ = version(DISTRIBUTION)
 except PackageNotFoundError:
     __version__ = "0+unknown"
 
-__all__ = ["DISTRIBUTION", "HELP_URL", "REPAIR_COMMAND", "TITLE", "__version__"]
+__all__ = [
+    "DISTRIBUTION",
+    "HELP_URL",
+    "PRIVATE_REPOSITORIES_URL",
+    "REPAIR_COMMAND",
+    "REPORT_URL",
+    "TITLE",
+    "__version__",
+]

@@ -6,9 +6,9 @@ from collections.abc import Iterable
 from enum import Enum, auto
 from pathlib import Path
 
-TRY_AGAIN = (
-    "Try again. If it fails again, send the launcher's log file to the facility."
-)
+from perutzms_launcher import REPORT_URL
+
+TRY_AGAIN = f"Try again. If it fails again, report the problem: {REPORT_URL}"
 """Advice at the end of messages for failures without a known cause."""
 
 
