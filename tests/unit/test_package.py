@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
+from pathlib import Path
 
-from perutzms_launcher import __version__
+import perutzms_launcher
+from perutzms_launcher import UNKNOWN_VERSION, __version__
 
 IMPORT_CORE_MODULES = """
 import importlib, pkgutil, sys
@@ -26,6 +29,20 @@ assert "PySide6" not in sys.modules, "a module outside perutzms_launcher.ui impo
 class TestPackage:
     def test_package_exposes_a_version(self) -> None:
         assert __version__
+
+    def test_package_with_damaged_metadata_has_an_unknown_version(self, tmp_path: Path) -> None:
+        (tmp_path / "perutzms_launcher-0.4.0.dist-info").mkdir()
+        source = Path(perutzms_launcher.__file__).parents[1]
+
+        result = subprocess.run(
+            [sys.executable, "-S", "-c", "import perutzms_launcher; print(perutzms_launcher.__version__)"],
+            env={**os.environ, "PYTHONPATH": os.pathsep.join([str(tmp_path), str(source)])},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+        assert result.stdout.strip() == UNKNOWN_VERSION, result.stderr
 
     def test_modules_outside_ui_import_without_pyside6(self) -> None:
         result = subprocess.run(

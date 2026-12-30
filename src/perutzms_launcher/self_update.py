@@ -30,6 +30,7 @@ from packaging.utils import canonicalize_name
 from perutzms_launcher import (
     DISTRIBUTION,
     REPAIR_COMMAND,
+    UNKNOWN_VERSION,
     __version__,
     operations,
     system,
@@ -121,6 +122,15 @@ def restart_outcome(arguments: Sequence[str]) -> RestartOutcome | None:
         previous = arguments[arguments.index(UPDATED_FROM_OPTION) + 1]
     except ValueError, IndexError:
         return None
+    if __version__ == UNKNOWN_VERSION:
+        return RestartOutcome(
+            updated=False,
+            message=(
+                "The launcher could not be updated, and its installation is damaged. "
+                "Press Ctrl+C now to copy this message, then quit the launcher and run "
+                f"this command in PowerShell:\n\n{REPAIR_COMMAND}"
+            ),
+        )
     if previous != __version__:
         return RestartOutcome(
             updated=True,

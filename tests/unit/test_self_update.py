@@ -10,7 +10,7 @@ from subprocess import Popen, TimeoutExpired
 
 import pytest
 from packaging.specifiers import SpecifierSet
-from perutzms_launcher import REPAIR_COMMAND
+from perutzms_launcher import REPAIR_COMMAND, UNKNOWN_VERSION
 from perutzms_launcher.configuration import accepted_default_configuration_path
 from perutzms_launcher.cooldown import Cooldowns
 from perutzms_launcher.definitions import PackageDefinition, Source
@@ -306,13 +306,17 @@ class TestApplyUpdate:
 
 class TestRestartOutcome:
     @pytest.mark.parametrize(
-        ("previous", "updated", "expected"),
-        [("0.2.0", True, "updated to version 0.3.0"), ("0.3.0", False, "still at version 0.3.0")],
+        ("version", "updated", "expected"),
+        [
+            ("0.3.0", True, "updated to version 0.3.0"),
+            ("0.2.0", False, "still at version 0.2.0"),
+            (UNKNOWN_VERSION, False, REPAIR_COMMAND),
+        ],
     )
-    def test_says_whether_the_launcher_was_updated(self, monkeypatch, previous, updated, expected) -> None:
-        monkeypatch.setattr("perutzms_launcher.self_update.__version__", "0.3.0")
+    def test_says_whether_the_launcher_was_updated(self, monkeypatch, version, updated, expected) -> None:
+        monkeypatch.setattr("perutzms_launcher.self_update.__version__", version)
 
-        outcome = restart_outcome(["perutzms-launcher", UPDATED_FROM_OPTION, previous])
+        outcome = restart_outcome(["perutzms-launcher", UPDATED_FROM_OPTION, "0.2.0"])
 
         assert outcome is not None
         assert outcome.updated is updated

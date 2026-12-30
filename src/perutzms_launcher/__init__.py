@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from importlib.metadata import PackageNotFoundError, version
+from importlib.metadata import MetadataNotFound, PackageNotFoundError, version
 
 DISTRIBUTION = "perutzms-launcher"
 """Name of the launcher's own package, which is also its name as a `uv` tool."""
@@ -28,10 +28,13 @@ PRIVATE_REPOSITORIES_URL = (
 )
 """The section of the documentation that says how to set up a sign-in for git."""
 
+UNKNOWN_VERSION = "0+unknown"
+"""Version of a launcher that is not installed or whose installation is damaged."""
+
 try:
     __version__ = version(DISTRIBUTION)
-except PackageNotFoundError:
-    __version__ = "0+unknown"
+except PackageNotFoundError, MetadataNotFound:
+    __version__ = UNKNOWN_VERSION
 
 __all__ = [
     "DISTRIBUTION",
@@ -41,5 +44,6 @@ __all__ = [
     "REPAIR_COMMAND",
     "REPORT_URL",
     "TITLE",
+    "UNKNOWN_VERSION",
     "__version__",
 ]
