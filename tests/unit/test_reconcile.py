@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -68,15 +69,18 @@ def reconcile_one(package: PackageDefinition, installed: InstalledTool) -> Recon
 
 
 class TestReconcile:
-    def test_reports_missing_package_and_unreferenced_and_broken_tools_except_the_launcher(self) -> None:
-        configuration = Configuration(packages={"demo": pypi_package()}, problems=())
+    def test_reports_broken_and_missing_packages_and_unreferenced_and_broken_tools_except_the_launcher(self) -> None:
+        missing = replace(pypi_package(), id="missing", distribution="missing-tool")
+        configuration = Configuration(packages={"demo": pypi_package(), "missing": missing}, problems=())
         others = [tool("pycowsay"), tool("perutzms-launcher")]
         broken = ("demo-tool", "cowsay", "perutzms-launcher")
 
         result = reconcile(configuration, InstalledTools(tools={t.name: t for t in others}, broken=broken))
 
-        status = result.packages["demo"]
-        assert (status.state, status.installed) == (PackageState.NOT_INSTALLED, None)
+        assert {package_id: (status.state, status.installed) for package_id, status in result.packages.items()} == {
+            "demo": (PackageState.BROKEN, None),
+            "missing": (PackageState.NOT_INSTALLED, None),
+        }
         assert [t.name for t in result.unreferenced] == ["pycowsay"]
         assert result.broken == ("cowsay",)
 

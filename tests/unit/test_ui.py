@@ -996,6 +996,21 @@ class TestOperations:
 
         assert calls == ([(name, action)] if accept else [])
 
+    def test_click_on_a_broken_tool_offers_the_repair(
+        self, qt_application, fake_installed, fake_operation, refreshed
+    ) -> None:
+        fake_installed(broken=("rawtrace-qc",))
+        window = refreshed()
+        button = window.application_buttons[0]
+
+        button.click()
+
+        assert "damaged" in button.toolTip()
+        assert "damaged" in question(window).informativeText()
+        answer(question(window), "Reinstall")
+        wait_until(qt_application, window.refresh_action.isEnabled)
+        assert fake_operation[0] == [("RawTrace QC", Action.REINSTALL)]
+
     def test_uninstall_lists_every_application_of_the_package(
         self, fake_installed, fake_operation, refreshed, demo_definition
     ) -> None:

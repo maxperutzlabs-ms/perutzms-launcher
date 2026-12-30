@@ -101,11 +101,20 @@ def demo_applications(state: StripState) -> dict[str, tuple[PackageState | None,
 
 class TestRefresh:
     @pytest.mark.parametrize(
-        ("installed", "state", "gui_click", "cli_click", "operations"),
+        ("installed", "broken", "state", "gui_click", "cli_click", "operations"),
         [
-            (None, PackageState.NOT_INSTALLED, Action.INSTALL, Action.INSTALL, (Action.INSTALL,)),
+            (None, (), PackageState.NOT_INSTALLED, Action.INSTALL, Action.INSTALL, (Action.INSTALL,)),
+            (
+                None,
+                ("demo-tool",),
+                PackageState.BROKEN,
+                Action.REINSTALL,
+                Action.REINSTALL,
+                (Action.REINSTALL, Action.UNINSTALL),
+            ),
             (
                 tool("demo-tool"),
+                (),
                 PackageState.INSTALLED,
                 Action.LAUNCH,
                 Action.INFORMATION,
@@ -113,6 +122,7 @@ class TestRefresh:
             ),
             (
                 tool("demo-tool", extras=()),
+                (),
                 PackageState.INSTALLATION_CHANGE,
                 Action.LAUNCH,
                 Action.INFORMATION,
@@ -121,9 +131,9 @@ class TestRefresh:
         ],
     )
     def test_each_state_gives_its_click_and_actions(
-        self, fake_installed, installed, state, gui_click, cli_click, operations
+        self, fake_installed, installed, broken, state, gui_click, cli_click, operations
     ) -> None:
-        fake_installed(*([installed] if installed else []))
+        fake_installed(*([installed] if installed else []), broken=broken)
 
         result = refresh()
 
@@ -339,6 +349,26 @@ class TestRunOperation:
         expected = application.package if argument == "package" else argument
         options = {} if action is Action.INSTALL else {"executables": (Path("bin") / "demo-tool.exe",)}
         assert calls == [(function, expected, options)]
+
+    @pytest.mark.parametrize(
+        ("action", "expected"),
+        [(Action.REINSTALL, ("repair", "demo-tool")), (Action.UNINSTALL, ("uninstall", "demo-tool", ()))],
+    )
+    def test_repairs_or_uninstalls_a_broken_package(self, fake_installed, monkeypatch, action, expected) -> None:
+        calls = []
+        monkeypatch.setattr(
+            "perutzms_launcher.strip.repair", lambda package: calls.append(("repair", package.distribution))
+        )
+        monkeypatch.setattr(
+            "perutzms_launcher.strip.uninstall",
+            lambda name, *, executables: calls.append(("uninstall", name, executables)),
+        )
+        fake_installed(broken=("demo-tool",))
+        application = next(app for app in refresh().applications if app.package.id == "demo")
+
+        run_operation(application, action)
+
+        assert calls == [expected]
 
     @pytest.mark.parametrize(("revision", "installed_tag"), [("v1.0", "v1.0"), ("main", None)])
     def test_update_of_a_git_package_following_tags_reinstalls_at_the_newest_tag(

@@ -23,6 +23,9 @@ class PackageState(StrEnum):
     INSTALLATION_CHANGE = "installation change"
     """Installed, but from another source, or with other extras or another version
     constraint than configured. A reinstall applies the configuration."""
+    BROKEN = "broken"
+    """Installed, but damaged, so that `uv` cannot list the tool and it cannot be
+    used. A reinstall repairs it."""
 
 
 @dataclass(frozen=True)
@@ -32,7 +35,8 @@ class PackageStatus:
     Attributes:
         package: Definition of the package.
         state: Installation state of the package.
-        installed: The installed tool of the package, or None if it is not installed.
+        installed: The installed tool of the package, or None if it is not
+            installed or broken.
     """
 
     package: PackageDefinition
@@ -51,7 +55,7 @@ class Reconciliation:
             installs, except the launcher itself.
         broken: Names of broken tools that no package of the configuration
             installs, except the launcher itself. A broken tool of a configured
-            package makes the package not installed instead.
+            package gives the package the state broken instead.
     """
 
     packages: Mapping[str, PackageStatus]
@@ -69,7 +73,8 @@ def reconcile(
     installation change when its source, extras or version constraint differs from
     the configuration. A git package without a `tag` is installed as configured
     when its installed revision is a release tag that its `version` allows. The
-    Python that a tool runs on is not compared.
+    Python that a tool runs on is not compared. A package whose tool is broken is
+    not compared at all.
 
     Args:
         configuration: The resolved configuration.
@@ -87,10 +92,11 @@ def reconcile(
     }
     statuses: dict[str, PackageStatus] = {}
     for package_id, package in configuration.packages.items():
-        broken.pop(canonicalize_name(package.distribution), None)
-        tool = tools.pop(canonicalize_name(package.distribution), None)
+        name = canonicalize_name(package.distribution)
+        is_broken = broken.pop(name, None) is not None
+        tool = tools.pop(name, None)
         if tool is None:
-            state = PackageState.NOT_INSTALLED
+            state = PackageState.BROKEN if is_broken else PackageState.NOT_INSTALLED
         elif _is_installed_as_configured(package, tool):
             state = PackageState.INSTALLED
         else:

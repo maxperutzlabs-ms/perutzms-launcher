@@ -99,6 +99,7 @@ _STATE_TEXT = {
     PackageState.INSTALLED: "Installed",
     PackageState.NOT_INSTALLED: "Not installed",
     PackageState.INSTALLATION_CHANGE: "Installed, but differently from its definition",
+    PackageState.BROKEN: "The installation is damaged; reinstall it to repair it",
     None: "Unknown: the launcher could not check which tools are installed",
 }
 
@@ -1588,6 +1589,12 @@ def _confirmation(application: StripApplication, action: Action) -> tuple[str, s
                     f" {name} is installed differently from its definition: to "
                     "apply the definition, use Reinstall instead."
                 )
+        case Action.REINSTALL if application.state is PackageState.BROKEN:
+            details = (
+                f"The installation of {name} is damaged, so {name} cannot be used. "
+                "To repair it, the launcher installs it again as its definition "
+                f"says. {wait}"
+            )
         case Action.REINSTALL:
             details = (
                 f"{name} is installed differently from its definition. A reinstall "

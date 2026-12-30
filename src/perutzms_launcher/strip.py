@@ -34,6 +34,7 @@ from perutzms_launcher.installed import (
 from perutzms_launcher.operations import (
     install,
     reinstall,
+    repair,
     uninstall,
     update_to_newest_tag,
     upgrade,
@@ -58,7 +59,8 @@ class Action(StrEnum):
     git package with a fixed `tag` has no update. A changed configuration is
     applied by a reinstall, not by an update."""
     REINSTALL = "reinstall"
-    """Install the package again, to apply an installation change."""
+    """Install the package again, to apply an installation change or to repair a
+    broken tool."""
     UNINSTALL = "uninstall"
 
 
@@ -78,7 +80,7 @@ class StripApplication:
         state: Installation state of the package, or None if it is unknown
             because `uv` could not be asked.
         installed: The installed tool of the package, or None if it is not
-            installed or its state is unknown.
+            installed, it is broken or its state is unknown.
         click: The action of a left-click.
         actions: The actions of the context menu, in the order they are shown.
         update: The newer version or tag of the package that the last check
@@ -109,7 +111,7 @@ class StripState:
             the launcher itself.
         broken: Names of broken tools that no configured package installs, except
             the launcher itself. A broken tool of a configured package shows as
-            not installed instead.
+            broken in `applications` instead.
         uv_problem: The error if `uv` is missing or its list of tools could not
             be read, otherwise None. Then the state of every package is unknown.
         autostart_executable: The executable to start at sign-in: the running
@@ -295,15 +297,17 @@ def check_status(check: UpdateCheck, checked_at: datetime, now: datetime) -> str
 def run_operation(application: StripApplication, action: Action) -> None:
     """Install, update, reinstall or uninstall the package of an application.
 
-    Blocks until `uv` has finished, which may take minutes.
+    A reinstall of a broken package repairs it. Blocks until `uv` has finished,
+    which may take minutes.
 
     Args:
         application: The application whose package the operation acts on.
         action: One of `OPERATIONS`.
 
     Raises:
-        ValueError: If the action is not an operation, or updates, reinstalls or
-            uninstalls a package that is not installed.
+        ValueError: If the action is not an operation, updates, reinstalls or
+            uninstalls a package that is not installed, or installs or updates a
+            broken one.
         ToolInUseError: If the installed tool is running. Nothing is changed.
         UvNotFoundError: If `uv` is not installed.
         UvError: If the operation fails.
@@ -311,6 +315,14 @@ def run_operation(application: StripApplication, action: Action) -> None:
     if action not in OPERATIONS:
         raise ValueError(f"{action} is not an operation.")
     package = application.package
+    if application.state is PackageState.BROKEN:
+        if action is Action.REINSTALL:
+            repair(package)
+        elif action is Action.UNINSTALL:
+            uninstall(package.distribution, executables=())
+        else:
+            raise ValueError(f"{package.id} is broken.")
+        return
     if action is Action.INSTALL:
         install(package)
         return
@@ -374,6 +386,8 @@ def _applications(
 def _click(application: ApplicationDefinition, state: PackageState | None) -> Action:
     if state is PackageState.NOT_INSTALLED:
         return Action.INSTALL
+    if state is PackageState.BROKEN:
+        return Action.REINSTALL
     if state is None or application.entry_point is None:
         return Action.INFORMATION
     return Action.LAUNCH
@@ -389,6 +403,8 @@ def _actions(
         actions.append(Action.DOCUMENTATION)
     if state is PackageState.NOT_INSTALLED:
         actions.append(Action.INSTALL)
+    elif state is PackageState.BROKEN:
+        actions += [Action.REINSTALL, Action.UNINSTALL]
     elif state is not None:
         if package.source != Source.GIT or package.follows_tags:
             actions.append(Action.UPDATE)

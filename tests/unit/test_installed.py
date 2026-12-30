@@ -112,13 +112,21 @@ class TestReadInstalledTools:
 
         assert (installed.tools, installed.broken) == ({}, ())
 
-    def test_reports_broken_tools_without_failing(self, fake_uv) -> None:
-        fake_uv(*recorded("broken"))
+    @pytest.mark.parametrize(
+        ("recording", "tools", "broken"),
+        [
+            ("broken", ["pycowsay"], ("cowsay", "demo-tool")),
+            ("no-python", [], ("pycowsay",)),
+            ("no-metadata", [], ("pycowsay",)),
+        ],
+    )
+    def test_reports_broken_tools_without_failing(self, fake_uv, recording, tools, broken) -> None:
+        fake_uv(*recorded(recording))
 
         installed = read_installed_tools()
 
-        assert list(installed.tools) == ["pycowsay"]
-        assert installed.broken == ("cowsay", "demo-tool")
+        assert list(installed.tools) == tools
+        assert installed.broken == broken
 
     def test_reads_paths_with_parentheses_from_the_end_of_the_line(self, fake_uv) -> None:
         fake_uv("tool v1.0 (C:\\Users\\A (Lab)\\tools\\tool)\n- tool (C:\\Users\\A (Lab)\\bin\\tool.exe)\n")

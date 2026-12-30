@@ -2,8 +2,8 @@
 
 Until the launcher ships real icons, every application shows the initials of
 its name on a coloured square. A badge in a corner marks every state except
-installed, and another badge an available update; their shapes differ, so
-that the states differ by more than colour.
+installed, and another badge an available update. The states differ
+by more than colour: by the shape of the badge, or by a grey icon.
 """
 
 from __future__ import annotations
@@ -33,9 +33,9 @@ def application_icon(
 
     Installed applications are in full colour. Not installed ones are grey with
     a triangle in the lower right corner, an installation change has a round
-    badge in the upper right corner, and an unknown state (None) is grey with a
-    square badge. An available update adds an upward arrow in the upper left
-    corner.
+    badge in the upper right corner, a broken installation is grey with the same
+    round badge, and an unknown state (None) is grey with a square badge. An
+    available update adds an upward arrow in the upper left corner.
 
     Args:
         name: Name of the application, whose initials are drawn.
@@ -57,7 +57,7 @@ def application_icon(
     painter = _painter(image)
     if state is PackageState.NOT_INSTALLED:
         _draw_triangle_badge(painter)
-    elif state is PackageState.INSTALLATION_CHANGE:
+    elif state in (PackageState.INSTALLATION_CHANGE, PackageState.BROKEN):
         _draw_round_badge(painter)
     elif state is None:
         _draw_square_badge(painter)

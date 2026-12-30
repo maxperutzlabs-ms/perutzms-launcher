@@ -40,6 +40,8 @@ _EXECUTABLE_LINE = re.compile(r"- (?P<name>\S+) \((?P<path>.*)\)")
 _BROKEN_TOOL_WARNINGS = (
     re.compile(r"warning: Ignoring malformed tool `(?P<name>[^`]+)`"),
     re.compile(r"warning: Tool `(?P<name>[^`]+)` environment not found"),
+    re.compile(r"warning: Invalid environment at `(?:[^`]*[\\/])?(?P<name>[^`\\/]+)`"),
+    re.compile(r"Failed find package `(?P<name>[^`]+)` in tool environment"),
 )
 _KNOWN_ANNOTATIONS = {"required", "extras", "latest"}
 

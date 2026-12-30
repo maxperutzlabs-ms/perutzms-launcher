@@ -1,4 +1,4 @@
-"""Install, reinstall, uninstall and upgrade packages with `uv tool`.
+"""Install, reinstall, repair, uninstall and upgrade packages with `uv tool`.
 
 Before a change to an installed tool, its program files are checked: if one of them
 is in use, `ToolInUseError` is raised and nothing is changed, because `uv` would
@@ -40,7 +40,7 @@ def install(package: PackageDefinition) -> None:
         UvError: If the installation fails, or the newest release tag cannot be
             found.
     """
-    _run_install(package, reinstall=False, verb="installed", executables=())
+    _run_install(package, verb="installed", executables=())
 
 
 def reinstall(package: PackageDefinition, *, executables: Iterable[Path]) -> None:
@@ -61,7 +61,32 @@ def reinstall(package: PackageDefinition, *, executables: Iterable[Path]) -> Non
         UvError: If the installation fails, or the newest release tag cannot be
             found.
     """
-    _run_install(package, reinstall=True, verb="reinstalled", executables=executables)
+    _run_install(
+        package, option="--reinstall", verb="reinstalled", executables=executables
+    )
+
+
+def repair(package: PackageDefinition) -> None:
+    """Install a package again whose installed tool is broken.
+
+    `uv` cannot reinstall every broken tool, so this passes `--force`, which
+    replaces whatever is left of the tool. The tool is installed from the
+    configured source, with the configured extras and version constraint. A git
+    package without a `tag` is installed at its newest release tag.
+
+    Warning:
+        Use it only for a tool that `InstalledTools.broken` names. `--force` also
+        overwrites programs of the same name that belong to other tools.
+
+    Args:
+        package: Definition of the package.
+
+    Raises:
+        UvNotFoundError: If `uv` is not installed.
+        UvError: If the installation fails, or the newest release tag cannot be
+            found.
+    """
+    _run_install(package, option="--force", verb="reinstalled", executables=())
 
 
 def uninstall(tool_name: str, *, executables: Iterable[Path]) -> None:
@@ -133,7 +158,7 @@ def update_to_newest_tag(
         return
     _run_install(
         replace(package, tag=tag),
-        reinstall=True,
+        option="--reinstall",
         verb="updated",
         executables=executables,
     )
@@ -142,15 +167,15 @@ def update_to_newest_tag(
 def _run_install(
     package: PackageDefinition,
     *,
-    reinstall: bool,
+    option: str | None = None,
     verb: str,
     executables: Iterable[Path],
 ) -> None:
     if package.follows_tags:
         package = replace(package, tag=_newest_tag(package, verb))
     arguments = ["tool", "install", "--managed-python"]
-    if reinstall:
-        arguments.append("--reinstall")
+    if option is not None:
+        arguments.append(option)
     arguments.append(_requirement(package))
     _run(arguments, package.distribution, verb, executables)
 

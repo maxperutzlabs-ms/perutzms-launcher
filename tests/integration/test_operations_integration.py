@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 import pytest
 from perutzms_launcher import operations
 from perutzms_launcher.definitions import ApplicationDefinition, PackageDefinition, Source
@@ -45,3 +47,16 @@ class TestPackageLifecycle:
         operations.upgrade("pycowsay", executables=())
         operations.uninstall("pycowsay", executables=())
         assert "pycowsay" not in read_installed_tools().tools
+
+    def test_repairs_a_package_without_its_python(self) -> None:
+        operations.install(pycowsay())
+        directory = read_installed_tools().tools["pycowsay"].directory
+        python = directory / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+        python.unlink()
+        assert read_installed_tools().broken == ("pycowsay",)
+
+        operations.repair(pycowsay())
+
+        installed = read_installed_tools()
+        assert (list(installed.tools), installed.broken) == (["pycowsay"], ())
+        operations.uninstall("pycowsay", executables=())

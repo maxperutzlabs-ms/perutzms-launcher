@@ -1,0 +1,1 @@
+warning: Invalid environment at `C:\Users\user\AppData\Local\Temp\uv rec\tools\pycowsay`: missing Python executable at `C:\Users\user\AppData\Local\Temp\uv rec\tools\pycowsay\Scripts\python.exe` (run `uv tool install pycowsay --reinstall` to reinstall)

@@ -90,15 +90,17 @@ class TestCommands:
             ),
         ],
     )
-    def test_install_and_reinstall_use_managed_python(
+    def test_install_reinstall_and_repair_use_managed_python(
         self, uv_calls: list[list[str]], definition: PackageDefinition, requirement: str
     ) -> None:
         operations.install(definition)
         operations.reinstall(definition, executables=())
+        operations.repair(definition)
 
         assert uv_calls == [
             ["tool", "install", "--managed-python", requirement],
             ["tool", "install", "--managed-python", "--reinstall", requirement],
+            ["tool", "install", "--managed-python", "--force", requirement],
         ]
 
     def test_install_and_reinstall_follow_the_newest_release_tag(
