@@ -22,6 +22,7 @@ from perutzms_launcher.system import (
     find_uv,
     is_in_use,
     lock_instance,
+    show_message_box,
 )
 
 UV_NAME = "uv.exe" if sys.platform == "win32" else "uv"
@@ -231,3 +232,25 @@ class TestActivateWindow:
         monkeypatch.setattr(sys, "platform", "linux")
 
         assert activate_window("PerutzMS Launcher") is False
+
+
+class TestShowMessageBox:
+    @pytest.mark.skipif(sys.platform != "win32", reason="message box uses Win32")
+    @pytest.mark.parametrize(
+        ("error", "expected_flags"),
+        [(False, 0x30 | 0x10000 | 0x40000), (True, 0x10 | 0x10000 | 0x40000)],
+    )
+    def test_opens_windows_message_box(self, monkeypatch: pytest.MonkeyPatch, error: bool, expected_flags: int) -> None:
+        user32 = MagicMock()
+        monkeypatch.setattr(ctypes, "WinDLL", lambda name: user32)
+
+        show_message_box("PerutzMS Launcher", "Something happened.", error=error)
+
+        user32.MessageBoxW.assert_called_once_with(None, "Something happened.", "PerutzMS Launcher", expected_flags)
+
+    def test_logs_outside_windows(self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+        monkeypatch.setattr(sys, "platform", "linux")
+
+        show_message_box("PerutzMS Launcher", "Something happened.", error=True)
+
+        assert "PerutzMS Launcher: Something happened." in caplog.text

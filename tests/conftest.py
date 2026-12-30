@@ -105,3 +105,19 @@ def autostart_key(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
                 winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key)
             except FileNotFoundError:
                 pass
+
+
+@pytest.fixture(autouse=True)
+def message_box(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str, bool]]:
+    """Record calls to `system.show_message_box()` instead of opening a Windows message box.
+
+    Autouse, so that no test can block on a modal dialog. Call it as
+    `system.show_message_box()` so that this fixture replaces it.
+    """
+    calls: list[tuple[str, str, bool]] = []
+
+    def show_message_box(title: str, message: str, *, error: bool = False) -> None:
+        calls.append((title, message, error))
+
+    monkeypatch.setattr("perutzms_launcher.system.show_message_box", show_message_box)
+    return calls

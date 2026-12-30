@@ -25,6 +25,11 @@ _INSTANCE_LOCK_FILE_NAME = "instance.lock"
 _LOCK_CONFLICT_ERRNOS = {errno.EACCES, errno.EDEADLK, errno.EAGAIN, errno.EWOULDBLOCK}
 _GA_ROOTOWNER = 3
 _SW_RESTORE = 9
+_MB_OK = 0x0
+_MB_ICONERROR = 0x10
+_MB_ICONWARNING = 0x30
+_MB_SETFOREGROUND = 0x10000
+_MB_TOPMOST = 0x40000
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 """Registry key under `HKEY_CURRENT_USER` whose values Windows starts at sign-in.
@@ -136,6 +141,44 @@ def activate_window(title: str) -> bool:
             user32.ShowWindow(target, _SW_RESTORE)
         user32.SetForegroundWindow(target)
         return True
+
+
+def show_message_box(title: str, message: str, *, error: bool = False) -> None:
+    """Show a message box without Qt.
+
+    On Windows, opens a native modal message box with an OK button. Outside
+    Windows, logs the message instead.
+
+    Args:
+        title: Title of the message box.
+        message: Text shown in the message box.
+        error: If True, shows an error icon. Otherwise, shows a warning icon.
+            Defaults to False.
+    """
+    if sys.platform != "win32":
+        _logger.log(
+            logging.ERROR if error else logging.WARNING, "%s: %s", title, message
+        )
+        return
+    else:  # Lets type checkers on other platforms skip the Windows-only code.
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32")
+        user32.MessageBoxW.argtypes = [
+            wintypes.HWND,
+            wintypes.LPCWSTR,
+            wintypes.LPCWSTR,
+            wintypes.UINT,
+        ]
+        user32.MessageBoxW.restype = ctypes.c_int
+        flags = (
+            _MB_OK
+            | (_MB_ICONERROR if error else _MB_ICONWARNING)
+            | _MB_SETFOREGROUND
+            | _MB_TOPMOST
+        )
+        user32.MessageBoxW(None, message, title, flags)
 
 
 def autostart_available() -> bool:

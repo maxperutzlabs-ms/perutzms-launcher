@@ -151,20 +151,21 @@ class TestStartUpdate:
 
 
 class TestApplyUpdate:
-    def test_upgrades_while_holding_lock_then_starts_launcher(self, executable, calls) -> None:
+    def test_upgrades_while_holding_lock_then_starts_launcher(self, executable, calls, message_box) -> None:
         apply_update(executable, "0.2.0")
 
         assert calls == [
             ("upgrade", "perutzms-launcher", [executable], False),
             ("start", [str(executable), UPDATED_FROM_OPTION, "0.2.0"], True),
         ]
+        assert message_box == []
 
     @pytest.mark.parametrize(
         "error",
         [UvError("failed", command=["uv"], returncode=1, stdout="", stderr=""), RuntimeError("unexpected")],
         ids=["uv-error", "unexpected-error"],
     )
-    def test_starts_launcher_after_failed_upgrade(self, executable, calls, monkeypatch, error) -> None:
+    def test_starts_launcher_after_failed_upgrade(self, executable, calls, message_box, monkeypatch, error) -> None:
         def upgrade(tool_name: str, *, executables: list[Path]) -> None:
             raise error
 
@@ -173,17 +174,21 @@ class TestApplyUpdate:
         apply_update(executable, "0.2.0")
 
         assert calls == [("start", [str(executable), UPDATED_FROM_OPTION, "0.2.0"], True)]
+        assert message_box == []
 
-    def test_does_nothing_while_another_launcher_holds_lock(self, executable, calls) -> None:
+    def test_shows_message_while_another_launcher_holds_lock(self, executable, calls, message_box) -> None:
         lock = lock_instance()
         assert lock is not None
 
         apply_update(executable, "0.2.0", timeout=0.5)
 
         assert calls == []
+        assert len(message_box) == 1
+        assert message_box[0][2] is False
+        assert "still running" in message_box[0][1]
 
     @pytest.mark.skipif(sys.platform != "win32", reason="a running program's file is locked only on Windows")
-    def test_does_nothing_while_launcher_executable_runs(self, calls) -> None:
+    def test_shows_message_while_launcher_executable_runs(self, calls, message_box) -> None:
         with Popen([sys.executable, "-c", "import time; time.sleep(30)"]) as process:
             try:
                 apply_update(Path(sys.executable), "0.2.0", timeout=0.5)
@@ -191,6 +196,25 @@ class TestApplyUpdate:
                 process.kill()
 
         assert calls == []
+        assert len(message_box) == 1
+        assert message_box[0][2] is False
+        assert "did not close" in message_box[0][1]
+
+    def test_shows_repair_command_when_launcher_cannot_start_again(
+        self, executable, calls, message_box, monkeypatch
+    ) -> None:
+        def popen(command: list[str], **kwargs) -> None:
+            raise OSError("cannot start")
+
+        monkeypatch.setattr("perutzms_launcher.self_update.subprocess.Popen", popen)
+
+        apply_update(executable, "0.2.0")
+
+        assert len(message_box) == 1
+        assert message_box[0][2] is True
+        assert "Ctrl+C" in message_box[0][1]
+        assert "close it before running" in message_box[0][1]
+        assert "uv tool install --managed-python --force perutzms-launcher" in message_box[0][1]
 
 
 class TestRestartOutcome:

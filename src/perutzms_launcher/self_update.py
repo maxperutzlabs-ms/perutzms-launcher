@@ -43,7 +43,13 @@ UPDATED_FROM_OPTION = "--updated-from"
 """Option with which the helper starts the launcher again, followed by the version
 the launcher had before the update."""
 
+REPAIR_COMMAND = f"uv tool install --managed-python --force {DISTRIBUTION}"
+"""Command that repairs an installation of the launcher."""
+
 _RETRY_INTERVAL = 0.25
+# Distinct from the strip's title, so a second start activates the strip instead
+# of this message.
+_TITLE = "PerutzMS Launcher update"
 
 # Not __name__, which is "__main__" when the helper runs.
 _MODULE = "perutzms_launcher.self_update"
@@ -187,7 +193,8 @@ def apply_update(
     launcher is started again also when the upgrade fails, with
     `UPDATED_FROM_OPTION` and `version`, so that it can tell whether it was
     updated. If the launcher does not exit within
-    `timeout` seconds, nothing is upgraded or started. Failures are logged.
+    `timeout` seconds, nothing is upgraded or started. Failures are logged. If
+    no launcher is started, a message box says why.
 
     Args:
         executable: The launcher's executable in `uv`'s folder of executables.
@@ -200,12 +207,23 @@ def apply_update(
             _logger.warning(
                 "The launcher did not exit within %g s, not updated", timeout
             )
+            system.show_message_box(
+                _TITLE,
+                "The launcher was not updated because it did not close in time. "
+                "Wait a few minutes, start the launcher and try the update again. "
+                "If it says that it is already running, restart the computer first.",
+            )
             return
         time.sleep(_RETRY_INTERVAL)
     while (lock := system.lock_instance()) is None:
         if time.monotonic() >= deadline:
             _logger.warning(
                 "Another launcher holds the lock after %g s, not updated", timeout
+            )
+            system.show_message_box(
+                _TITLE,
+                "The launcher was not updated because another copy of it is still "
+                "running. Close it and try the update again.",
             )
             return
         time.sleep(_RETRY_INTERVAL)
@@ -229,6 +247,13 @@ def apply_update(
         )
     except OSError:
         _logger.exception("The launcher could not be started again")
+        system.show_message_box(
+            _TITLE,
+            "The launcher closed for an update and could not be started again. "
+            "Press Ctrl+C now to copy this message, then close it before running "
+            f"this command in PowerShell:\n\n{REPAIR_COMMAND}",
+            error=True,
+        )
 
 
 def main(arguments: list[str] | None = None) -> int:

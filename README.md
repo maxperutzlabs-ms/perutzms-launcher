@@ -67,7 +67,7 @@ uv tool upgrade perutzms-launcher
 If the launcher does not start any more after an update, wait a few minutes first: while it is still updating, starting it only says that it is already running. If it still does not start, close every message of the launcher, quit the launcher if its strip is shown (strip menu, "Quit"), and install it again in PowerShell:
 
 ```powershell
-uv tool install --managed-python --reinstall perutzms-launcher
+uv tool install --managed-python --force perutzms-launcher
 ```
 
 ## Update the tools
