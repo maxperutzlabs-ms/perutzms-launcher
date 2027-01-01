@@ -84,8 +84,8 @@ The top of the menu shows the version of the launcher, and when it last looked f
 | Page | What it is for |
 | --- | --- |
 | General | The strip and the start at sign-in; see [below](#the-page-general) |
-| Tools | Opens the folder for [your own tools](configuration.md#where-the-files-are), and uninstalls tools that uv has installed but that are neither in the list of tools nor in your definition files |
-| Tool list | Uses [another list of tools](configuration.md#the-list-of-tools) |
+| Tools | Opens the folder for [your own tools](add-tools.md), and uninstalls tools that uv has installed but that are neither in the list of tools nor in your definition files |
+| Tool list | Uses [another list of tools](add-tools.md#a-list-for-your-group) |
 | Release cooldown | Sets [how old a release must be](updates.md#release-cooldown) before it is installed |
 | About | Shows the version of the launcher, and opens its documentation, its log file, the folder of the log and the instructions to report a problem |
 

@@ -1,6 +1,6 @@
 # Configuration
 
-The launcher shows the applications that its definition files describe. This page describes the format of these files, so that you can add your own tools or change how the facility's tools are shown. It also describes [the list of tools](#the-list-of-tools) that the facility maintains, and how to install tools from [private repositories](#private-repositories).
+The launcher shows the applications that its definition files describe. This page describes the format of these files, so that you can look up every field and rule. To add a tool with an example to copy, start with [Add your own tools](add-tools.md). This page also describes [the list of tools](#the-list-of-tools) that the facility maintains, and how to install tools from [private repositories](#private-repositories).
 
 ## Definition files
 
@@ -117,7 +117,7 @@ To open it, choose "Settings…" in the strip's menu and click "Open folder" on 
 %LOCALAPPDATA%\perutzms\perutzms-launcher\definitions\my-tools.toml
 ```
 
-The folder may contain several definition files, and the launcher reads every file in it whose name ends in `.toml`. It ignores files with another ending, such as `my-tools.toml.txt` or `notes.md`, and files in subfolders of `definitions`. File Explorer hides the ending of some file names; to see full file names, turn on "View" > "Show" > "File name extensions". In Notepad, choose "All files" as the file type when you save the file, so that Notepad does not add `.txt`.
+The folder may contain several definition files, and the launcher reads every file in it whose name ends in `.toml`. It ignores files with another ending, such as `my-tools.toml.txt` or `notes.md`, and files in subfolders of `definitions`. File Explorer hides the ending of some file names; to see full file names, turn on "View" > "Show" > "File name extensions".
 
 After you have added or changed a file, choose "Refresh" in the strip's menu.
 
@@ -131,13 +131,11 @@ A change of names, descriptions, icons, documentation links, visibility or order
 
 To change a single tool, for example to hide it or to install a certain version, use a definition file of your own (see [Where the files are](#where-the-files-are)). Don't change the downloaded list, which the launcher keeps as `default_configuration.toml` in the folder `%LOCALAPPDATA%\perutzms\perutzms-launcher`: the next download replaces it, and your own files apply on top of whichever list is in use.
 
-To use a list of tools of your own instead of the facility's, for example one that your group maintains, choose "Settings…" in the strip's menu, open the page "Tool list", choose "Another list", enter the address of the file and click "Check list…". The launcher downloads the file and shows how it differs from the list in use. Only when you accept does it use the file, and from then on it checks that address for changes. Your file replaces the facility's list completely: a tool that is not in it disappears from the strip, unless one of your definition files defines it completely. Remove your settings for tools that are not in the new list: a file that only changes such a tool, for example to hide it, makes the launcher show a message.
+You can use a list of your own instead of the facility's, for example one that your group maintains; [A list for your group](add-tools.md#a-list-for-your-group) describes the steps. The launcher then checks the address of that file for changes. Your file replaces the facility's list completely: a tool that is not in it disappears from the strip, unless one of your definition files defines it completely. Remove your settings for tools that are not in the new list: a file that only changes such a tool, for example to hide it, makes the launcher show a message.
 
 - The file has the format of a definition file (see [Definition files](#definition-files)), and it must define each of its tools completely, without help from other files.
 - The address must start with `https://`, and anyone must be able to download the file without signing in. The launcher cannot download a file from a private repository.
-- For a file on GitHub, use the address of the file itself, not of its page: open the page of the file and click "Raw", then copy the address from the address bar.
-
-To go back to the facility's list, choose "Facility list" on the same page, and accept.
+- For a file on GitHub, use the address of the file itself, which you get with "Raw", not of its page.
 
 If a new version of the launcher downloads the facility's list from a new address, it switches to that address by itself. If you use an address of your own, it asks once whether to switch; cancelling keeps your address. Switching changes only the address: the launcher keeps the list in use until a download from the new address brings changes.
 
@@ -203,6 +201,11 @@ distribution = "my-tool"
 source = "git"
 url = "https://github.com/my-group/my-tool"
 tag = "v1.2.0"
+
+[packages.my-tool.applications.gui]
+entry_point = "my-tool-gui"
+name = "My Tool"
+description = "Shows what my tool does"
 ```
 
 ## Private repositories

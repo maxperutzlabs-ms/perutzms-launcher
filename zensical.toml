@@ -26,6 +26,7 @@ nav = [
     { "Changelog" = "https://github.com/maxperutzlabs-ms/perutzms-launcher/blob/main/CHANGELOG.md" },
   ] },
   { "Add your own tools" = [
+    { "Step by step" = "add-tools.md" },
     { "Configuration" = "configuration.md" },
   ] },
   { "Help" = [

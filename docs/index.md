@@ -7,7 +7,7 @@ PerutzMS Launcher puts the Python tools of the [mass spectrometry facility of th
 - **Keep tools apart:** every tool gets its own Python environment through [uv](https://docs.astral.sh/uv/), so tools do not interfere with each other or with other Python installations on your computer.
 - **Wait before installing new releases:** new releases can be faulty or malicious, so the launcher installs them only after a [waiting time](updates.md#release-cooldown) that you can change.
 - **Repair damaged tools:** the launcher recognises a damaged installation, and a click installs the tool again.
-- **Add your own tools:** a short text file adds [any Python tool](configuration.md) from PyPI or a git repository, also from a private one.
+- **Add your own tools:** a short text file adds [any Python tool](add-tools.md) from PyPI or a git repository, also from a private one.
 
 ## Available tools
 
@@ -22,4 +22,5 @@ The launcher comes with the facility's public tools:
 
 - **New here?** [Install the launcher](install.md) and your first tool.
 - **What does this sign mean?** [Use the launcher](use.md) explains the strip, its badges, its menus and the settings.
+- **Missing a tool?** [Add your own tools](add-tools.md), or share a list of tools with your group.
 - **Something does not work?** Look for what you see in [Troubleshooting](troubleshooting.md).
