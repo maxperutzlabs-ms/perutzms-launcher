@@ -13,7 +13,14 @@ from PySide6.QtGui import (
     QPalette,
     QPen,
 )
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
 
 from perutzms_launcher.ui.colors import current_colors
 from perutzms_launcher.ui.labels import MutedLabel, TextLabel
@@ -125,6 +132,7 @@ class Card(QWidget):
         self._layout.setContentsMargins(1, 1, 1, 1)
         self._layout.setSpacing(1)
         self._rows: list[CardRow] = []
+        self._in_box = False
 
     def add_row(self, row: CardRow) -> None:
         """Add a row at the end.
@@ -152,20 +160,69 @@ class Card(QWidget):
             self._layout.insertWidget(index, row)
         self.update()
 
+    def put_in_box(self) -> ScrollingBox:
+        """Return a box that scrolls the rows, instead of the card's own box."""
+        self._in_box = True
+        self._layout.setContentsMargins(0, 0, 0, 0)
+        return ScrollingBox(self)
+
     def text(self) -> str:
         """Return the texts of the rows, separated by empty lines."""
         return "\n\n".join(row.text() for row in self._rows)
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
+        if not self._in_box:
+            _paint_box(self)
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setBrush(self.palette().color(QPalette.ColorRole.Base))
-        painter.setPen(QPen(_LINE_COLOR, 1))
-        painter.drawRoundedRect(
-            QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5),
-            _CORNER_RADIUS,
-            _CORNER_RADIUS,
-        )
         for row in [row for row in self._rows if not row.isHidden()][1:]:
-            painter.fillRect(1, row.y() - 1, self.width() - 2, 1, _LINE_COLOR)
+            painter.fillRect(row.x(), row.y() - 1, row.width(), 1, _LINE_COLOR)
         painter.end()
+
+
+class ScrollingBox(QWidget):
+    """A box in which the rows of a card scroll.
+
+    The box has a closed outline, so that the rows at its edges do not look cut off.
+
+    Create it with `Card.put_in_box()`, which also turns off the card's own box.
+
+    Args:
+        card: The card.
+    """
+
+    def __init__(self, card: Card) -> None:
+        super().__init__()
+        self._card = card
+        area = QScrollArea()
+        area.setFrameShape(QFrame.Shape.NoFrame)
+        area.setWidgetResizable(True)
+        area.setWidget(card)
+        for widget in (area.viewport(), card):
+            widget.setAutoFillBackground(False)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(1, 1, 1, 1)
+        layout.addWidget(area)
+
+    def limit_height(self, width: int) -> None:
+        """Keep the box from growing higher than its rows.
+
+        Args:
+            width: The width of the box in pixels.
+        """
+        self.setMaximumHeight(self._card.heightForWidth(width - 2) + 2)
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
+        _paint_box(self)
+
+
+def _paint_box(widget: QWidget) -> None:
+    painter = QPainter(widget)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setBrush(widget.palette().color(QPalette.ColorRole.Base))
+    painter.setPen(QPen(_LINE_COLOR, 1))
+    painter.drawRoundedRect(
+        QRectF(widget.rect()).adjusted(0.5, 0.5, -0.5, -0.5),
+        _CORNER_RADIUS,
+        _CORNER_RADIUS,
+    )
+    painter.end()

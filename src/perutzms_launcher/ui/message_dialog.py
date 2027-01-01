@@ -24,13 +24,12 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QLabel,
     QPushButton,
-    QScrollArea,
     QTextEdit,
     QVBoxLayout,
     QWidget,
 )
 
-from perutzms_launcher.ui.card import Card
+from perutzms_launcher.ui.card import Card, ScrollingBox
 from perutzms_launcher.ui.colors import LINE_STYLE, current_colors
 from perutzms_launcher.ui.icons import ICON_SIZE, launcher_icon
 from perutzms_launcher.ui.labels import HeadingLabel, MutedLabel, TextLabel
@@ -197,12 +196,9 @@ class MessageDialog(QDialog):
         if card.heightForWidth(self._width - 2 * _MARGIN) <= _LIST_HEIGHT:
             self._body.addWidget(card)
             return
-        area = QScrollArea()
-        area.setFrameShape(QFrame.Shape.NoFrame)
-        area.setWidgetResizable(True)
-        area.setWidget(card)
-        area.setMinimumHeight(_LIST_HEIGHT)
-        self._body.addWidget(area, 1)
+        box = card.put_in_box()
+        box.setMinimumHeight(_LIST_HEIGHT)
+        self._body.addWidget(box, 1)
         self._resizable = True
 
     def add_table(self, rows: Sequence[tuple[str, str]]) -> None:
@@ -306,10 +302,8 @@ class MessageDialog(QDialog):
         layout.invalidate()
         layout.activate()
         width = max(self._width, layout.totalMinimumSize().width())
-        for area in self.findChildren(QScrollArea):
-            if (content := area.widget()) is not None:
-                # Its own size hint ignores that the texts wrap.
-                area.setMaximumHeight(content.heightForWidth(width - 2 * _MARGIN))
+        for box in self.findChildren(ScrollingBox):
+            box.limit_height(width - 2 * _MARGIN)
         layout.invalidate()
         layout.activate()
         height = layout.totalHeightForWidth(width)

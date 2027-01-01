@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QStackedWidget,
+    QVBoxLayout,
     QWidget,
 )
 
@@ -135,9 +136,12 @@ class SettingsWindow(QWidget):
         self._page_list.viewport().setAutoFillBackground(False)
         self._page_list.currentRowChanged.connect(self._pages.setCurrentIndex)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(_MARGIN, _MARGIN, _MARGIN, _MARGIN)
+        layout.setContentsMargins(_MARGIN, 0, 0, 0)
         layout.setSpacing(_MARGIN)
-        layout.addWidget(self._page_list)
+        page_list = QVBoxLayout()
+        page_list.setContentsMargins(0, _MARGIN, 0, _MARGIN)
+        page_list.addWidget(self._page_list)
+        layout.addLayout(page_list)
         layout.addWidget(self._pages, 1)
         for page in (general, tools, tool_list, cooldowns, about):
             self._add_page(page)
@@ -176,6 +180,9 @@ class SettingsWindow(QWidget):
         area.setFrameShape(QScrollArea.Shape.NoFrame)
         area.setWidgetResizable(True)
         area.setWidget(page)
+        # The pages reach the edges of the window, so that they scroll out at a clear
+        # edge. The space around them is a part of the pages.
+        page.setContentsMargins(0, _MARGIN, _MARGIN, _MARGIN)
         self._page_list.addItem(page.title)
         self._pages.addWidget(area)
 
