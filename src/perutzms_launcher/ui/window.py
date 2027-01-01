@@ -2221,7 +2221,8 @@ def _tooltip(application: StripApplication, activity: str | None) -> str:
     if definition.description:
         head += f"<br>{html.escape(definition.description)}"
     state = [activity] if activity is not None else _state_and_click(application)
-    return f"{head}<hr>{'<br>'.join(html.escape(line) for line in state)}"
+    lines = "<br>".join(html.escape(line) for line in state)
+    return f'{head}<hr style="{LINE_STYLE}">{lines}'
 
 
 def _state_and_click(application: StripApplication) -> list[str]:
