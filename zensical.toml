@@ -73,6 +73,8 @@ default = "latest"
 [project.plugins.search]
 
 [project.plugins.glightbox]
+# Step only through the pictures of the current mode.
+auto_themed = true
 
 [project.plugins.redirects]
 redirect_maps = {}

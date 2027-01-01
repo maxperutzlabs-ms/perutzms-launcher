@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import struct
 from pathlib import Path
 
 import pytest
@@ -31,3 +32,16 @@ class TestExamples:
                 example.encode(), Path(f"{page_name}, example {number}"), Level.DEFAULT if is_list else Level.USER
             )
             assert merge_definitions([file] if is_list else [default, file]).problems == ()
+
+
+class TestPictures:
+    def test_every_drawn_picture_is_shown_at_half_of_its_size(self) -> None:
+        shown = {}
+        for page in (REPOSITORY / "docs").glob("*.md"):
+            text = page.read_text(encoding="utf-8")
+            shown |= dict(re.findall(r"\(assets/pictures/([\w-]+\.png)#only-\w+\)\{[^}]*width=\"(\d+)\"", text))
+        drawn = {
+            path.name: str(struct.unpack(">I", path.read_bytes()[16:20])[0] // 2)
+            for path in (REPOSITORY / "docs" / "assets" / "pictures").iterdir()
+        }
+        assert shown == drawn

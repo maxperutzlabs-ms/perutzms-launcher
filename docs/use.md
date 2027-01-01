@@ -6,6 +6,9 @@ To start the launcher, press `Win+R`, type `perutzms-launcher` and press Enter. 
 
 The strip shows one icon for each tool. A thin line separates the tools from the end of the strip, where you find the ☰ button and, if there is something to tell you, a notice above or beside it.
 
+![The strip at the left edge of the screen. From top to bottom: the icon of a tool, the icon of a tool with a badge, a dividing line, the notice New list, and the ☰ button that opens the menu of the strip.](assets/pictures/strip-light.png#only-light){ width="384" }
+![The strip at the left edge of the screen. From top to bottom: the icon of a tool, the icon of a tool with a badge, a dividing line, the notice New list, and the ☰ button that opens the menu of the strip.](assets/pictures/strip-dark.png#only-dark){ width="384" }
+
 | What you want to do | How |
 | --- | --- |
 | Install, start or repair a tool | Click its icon. An installed tool without a window of its own, such as XlsxPress, shows its details instead. |
@@ -18,22 +21,23 @@ Only one launcher runs at a time. If you start it again while its strip is open,
 
 ## What the icons tell you
 
-The icon of an installed tool that is up to date has its full colours and no badge. Otherwise, a round badge in the lower right corner says what is different:
+An icon without a badge belongs to a tool that is installed and up to date. Otherwise, a round badge in the lower right corner says what is different:
 
-| Badge | Icon | What it means | What you can do |
+| Icon | Badge | What it means | What you can do |
 | --- | --- | --- | --- |
-| Grey, arrow pointing up | Full colours | A newer version is available. The tool still works. | Right-click the icon and choose "Update to" the new version. |
-| Grey, download arrow | Grey | The tool is not installed. | Click the icon to install it. |
-| Amber, "≠" | Full colours | The tool is installed differently from its definition, for example because the list of tools or your own definition file now asks for another version. It still works. | Right-click the icon and choose "Reinstall…" to install it as defined. |
-| Red, "!" | Grey | The installation is damaged, for example because an update was interrupted. | Click the icon to repair the tool. |
-| Grey, "?" | Pale, or full colours if the tool can be started | The launcher cannot check which tools are installed. | Click "Problem" at the end of the strip to see the reason. See [Troubleshooting](troubleshooting.md#a-red-problem-appears-and-the-icons-have-a-question-mark). |
+| ![Icon in full colours without a badge](assets/pictures/icon-installed-light.png#only-light){ .off-glb width="60" } ![Icon in full colours without a badge](assets/pictures/icon-installed-dark.png#only-dark){ .off-glb width="60" } | None | The tool is installed and up to date. | Click the icon to start the tool, or to see its details if it has no window. |
+| ![Icon in full colours with a grey badge: an arrow pointing up](assets/pictures/icon-update-light.png#only-light){ .off-glb width="60" } ![Icon in full colours with a grey badge: an arrow pointing up](assets/pictures/icon-update-dark.png#only-dark){ .off-glb width="60" } | Grey, arrow pointing up | A newer version is available. The tool still works. | Right-click the icon and choose "Update to" the new version. |
+| ![Grey icon with a grey badge: a download arrow](assets/pictures/icon-not-installed-light.png#only-light){ .off-glb width="60" } ![Grey icon with a grey badge: a download arrow](assets/pictures/icon-not-installed-dark.png#only-dark){ .off-glb width="60" } | Grey, download arrow | The tool is not installed. | Click the icon to install it. |
+| ![Icon in full colours with an amber badge: a crossed-out equals sign](assets/pictures/icon-different-light.png#only-light){ .off-glb width="60" } ![Icon in full colours with an amber badge: a crossed-out equals sign](assets/pictures/icon-different-dark.png#only-dark){ .off-glb width="60" } | Amber, "≠" | The tool is installed differently from its definition, for example because the list of tools or your own definition file now asks for another version. It still works. | Right-click the icon and choose "Reinstall…" to install it as defined. |
+| ![Grey icon with a red badge: an exclamation mark](assets/pictures/icon-damaged-light.png#only-light){ .off-glb width="60" } ![Grey icon with a red badge: an exclamation mark](assets/pictures/icon-damaged-dark.png#only-dark){ .off-glb width="60" } | Red, "!" | The installation is damaged, for example because an update was interrupted. | Click the icon to repair the tool. |
+| ![Pale icon with a grey badge: a question mark](assets/pictures/icon-unknown-light.png#only-light){ .off-glb width="60" } ![Pale icon with a grey badge: a question mark](assets/pictures/icon-unknown-dark.png#only-dark){ .off-glb width="60" } | Grey, "?" | The launcher cannot check which tools are installed. An icon in full colours means that you can still start the tool. | Click "Problem" at the end of the strip to see the reason. See [Troubleshooting](troubleshooting.md#a-red-problem-appears-and-the-icons-have-a-question-mark). |
 
 A line around an icon says that something is happening:
 
-| Line | What it means |
-| --- | --- |
-| Green | The tool is starting. The line ends when its window appears, or after about 3 seconds. A large tool can need longer to open. |
-| Grey | The tool is being installed, updated, reinstalled, repaired or uninstalled. |
+| Icon | Line | What it means |
+| --- | --- | --- |
+| ![Icon in full colours with a green line around it](assets/pictures/icon-starting-light.png#only-light){ .off-glb width="60" } ![Icon in full colours with a green line around it](assets/pictures/icon-starting-dark.png#only-dark){ .off-glb width="60" } | Green | The tool is starting. The line ends when its window appears, or after about 3 seconds. A large tool can need longer to open. |
+| ![Pale icon with a grey line around it](assets/pictures/icon-changing-light.png#only-light){ .off-glb width="60" } ![Pale icon with a grey line around it](assets/pictures/icon-changing-dark.png#only-dark){ .off-glb width="60" } | Grey | The tool is being installed, updated, reinstalled, repaired or uninstalled. |
 
 While a line runs, a click on the icon does nothing, but its menu still opens the tool's details and documentation. The launcher changes one tool at a time; you can start other tools meanwhile.
 
@@ -41,12 +45,12 @@ A tool without a picture of its own shows its initials.
 
 ## Notices at the end of the strip
 
-| Notice | What it means |
-| --- | --- |
-| "New list" | The [list of tools](configuration.md#the-list-of-tools) has changed. Click it to see the changes. The launcher uses the new list only after you accept it. |
-| "Problem" with a red sign | The launcher cannot check which tools are installed. [What to do](troubleshooting.md#a-red-problem-appears-and-the-icons-have-a-question-mark) |
-| "Problem" with an amber sign | There is a problem with a definition file. [What to do](troubleshooting.md#an-amber-problem-appears) |
-| A dot on the ☰ button | A [newer version of the launcher](updates.md#update-the-launcher) is ready. |
+| Sign | Notice | What it means |
+| --- | --- | --- |
+| ![Three lines with a plus sign](assets/pictures/notice-list-light.png#only-light){ .off-glb width="60" } ![Three lines with a plus sign](assets/pictures/notice-list-dark.png#only-dark){ .off-glb width="60" } | "New list" | The [list of tools](configuration.md#the-list-of-tools) has changed. Click it to see the changes. The launcher uses the new list only after you accept it. |
+| ![Red circle with an exclamation mark](assets/pictures/notice-uv-light.png#only-light){ .off-glb width="60" } ![Red circle with an exclamation mark](assets/pictures/notice-uv-dark.png#only-dark){ .off-glb width="60" } | "Problem" with a red sign | The launcher cannot check which tools are installed. [What to do](troubleshooting.md#a-red-problem-appears-and-the-icons-have-a-question-mark) |
+| ![Amber triangle with an exclamation mark](assets/pictures/notice-definitions-light.png#only-light){ .off-glb width="60" } ![Amber triangle with an exclamation mark](assets/pictures/notice-definitions-dark.png#only-dark){ .off-glb width="60" } | "Problem" with an amber sign | There is a problem with a definition file. [What to do](troubleshooting.md#an-amber-problem-appears) |
+| ![The ☰ button with a dot](assets/pictures/notice-launcher-light.png#only-light){ .off-glb width="60" } ![The ☰ button with a dot](assets/pictures/notice-launcher-dark.png#only-dark){ .off-glb width="60" } | A dot on the ☰ button | A [newer version of the launcher](updates.md#update-the-launcher) is ready. |
 
 ## The menu of a tool
 

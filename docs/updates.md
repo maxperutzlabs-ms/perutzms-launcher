@@ -44,6 +44,9 @@ The launcher itself has a cooldown of 1 day. The list of tools can set the coold
 
 Choose "Settings…" in the strip's menu and open the page "Release cooldown":
 
+![The settings page Release cooldown. Releases have to be at least 7 days old. The exceptions are perutzms-launcher, rawtrace-qc and xlsxpress with 1 day, and pycowsay with 1 day, which is marked as added by you and has a button to remove it.](assets/pictures/settings-cooldown-light.png#only-light){ width="756" }
+![The settings page Release cooldown. Releases have to be at least 7 days old. The exceptions are perutzms-launcher, rawtrace-qc and xlsxpress with 1 day, and pycowsay with 1 day, which is marked as added by you and has a button to remove it.](assets/pictures/settings-cooldown-dark.png#only-dark){ width="756" }
+
 - "Install releases that are at least … days old" is the general cooldown. It applies to every package without a cooldown of its own. 0 days switches the protection off, and the page warns you. The longest cooldown is 99 days.
 - "Exceptions" lists the packages with a cooldown of their own, and says which of them you have changed or added. You can change the days, or add a package by its name on PyPI, for example to get the releases of a library sooner. The cooldown applies wherever the package is installed, also when another tool needs it. "Reset to" brings the default back, and "Remove" removes a package that you added.
 

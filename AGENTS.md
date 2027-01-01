@@ -46,6 +46,12 @@ The rules below describe the target layout. Some of the modules, files and tests
   uv run --only-group docs zensical serve
   ```
 
+- The pictures in `docs/assets/pictures/` are drawn by a script, never edited by hand. Draw them again on Windows when the UI that they show changes, and look at every changed picture:
+
+  ```
+  uv run scripts/draw_docs_pictures.py
+  ```
+
 - Only the documentation of the newest release can be corrected; older versions stay as they are and are never removed. To correct version X.Y.Z:
   1. Create the branch `docs/X.Y.Z` from the tag `vX.Y.Z`, or continue it if it exists, commit only the corrections, and push it.
   2. Start the workflow on it: `gh workflow run docs.yml --ref docs/X.Y.Z`.

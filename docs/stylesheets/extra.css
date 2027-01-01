@@ -101,10 +101,19 @@
   word-break: normal;
 }
 
-/* On a phone, scroll a wide table instead of squeezing its last column. */
+/* Centre the texts beside the icons and signs of the launcher. */
+.md-typeset table:not([class]) tr:has(.off-glb) td {
+  vertical-align: middle;
+}
+
+/* On a phone, scroll a wide table instead of squeezing its columns with text. */
 @media screen and (max-width: 44.9375em) {
   .md-typeset table:not([class]) :is(th, td):last-child {
     min-width: 14rem;
+  }
+
+  .md-typeset table:not([class]) :is(th, td):nth-child(3):nth-last-child(2) {
+    min-width: 11rem;
   }
 }
 

@@ -24,6 +24,9 @@ As an example, these steps add `pycowsay`, a tiny tool that is quick to install 
 3. Save the file in the folder as `my-tools.toml`. Choose "All files" as the file type when you save. Otherwise Notepad adds `.txt` to the name, and the launcher ignores the file.
 4. Choose "Refresh" in the strip's menu. An icon with the initials of the tool appears in the strip. Click it to install the tool.
 
+    ![The strip with the icons of RawTrace QC and XlsxPress, and below them a grey icon with the initials PY and a badge with a download arrow.](assets/pictures/strip-example-light.png#only-light){ width="390" }
+    ![The strip with the icons of RawTrace QC and XlsxPress, and below them a grey icon with the initials PY and a badge with a download arrow.](assets/pictures/strip-example-dark.png#only-dark){ width="390" }
+
 If "Problem" with an amber sign appears instead, click it to see what is wrong in the file.
 
 To remove the tool again, first uninstall it: right-click its icon and choose "Uninstall…". Then delete the file, or the lines of the tool, and choose "Refresh".
