@@ -66,6 +66,7 @@ class Behaviour(StrEnum):
 class IconSize(StrEnum):
     """How large the icons in the strip are."""
 
+    SMALL = "small"
     MEDIUM = "medium"
     LARGE = "large"
 

@@ -101,7 +101,7 @@ The page "General" has these settings. A change applies at once.
 | Position | Shows the strip at the left, right or bottom edge of the screen, or in a normal window |
 | Screen | Shows the strip on another screen; the setting appears only when several screens are connected |
 | When other windows are open | At a screen edge, "Normal" lets other windows cover the strip, and "On top" keeps it above them. "Auto-hide" also collapses it to a thin line until the mouse touches it or you activate it from the taskbar. |
-| Icon size | "Medium", or "Large" for icons that are easier to see and click. The signs, words and lines in the strip grow with them. |
+| Icon size | "Small" for icons as large as those in the Windows taskbar, "Medium", or "Large" for icons that are easier to see and click. The signs, words and lines in the strip change with them, but stay readable with small icons. |
 | Start when I sign in to Windows | Starts the launcher every time you sign in |
 
 ## Update

@@ -34,6 +34,8 @@ ICON_SIZE = 48
 The lengths in this package that grow with the icons are given for this size.
 """
 LARGE_ICON_SIZE = 64
+SMALL_ICON_SIZE = 28
+"""The picture in it is as large as the icons in the taskbar of Windows 11."""
 
 _LAUNCHER_ICON_FILE = Path(__file__).parents[1] / "assets" / "launcher-icon.png"
 
@@ -48,10 +50,12 @@ _GREY_OPACITY = 0.45
 _PALE_OPACITY = 0.55
 
 _BADGE_SIZE = 20
-_BADGE_GAP = 2.5
-_SIGN_SCALE = 0.5
-"""The signs are defined on a square of 24 units and drawn on 12 pixels of a
-medium icon."""
+_SMALLEST_BADGE_SIZE = 14
+_BADGE_GAP = 1 / 8
+"""Width of the gap as a part of the diameter of the badge."""
+_SIGN_SCALE = 1 / 40
+"""The signs are defined on a square of 24 units and drawn on 12 pixels of a badge
+of 20 pixels."""
 _SIGN_WIDTH = {
     Badge.UPDATE: 3.6,
     Badge.NOT_INSTALLED: 3.2,
@@ -71,6 +75,9 @@ _INITIALS_COLORS = (
     "#2F6DB5",
 )
 """White letters have a contrast of at least 4.5 to 1 on each of them."""
+_INITIALS_SIZE = 0.36
+"""Height of the font as a part of the width of the picture."""
+_SMALLEST_INITIALS_SIZE = 10
 
 
 def application_icon(
@@ -92,8 +99,9 @@ def application_icon(
         badge: The badge, or None for an icon without one.
         pale: If True, the picture is partly transparent but keeps its colors.
             Has no effect on a picture that is grey. Defaults to False.
-        size: Width and height of the icon in pixels. The badge grows with it.
-            Defaults to `ICON_SIZE`.
+        size: Width and height of the icon in pixels. The badge grows with it, but
+            stays large enough to be recognized on a small icon. Defaults to
+            `ICON_SIZE`.
 
     Returns:
         The icon. It looks the same on a disabled button.
@@ -134,17 +142,19 @@ def window_icon() -> QIcon:
     return QIcon(str(_LAUNCHER_ICON_FILE))
 
 
-def scaled(length: float, icon_size: int) -> int:
+def scaled(length: float, icon_size: int, *, minimum: int = 0) -> int:
     """Return a length that grows with the icons, in whole pixels.
 
     Args:
         length: The length for medium icons.
         icon_size: Width and height of the icons in pixels.
+        minimum: The smallest length, for something that would be illegible with
+            small icons. Defaults to 0.
 
     Returns:
         The length for icons of this size.
     """
-    return round(length * icon_size / ICON_SIZE)
+    return max(minimum, round(length * icon_size / ICON_SIZE))
 
 
 def tool_picture(application: ApplicationDefinition, size: int = ICON_SIZE) -> QImage:
@@ -186,7 +196,9 @@ def initials_picture(name: str, size: int = ICON_SIZE) -> QImage:
     painter = _painter(image)
     font = QFont()
     font.setWeight(QFont.Weight.DemiBold)
-    font.setPixelSize(round(pixels * 0.36))
+    font.setPixelSize(
+        max(round(pixels * _INITIALS_SIZE), _SMALLEST_INITIALS_SIZE * _SCALE)
+    )
     painter.setFont(font)
     painter.setPen(QColor("white"))
     painter.drawText(image.rect(), Qt.AlignmentFlag.AlignCenter, _initials(name))
@@ -274,11 +286,11 @@ def _draw_badge(painter: QPainter, badge: Badge, icon_size: int) -> None:
             background, sign = colors.error, colors.on_error
         case _:
             background, sign = colors.neutral, colors.on_neutral
-    diameter = scaled(_BADGE_SIZE, icon_size)
+    diameter = scaled(_BADGE_SIZE, icon_size, minimum=_SMALLEST_BADGE_SIZE)
     corner = icon_size - diameter
     circle = QRectF(corner, corner, diameter, diameter)
-    gap = _BADGE_GAP * icon_size / ICON_SIZE
-    sign_scale = _SIGN_SCALE * icon_size / ICON_SIZE
+    gap = _BADGE_GAP * diameter
+    sign_scale = _SIGN_SCALE * diameter
     painter.save()
     painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(background)

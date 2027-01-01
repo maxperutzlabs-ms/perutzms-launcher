@@ -100,6 +100,7 @@ from perutzms_launcher.ui.done_notice import DoneNotice
 from perutzms_launcher.ui.icons import (
     ICON_SIZE,
     LARGE_ICON_SIZE,
+    SMALL_ICON_SIZE,
     application_icon,
     initials_picture,
     launcher_icon,
@@ -246,13 +247,19 @@ _AUTO_HIDE_LIGHT = QColor(240, 240, 240)
 _TITLE_BAR_HEIGHT = 40
 """Height in pixels kept free for a title bar, which Qt knows only later."""
 
-_ICON_PIXELS = {IconSize.MEDIUM: ICON_SIZE, IconSize.LARGE: LARGE_ICON_SIZE}
+_ICON_PIXELS = {
+    IconSize.SMALL: SMALL_ICON_SIZE,
+    IconSize.MEDIUM: ICON_SIZE,
+    IconSize.LARGE: LARGE_ICON_SIZE,
+}
 
 _SEPARATOR_LENGTH = 40
 
 _MENU_SIGN_SIZE = 16
 _NOTICE_SIGN_SIZE = 22
+_SMALLEST_NOTICE_SIGN_SIZE = 16
 _NOTICE_FONT_SIZE = 11
+"""Height of the words in pixels, also with small icons."""
 
 _NO_MENU_INDICATOR = "QToolButton::menu-indicator { image: none; }"
 
@@ -813,21 +820,32 @@ class StripWindow(QWidget):
     def _apply_icon_size(self) -> None:
         """Give everything in the strip the size from the settings.
 
+        What would be illegible with small icons, such as the words of the notices,
+        stays larger.
         The strip then changes its own size, and stays at its place.
         """
         size = _ICON_PIXELS[self._settings.icon_size]
         for button in self.application_buttons:
             button.setIconSize(QSize(size, size))
-        sign_size = scaled(_NOTICE_SIGN_SIZE, size)
+        sign_size = self._notice_sign_size()
         for notice in (self.uv_notice, self.problems_notice, self.configuration_notice):
             notice.setIconSize(QSize(sign_size, sign_size))
             font = notice.font()
-            font.setPixelSize(scaled(_NOTICE_FONT_SIZE, size))
+            font.setPixelSize(
+                scaled(_NOTICE_FONT_SIZE, size, minimum=_NOTICE_FONT_SIZE)
+            )
             notice.setFont(font)
         self.menu_button.set_icon_size(size)
         self._resize_separator()
         self._draw_signs()
         self._update_availability()
+
+    def _notice_sign_size(self) -> int:
+        return scaled(
+            _NOTICE_SIGN_SIZE,
+            _ICON_PIXELS[self._settings.icon_size],
+            minimum=_SMALLEST_NOTICE_SIGN_SIZE,
+        )
 
     def _resize_separator(self) -> None:
         length = scaled(_SEPARATOR_LENGTH, _ICON_PIXELS[self._settings.icon_size])
@@ -1568,7 +1586,9 @@ class StripWindow(QWidget):
             self._application_button(application) for application in state.applications
         ]
         for button in self.application_buttons:
-            self._application_layout.addWidget(button)
+            self._application_layout.addWidget(
+                button, alignment=Qt.AlignmentFlag.AlignCenter
+            )
         self._separator.setVisible(bool(self.application_buttons))
         self._draw_signs()
 
@@ -2066,7 +2086,7 @@ class StripWindow(QWidget):
 
     def _draw_signs(self) -> None:
         colors = current_colors()
-        notice_size = scaled(_NOTICE_SIGN_SIZE, _ICON_PIXELS[self._settings.icon_size])
+        notice_size = self._notice_sign_size()
         for button, sign, color in (
             (self.uv_notice, Sign.PROBLEM, colors.error),
             (self.problems_notice, Sign.WARNING, colors.warning_sign),

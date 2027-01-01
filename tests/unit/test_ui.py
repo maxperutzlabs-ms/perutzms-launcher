@@ -55,7 +55,14 @@ from perutzms_launcher.ui import window as window_module
 from perutzms_launcher.ui.application_button import Activity
 from perutzms_launcher.ui.card import CardRow
 from perutzms_launcher.ui.colors import DARK, LIGHT
-from perutzms_launcher.ui.icons import ICON_SIZE, LARGE_ICON_SIZE, application_icon, initials_picture, launcher_icon
+from perutzms_launcher.ui.icons import (
+    ICON_SIZE,
+    LARGE_ICON_SIZE,
+    SMALL_ICON_SIZE,
+    application_icon,
+    initials_picture,
+    launcher_icon,
+)
 from perutzms_launcher.ui.menu_header import MenuHeader
 from perutzms_launcher.ui.messages import (
     ask,
@@ -516,6 +523,25 @@ class TestStripWindow:
             assert window.geometry().bottom() == area.bottom()
             assert abs(window.geometry().center().x() - area.center().x()) <= 1
         assert load_settings().icon_size is IconSize.LARGE
+
+    def test_small_icons_are_centred_beside_notices_that_stay_readable(
+        self, fake_installed, fake_update, refreshed, window
+    ) -> None:
+        fake_installed()
+        _, outcome = fake_update
+        outcome["configuration"] = NEW_CONFIGURATION
+        window.show()
+        refreshed()
+        notice, button = window.configuration_notice, window.application_buttons[0]
+        medium_font = notice.font().pixelSize()
+
+        window.settings_window.general.icon_size_buttons[IconSize.SMALL].click()
+        window._layout.activate()
+
+        assert button.iconSize() == QtCore.QSize(SMALL_ICON_SIZE, SMALL_ICON_SIZE)
+        assert notice.font().pixelSize() == medium_font
+        assert window._layout.contentsRect().width() > button.width()
+        assert abs(button.geometry().center().x() - window.rect().center().x()) <= 1
 
     def test_behaviour_chosen_in_the_settings_window_sets_on_top_for_edge_placements_only(
         self, qt_application, fake_installed

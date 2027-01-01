@@ -6,7 +6,7 @@
 
 - "Open folder" on the page "Tools" of the settings opens the folder for your own definition files, and creates it if it does not exist.
 - "Help & documentation" in the strip's menu opens the launcher's documentation on GitHub, which also has the troubleshooting section.
-- "Icon size" on the page "General" of the settings makes the icons in the strip larger, together with their badges and the notices.
+- "Icon size" on the page "General" of the settings makes the icons in the strip larger or smaller, together with their badges and the notices. "Small" icons are as large as those in the Windows taskbar.
 - At the first start, a message explains where the strip is, how to get it back when other windows cover it, and what the settings offer, and a button opens them. If you have used the launcher before but never changed a setting, you see the message once, too.
 - Tools can have their own icons, which you see in the strip, in the menus and in the questions about a tool, optionally with another one for the dark mode of Windows. A tool without an icon still shows its initials. Definition files link to the pictures: `icon` accepts the `https` address of a PNG picture, and the new field `icon_dark` one for the dark mode. Launchers up to 0.4.0 reject a file with such a link. See [Icons](https://github.com/maxperutzlabs-ms/perutzms-launcher/blob/main/docs/configuration.md#icons).
 - The launcher has its own icon. You see it in the taskbar, in the title bars of its windows, in the strip's menu, and in its messages. The launcher also has a button of its own in the taskbar. It used to share one with open tools, because all of them run in Python. If you pin the launcher to the taskbar, the pinned button may still show another icon.

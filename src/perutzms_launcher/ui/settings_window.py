@@ -55,7 +55,11 @@ _BEHAVIOUR_EXPLANATION = {
     ),
 }
 
-_ICON_SIZE_TEXT = {IconSize.MEDIUM: "Medium", IconSize.LARGE: "Large"}
+_ICON_SIZE_TEXT = {
+    IconSize.SMALL: "Small",
+    IconSize.MEDIUM: "Medium",
+    IconSize.LARGE: "Large",
+}
 
 _ONLY_AT_AN_EDGE = "Only for the positions Left, Right and Bottom."
 
