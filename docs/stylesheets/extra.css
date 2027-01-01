@@ -1,0 +1,114 @@
+/* Facility colours: navy, turquoise, and red only as a highlight.
+ * Turquoise and red text is hard to read on white, so the light mode uses
+ * darker ones. */
+:root {
+  --facility-navy: #043855;
+  --facility-turquoise: #37bdb9;
+  --facility-turquoise-dark: #1a7a77;
+  --facility-red: #e63c40;
+  --facility-red-dark: #c82d31;
+  --md-primary-fg-color: var(--facility-navy);
+  --md-primary-bg-color: #ffffff;
+}
+
+[data-md-color-scheme="default"] {
+  --md-accent-fg-color: var(--facility-turquoise-dark);
+  --md-accent-fg-color--transparent: rgba(55, 189, 185, 0.14);
+  --md-typeset-a-color: var(--facility-turquoise-dark);
+  --link-hover-color: var(--facility-red-dark);
+}
+
+[data-md-color-scheme="slate"] {
+  --md-hue: 202;
+  --md-accent-fg-color: var(--facility-turquoise);
+  --md-accent-fg-color--transparent: rgba(55, 189, 185, 0.14);
+  --md-typeset-a-color: var(--facility-turquoise);
+  --link-hover-color: var(--facility-red);
+}
+
+.md-typeset a:not(.headerlink, .md-button, .glightbox):hover {
+  color: var(--link-hover-color);
+}
+
+/* The header is navy in both modes, so its controls always use the colours
+ * that the theme has for the dark mode. */
+.md-header {
+  background-color: var(--facility-navy);
+  border-bottom: 2px solid var(--facility-turquoise);
+  color: #ffffff;
+}
+
+.md-header__title,
+.md-header__button,
+.md-header__source,
+.md-header .md-search__button {
+  --md-default-fg-color: hsla(202, 15%, 90%, 0.82);
+  --md-default-fg-color--light: hsla(202, 15%, 90%, 0.7);
+  --md-default-fg-color--lighter: hsla(202, 15%, 90%, 0.32);
+  --md-default-fg-color--lightest: hsla(202, 15%, 90%, 0.12);
+  --md-default-bg-color: var(--facility-navy);
+  --md-default-bg-color--light: rgba(4, 56, 85, 0.6);
+  --md-accent-fg-color: var(--facility-turquoise);
+  color: #ffffff;
+}
+
+/* Keep the name of the site and the version menu in the header. The theme
+ * replaces them with the title of the page when you scroll. */
+.md-header__title--active .md-header__topic:first-child {
+  z-index: 0;
+  pointer-events: auto;
+  opacity: 1;
+  transform: none;
+}
+
+.md-header__topic + .md-header__topic {
+  display: none;
+}
+
+/* Without an edge, the open version menu looks like a part of the header. */
+.md-header .md-version__list {
+  top: 2.1rem;
+  border: 1px solid var(--facility-turquoise);
+  border-radius: 0.2rem;
+}
+
+/* Hide the newest release and the stars beside the link to GitHub: the release
+ * can differ from the version in the version menu. */
+.md-source__facts {
+  display: none;
+}
+
+/* On a phone, the name of the site does not fit beside the version menu. */
+@media screen and (max-width: 29.9375em) {
+  .md-header__title {
+    margin-right: 0;
+    font-size: 0.7rem;
+  }
+
+  .md-header .md-version__current {
+    margin-left: 0.6rem;
+  }
+}
+
+.md-typeset .headerlink {
+  font-size: 0.75em;
+  font-weight: 400;
+}
+
+/* Names of settings in the first column of a table stay on one line. */
+.md-typeset table:not([class]) td:first-child code {
+  white-space: nowrap;
+  word-break: normal;
+}
+
+/* On a phone, scroll a wide table instead of squeezing its last column. */
+@media screen and (max-width: 44.9375em) {
+  .md-typeset table:not([class]) :is(th, td):last-child {
+    min-width: 14rem;
+  }
+}
+
+/* The theme puts a white box behind an enlarged picture with transparent parts. */
+html .gslide .gslide-image img {
+  background: transparent;
+}

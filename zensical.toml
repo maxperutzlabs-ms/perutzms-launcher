@@ -1,0 +1,77 @@
+# Configuration of the documentation site. The pages are in `docs/`.
+# Zensical ignores a plugin that it does not know without a message, so look at
+# the built site after you add one.
+
+[project]
+site_name = "PerutzMS Launcher"
+site_description = "Install, start and update the Python tools of the Max Perutz Labs mass spectrometry facility"
+site_url = "https://maxperutzlabs-ms.github.io/perutzms-launcher/"
+repo_url = "https://github.com/maxperutzlabs-ms/perutzms-launcher"
+repo_name = "GitHub"
+copyright = "Max Perutz Labs, Mass Spectrometry Facility"
+# The theme loads glightbox, which enlarges pictures, from unpkg.com unless the
+# site has its own copy. This is release 3.3.1 from npm, unchanged.
+extra_css = ["assets/glightbox/glightbox.min.css", "stylesheets/extra.css"]
+extra_javascript = ["assets/glightbox/glightbox.min.js"]
+# A broken link must stop `mike` too, which has no option of its own for this.
+strict = true
+nav = [
+  { "Get started" = [
+    { "Overview" = "index.md" },
+  ] },
+  { "Use the launcher" = [
+    { "Updates" = "updates.md" },
+    { "Changelog" = "https://github.com/maxperutzlabs-ms/perutzms-launcher/blob/main/CHANGELOG.md" },
+  ] },
+  { "Add your own tools" = [
+    { "Configuration" = "configuration.md" },
+  ] },
+]
+
+[project.theme]
+language = "en"
+logo = "assets/images/launcher-icon.png"
+favicon = "assets/images/launcher-icon.png"
+# The theme would load its fonts from Google, which then sees the addresses of
+# the visitors.
+font = false
+features = [
+  "content.code.copy",
+  "navigation.footer",
+  "navigation.sections",
+  "navigation.top",
+  "search.highlight",
+  "toc.follow",
+]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to light mode"
+
+[project.extra.version]
+provider = "mike"
+default = "latest"
+
+[project.plugins.search]
+
+[project.plugins.glightbox]
+
+[project.plugins.redirects]
+redirect_maps = {}
+
+[project.plugins.mike]
+# GitHub Pages does not support the symbolic links that `mike` creates by default.
+alias_type = "copy"
+canonical_version = "latest"

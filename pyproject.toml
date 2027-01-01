@@ -56,6 +56,11 @@ dev = [
     "pytest-cov==7.1.0",
     "ruff==0.16.1",
 ]
+docs = [
+    # The `mike` on PyPI does not support Zensical; this is a fork that does.
+    "mike @ https://github.com/squidfunk/mike/releases/download/2.2.0%2Bzensical-0.1.2/mike-2.2.0%2Bzensical.0.1.2-py3-none-any.whl",
+    "zensical==0.1.8",
+]
 
 [tool.uv]
 exclude-newer = "7 days"
