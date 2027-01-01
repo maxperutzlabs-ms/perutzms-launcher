@@ -35,7 +35,7 @@ The lengths in this package that grow with the icons are given for this size.
 """
 LARGE_ICON_SIZE = 64
 
-_LAUNCHER_ICON_FILE = Path(__file__).with_name("launcher-icon.png")
+_LAUNCHER_ICON_FILE = Path(__file__).parents[1] / "assets" / "launcher-icon.png"
 
 _SCALE = 2
 """Drawn at twice the size, so that icons stay sharp with display scaling."""
