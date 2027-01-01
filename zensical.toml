@@ -18,13 +18,18 @@ strict = true
 nav = [
   { "Get started" = [
     { "Overview" = "index.md" },
+    { "Install the launcher" = "install.md" },
   ] },
   { "Use the launcher" = [
+    { "Strip, menus and settings" = "use.md" },
     { "Updates" = "updates.md" },
     { "Changelog" = "https://github.com/maxperutzlabs-ms/perutzms-launcher/blob/main/CHANGELOG.md" },
   ] },
   { "Add your own tools" = [
     { "Configuration" = "configuration.md" },
+  ] },
+  { "Help" = [
+    { "Troubleshooting" = "troubleshooting.md" },
   ] },
 ]
 
