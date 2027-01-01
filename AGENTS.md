@@ -36,6 +36,22 @@ The rules below describe the target layout. Some of the modules, files and tests
 - Unit tests go in `tests/unit/`, tests that run real tools such as `uv` in `tests/integration/`. Mark tests that need the network with `network`. Check that `uv run pytest -m "not network"` passes.
 - Network tests install small public packages, not the facility tools (PySide6 and polars are large downloads).
 
+## Documentation site
+
+- The pages in `docs/` are built with Zensical and published on GitHub Pages by `.github/workflows/docs.yml`, one version per release. Every push to `main` replaces the version `dev`; a release adds its version and moves `latest`.
+- Preview the site locally with these commands. The first one copies the videos that the pages name from the branch `media` and fails if one is missing there or a page names it with a wrong path, which the build would not notice.
+
+  ```
+  uv run --only-group docs scripts/get_docs_videos.py
+  uv run --only-group docs zensical serve
+  ```
+
+- Only the documentation of the newest release can be corrected; older versions stay as they are and are never removed. To correct version X.Y.Z:
+  1. Create the branch `docs/X.Y.Z` from the tag `vX.Y.Z`, or continue it if it exists, commit only the corrections, and push it.
+  2. Start the workflow on it: `gh workflow run docs.yml --ref docs/X.Y.Z`.
+  3. Make the same corrections on `main`.
+- Never rebuild a released version from `main`: its pages already describe the next release.
+
 ## Workflow
 
 - Python conventions and checks: `python-dev` skill. Docstrings: `python-docstrings` skill. Tests: `python-unit-tests` skill. The skills are in `.agents/skills/`.

@@ -1,0 +1,109 @@
+# Publishes one version of the documentation per release with `mike`, which
+# commits the pages to the branch `gh-pages`:
+#   - push to `main`: replaces the version `dev`
+#   - release tag (called from release.yml): adds the version and moves `latest`
+#   - started by hand on a branch `docs/X.Y.Z`: replaces X.Y.Z and `latest`
+# Published versions are frozen, except the one that `latest` stands for. `mike`
+# overwrites any version, so the step "Choose the version" refuses the others.
+# It expects releases in ascending order and no pre-releases, because every
+# release tag moves `latest`. The CI workflow builds the site for pull requests
+# and before a release is uploaded to PyPI.
+
+name: Documentation
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  UV_LOCKED: "1"
+
+jobs:
+  publish:
+    name: Publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    # Without `queue: max`, a newer run would cancel a waiting release.
+    concurrency:
+      group: docs-gh-pages
+      queue: max
+    steps:
+    - uses: actions/checkout@v6
+
+    - name: Get the published versions
+      run: |
+        # Exit code 2: the branch does not exist before the first deployment.
+        status=0
+        git ls-remote --exit-code --heads origin gh-pages || status=$?
+        if [ "$status" -eq 0 ]; then
+          git fetch --depth=1 origin gh-pages:gh-pages
+          git show gh-pages:versions.json > "$RUNNER_TEMP/versions.json"
+        elif [ "$status" -eq 2 ]; then
+          echo "[]" > "$RUNNER_TEMP/versions.json"
+        else
+          exit "$status"
+        fi
+
+    - name: Choose the version
+      id: target
+      run: |
+        versions="$RUNNER_TEMP/versions.json"
+        case "$GITHUB_EVENT_NAME $GITHUB_REF" in
+          "push refs/heads/main")
+            version="dev"
+            alias=""
+            ;;
+          "push refs/tags/v"*)
+            version="${GITHUB_REF#refs/tags/v}"
+            alias="latest"
+            if jq -e --arg version "$version" 'any(.[]; .version == $version)' "$versions" > /dev/null; then
+              echo "::error::The documentation of $version is already published. To correct it, run this workflow on a branch docs/$version."
+              exit 1
+            fi
+            ;;
+          "workflow_dispatch refs/heads/docs/"*)
+            version="${GITHUB_REF#refs/heads/docs/}"
+            alias="latest"
+            latest=$(jq -r '.[] | select(.aliases | index("latest")) | .version' "$versions")
+            if [ "$version" != "$latest" ]; then
+              echo "::error::Only the documentation of the newest release (${latest:-none yet}) can be rebuilt, not $version."
+              exit 1
+            fi
+            ;;
+          *)
+            echo "::error::Run this workflow by hand only on a branch docs/X.Y.Z that starts at the release tag."
+            exit 1
+            ;;
+        esac
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+        echo "alias=$alias" >> "$GITHUB_OUTPUT"
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      with:
+        enable-cache: true
+
+    - name: Get the videos
+      run: uv run --only-group docs scripts/get_docs_videos.py
+
+    - name: Build and publish the version
+      env:
+        VERSION: ${{ steps.target.outputs.version }}
+        ALIAS: ${{ steps.target.outputs.alias }}
+      run: |
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        uv run --only-group docs mike deploy --update-aliases "$VERSION" ${ALIAS:+"$ALIAS"}
+        # The root address leads to `dev` until the first release.
+        if [ -n "$ALIAS" ]; then
+          uv run --only-group docs mike set-default "$ALIAS"
+        elif ! git cat-file -e gh-pages:index.html 2> /dev/null; then
+          uv run --only-group docs mike set-default "$VERSION"
+        fi
+        git push origin gh-pages

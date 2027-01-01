@@ -1,8 +1,9 @@
 # Publishes a release when a version tag (e.g. v0.2.0) is pushed: checks the
 # tag against the project version and changelog, runs the CI checks, builds
-# the package, publishes it to PyPI and creates a GitHub release with the
-# newest changelog entry. PyPI comes first because a version uploaded there
-# can never be uploaded again, while a GitHub release can be redone.
+# the package, publishes it to PyPI, creates a GitHub release with the newest
+# changelog entry and publishes the documentation of the version. PyPI comes
+# first because a version uploaded there can never be uploaded again, while a
+# GitHub release can be redone.
 
 name: Release
 on:
@@ -127,3 +128,10 @@ jobs:
           --verify-tag \
           --title "perutzms-launcher $TAG" \
           --notes-file release-notes.md
+
+  docs:
+    name: Documentation
+    needs: publish-pypi
+    permissions:
+      contents: write
+    uses: ./.github/workflows/docs.yml

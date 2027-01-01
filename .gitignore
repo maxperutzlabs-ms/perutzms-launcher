@@ -15,6 +15,8 @@ build/
 .pytest_cache/
 htmlcov/
 site/
+# Copied from the branch `media` by scripts/get_docs_videos.py
+docs/assets/videos/
 .coverage
 
 # Editor / OS
