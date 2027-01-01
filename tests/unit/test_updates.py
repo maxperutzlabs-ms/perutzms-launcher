@@ -100,7 +100,7 @@ def fake_git(monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str, str | Exception
     repositories: dict[str, str | Exception] = {}
     asked: list[str] = []
 
-    def find_release_tag(url: str, version: SpecifierSet | None, *, name: str, verb: str) -> str:
+    def find_release_tag(url: str, version: SpecifierSet | None) -> str:
         asked.append(url)
         outcome = repositories[url]
         if isinstance(outcome, Exception):

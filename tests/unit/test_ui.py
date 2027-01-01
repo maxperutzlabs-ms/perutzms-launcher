@@ -1749,7 +1749,7 @@ class TestOtherTools:
 
         assert uv_calls == []
         (box,) = window.findChildren(QtWidgets.QDialog)
-        assert "Close ruff" in dialog_text(box)
+        assert "Close the tool" in dialog_text(box)
 
 
 CHANGELOG = b"""# Changelog
@@ -2118,15 +2118,33 @@ class TestToolUpdates:
         assert "installs it again as defined" in details
         assert '"Reinstall" instead' not in details
 
+    @pytest.mark.parametrize(
+        ("failing", "message"),
+        [
+            (["Demo"], "\nDemo could not be updated\nThe other tools were updated.\nIt is in use."),
+            (
+                ["RawTrace QC", "Demo"],
+                "\nRawTrace QC and Demo could not be updated\nRawTrace QC: It is in use.\n\nDemo: It is in use.",
+            ),
+        ],
+    )
     def test_update_all_updates_one_application_per_package_and_reports_failures(
-        self, qt_application, fake_installed, fake_operation, fake_update, refreshed, demo_definition
+        self,
+        qt_application,
+        fake_installed,
+        fake_operation,
+        fake_update,
+        refreshed,
+        demo_definition,
+        failing,
+        message,
     ) -> None:
         fake_installed(tool("rawtrace-qc", ("gui",)), tool("demo-tool"))
         calls, outcome = fake_operation
         release = threading.Event()
         outcome.update(
-            error=UvError("demo-tool could not be updated.", command=["uv"], returncode=1, stdout="", stderr=""),
-            failing=["Demo"],
+            error=UvError("It is in use.", command=["uv"], returncode=1, stdout="", stderr=""),
+            failing=failing,
             wait=release,
         )
         window = refreshed()
@@ -2153,7 +2171,7 @@ class TestToolUpdates:
 
         assert calls == [("RawTrace QC", Action.UPDATE), ("Demo", Action.UPDATE)]
         failure = question(window)
-        assert "\nDemo could not be updated\n" in dialog_text(failure)
+        assert message in dialog_text(failure)
         assert "Show log" in dialog_buttons(failure)
 
     def test_update_all_with_one_update_asks_like_a_single_update(

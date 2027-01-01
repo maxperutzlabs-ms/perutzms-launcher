@@ -1967,7 +1967,12 @@ class StripWindow(QWidget):
             "The other tools were updated."
             if len(failures) < len(operation.names)
             else "",
-            items=[str(error) for _, error in failures],
+            items=[
+                f"{application.application.name}: {error}"
+                if len(failures) > 1
+                else str(error)
+                for application, error in failures
+            ],
             action=("Show log", lambda: self._open_file(log_file())),
         )
         self.refresh()

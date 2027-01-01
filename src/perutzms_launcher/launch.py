@@ -118,7 +118,7 @@ def launch(
 
     Args:
         application: The application to launch.
-        tool_name: Name of the tool that contains the application, for messages.
+        tool_name: Name of the tool that contains the application, for the log.
         executables: Paths of the tool's executables, keyed by entry point name.
         early_exit_timeout: Seconds to wait for a window or an early failure.
 
@@ -148,9 +148,9 @@ def launch(
             available,
         )
         raise LaunchError(
-            f"{application.name} could not be started, because the installed "
-            f"{tool_name} has no program named {application.entry_point!r}. Check "
-            f"the field 'entry_point' in the definition, or update {tool_name}.",
+            f"{application.name} could not be started, because its "
+            f"installation has no program named {application.entry_point!r}. Check "
+            "the field 'entry_point' in the definition, or update it.",
             output_path=None,
         )
 
@@ -169,10 +169,9 @@ def launch(
             creationflags=system.hidden_process_flags(),
         )
     except OSError as error:
-        _logger.warning("%s could not be started: %s", executable, error)
+        _logger.warning("%s of %s not started: %s", executable, tool_name, error)
         raise LaunchError(
-            f"{application.name} could not be started. Reinstall {tool_name}, then "
-            "try again.",
+            f"{application.name} could not be started. Reinstall it, then try again.",
             output_path=None,
         ) from error
     finally:

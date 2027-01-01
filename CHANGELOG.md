@@ -26,6 +26,7 @@
 - All questions and messages have the same clear layout: the icon of the tool or a warning sign, a title that says what it is about, a short text, and buttons that name the action. A damaged tool is now repaired with "Repair" instead of "Reinstall". "Not now" replaces "Cancel" where the launcher keeps offering something, such as its own update or a changed list of tools, whose button is now "Accept changes".
 - "Details" of a tool shows less text and has a button for what the tool needs now: "Install", "Repair", "Reinstall" or "Update to" the newer version. Another button opens the documentation.
 - When the list of tools has changed, the question shows one row per tool, marked as new, changed or removed, with one line per change. The address of the list appears only if it is not the facility's list.
+- Messages about a failed installation, update, repair or uninstallation are shorter: the title names the tool and what did not work, and the text says only why and what to do.
 
 ### Fixed
 

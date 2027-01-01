@@ -7,12 +7,14 @@ Before a change to an installed tool, its program files are checked: if one of t
 is in use, `ToolInUseError` is raised and nothing is changed, because `uv` would
 delete the tool's packages and then fail on the running program.
 
-A failed call raises `UvError` with a message that says what to do: for the known
-git failures, for an unreachable package index, for a release held back by a
-cooldown, for a package index without upload dates, for a version constraint with
-no matching release, for a program file that already exists, for a damaged
-installation, for files that are in use, for a timeout, and otherwise a general one.
-The output of `uv` stays on the error and in the log.
+A failed call raises `UvError` with a message that says why it failed and what to do.
+Show it below a heading that names the tool and what could not be done; "it" in the
+message is the tool. There are messages for the known git failures, for an
+unreachable package index, for a release held back by a cooldown, for a package index
+without upload dates, for a version constraint with no matching release, for a program
+file that already exists, for a damaged installation, for files that are in use, for a
+timeout, and otherwise a general one. The output of `uv` stays on the error and in the
+log.
 """
 
 from __future__ import annotations
@@ -48,6 +50,9 @@ _DAMAGED = re.compile(
     r"due to missing `RECORD` file.*failed to open file `[^`]*RECORD`.*\(os error 2\)"
     r"|Failed to read metadata from installed package.*\(os error 2\)"
 )
+_IN_USE_MESSAGE = (
+    "Some of its files are in use. Close the tool if it is running, then try again."
+)
 _LINE_BREAK = re.compile(r"\s*\n[\s\u2502]*")
 
 _logger = logging.getLogger(__name__)
@@ -68,7 +73,7 @@ def install(package: PackageDefinition, *, cooldowns: Cooldowns) -> None:
         UvError: If the installation fails, or the newest release tag cannot be
             found.
     """
-    _run_install(package, verb="installed", cooldowns=cooldowns, executables=())
+    _run_install(package, cooldowns=cooldowns, executables=())
 
 
 def reinstall(
@@ -103,7 +108,6 @@ def reinstall(
         _run_install(
             package,
             option="--reinstall",
-            verb="reinstalled",
             cooldowns=cooldowns,
             executables=executables,
         )
@@ -117,7 +121,6 @@ def reinstall(
         _run_install(
             package,
             option="--force",
-            verb="reinstalled",
             cooldowns=cooldowns,
             executables=executables,
         )
@@ -148,7 +151,6 @@ def repair(package: PackageDefinition, *, cooldowns: Cooldowns) -> None:
     _run_install(
         package,
         option="--force",
-        verb="reinstalled",
         cooldowns=cooldowns,
         executables=(),
     )
@@ -170,7 +172,7 @@ def uninstall(tool_name: str, *, executables: Iterable[Path]) -> None:
         UvNotFoundError: If `uv` is not installed.
         UvError: If the uninstallation fails.
     """
-    _run(["tool", "uninstall", tool_name], tool_name, "uninstalled", executables)
+    _run(["tool", "uninstall", tool_name], executables)
 
 
 def update(
@@ -202,7 +204,6 @@ def update(
     _run_install(
         package,
         option="--upgrade",
-        verb="updated",
         cooldowns=cooldowns,
         executables=executables,
     )
@@ -229,7 +230,7 @@ def upgrade(
         UvError: If the upgrade fails.
     """
     arguments = ["tool", "upgrade", *cooldowns.arguments(), tool_name]
-    _run(arguments, tool_name, "updated", executables)
+    _run(arguments, executables)
 
 
 def update_to_newest_tag(
@@ -261,13 +262,12 @@ def update_to_newest_tag(
     """
     if not package.follows_tags:
         raise ValueError(f"{package.id} does not follow release tags.")
-    tag = _newest_tag(package, "updated")
+    tag = _newest_tag(package)
     if not git.is_newer_tag(tag, installed_tag):
         return
     _run_install(
         replace(package, tag=tag),
         option="--reinstall",
-        verb="updated",
         cooldowns=cooldowns,
         executables=executables,
     )
@@ -317,7 +317,7 @@ def is_held_back(tool: InstalledTool, *, cooldowns: Cooldowns) -> bool:
             return False
         if _NO_UPLOAD_DATE in text:
             raise UvError(
-                _failure_message(error.stderr, tool.name, "checked for updates"),
+                _failure_message(error.stderr),
                 command=error.command,
                 returncode=error.returncode,
                 stdout=error.stdout,
@@ -332,25 +332,22 @@ def _run_install(
     package: PackageDefinition,
     *,
     option: str | None = None,
-    verb: str,
     cooldowns: Cooldowns,
     executables: Iterable[Path],
 ) -> None:
     if package.follows_tags:
-        package = replace(package, tag=_newest_tag(package, verb))
+        package = replace(package, tag=_newest_tag(package))
     arguments = ["tool", "install", "--managed-python"]
     if option is not None:
         arguments.append(option)
     arguments += [*cooldowns.arguments(), _requirement(package)]
-    _run(arguments, package.distribution, verb, executables)
+    _run(arguments, executables)
 
 
-def _newest_tag(package: PackageDefinition, verb: str) -> str:
+def _newest_tag(package: PackageDefinition) -> str:
     if package.url is None:
         raise ValueError(f"{package.id} has no git repository.")
-    return git.find_release_tag(
-        package.url, package.version, name=package.distribution, verb=verb
-    )
+    return git.find_release_tag(package.url, package.version)
 
 
 def _requirement(package: PackageDefinition) -> str:
@@ -364,19 +361,18 @@ def _requirement(package: PackageDefinition) -> str:
     return requirement
 
 
-def _run(
-    arguments: Sequence[str], name: str, verb: str, executables: Iterable[Path]
-) -> None:
+def _run(arguments: Sequence[str], executables: Iterable[Path]) -> None:
     for executable in executables:
         if system.is_in_use(executable):
-            _logger.warning("%s not %s: %s is in use", name, verb, executable)
-            raise ToolInUseError(_in_use_message(name, verb))
+            _logger.warning(
+                "Not run, because %s is in use: uv %s", executable, " ".join(arguments)
+            )
+            raise ToolInUseError(_IN_USE_MESSAGE)
     try:
         uv.run_uv(arguments, timeout=uv.INSTALL_TIMEOUT)
     except UvTimeoutError as error:
         raise UvTimeoutError(
-            f"{name} could not be {verb}, because it did not finish in time and was "
-            f"stopped. {TRY_AGAIN}",
+            f"It did not finish in time and was stopped. {TRY_AGAIN}",
             command=error.command,
             returncode=error.returncode,
             stdout=error.stdout,
@@ -386,7 +382,7 @@ def _run(
         if error.returncode is None:
             raise
         raise UvError(
-            _failure_message(error.stderr, name, verb),
+            _failure_message(error.stderr),
             command=error.command,
             returncode=error.returncode,
             stdout=error.stdout,
@@ -394,49 +390,47 @@ def _run(
         ) from error
 
 
-def _failure_message(stderr: str, name: str, verb: str) -> str:
+def _failure_message(stderr: str) -> str:
     text = _unwrap(stderr)
-    if message := git.failure_message(text, name, verb):
+    if message := git.failure_message(text):
         return message
     if uv.index_unreachable(text):
         return (
-            f"{name} could not be {verb}, because the package index could not be "
-            "reached. Check your network connection, then try again."
+            "The package index could not be reached. Check your network connection, "
+            "then try again."
         )
     if _HELD_BACK.search(text):
         if _NO_UPLOAD_DATE in text:
             return (
-                f"{name} could not be {verb}, because your package index does not "
-                "say when releases were published, so the launcher's release "
-                "cooldown holds them all back. To use this index, open the settings "
-                'of the launcher and, on the page "Release cooldown", set the number '
-                "of days to 0. A package with a cooldown of its own needs 0 days "
-                "there, too."
+                "Your package index does not say when releases were published, so the "
+                "launcher's release cooldown holds them all back. To use this index, "
+                'open the settings of the launcher and, on the page "Release '
+                'cooldown", set the number of days to 0. A package with a cooldown of '
+                "its own needs 0 days there, too."
             )
         return (
-            f"{name} could not be {verb}, because a release that it needs is too "
-            "new for the launcher's release cooldown. Try again when the release is "
-            "old enough, or change the cooldown in the settings of the launcher, on "
-            'the page "Release cooldown". If that does not help, your uv settings '
-            "(uv.toml) may hold the release back. The log has the details."
+            "A release that it needs is too new for the launcher's release cooldown. "
+            "Try again when the release is old enough, or change the cooldown in the "
+            'settings of the launcher, on the page "Release cooldown". If that does '
+            "not help, your uv settings (uv.toml) may hold the release back. The log "
+            "has the details."
         )
     if _NO_SOLUTION.search(text):
         return (
-            f"{name} could not be {verb}, because no release of it, or of a package "
-            "it needs, fits. Check the package name and version in the definition "
-            "file. The log has the details."
+            "No release of it, or of a package that it needs, fits. Check the "
+            "package name and version in the definition file. The log has the details."
         )
     if match := _EXECUTABLE_EXISTS.search(stderr):
         filenames = [item.strip() for item in match["names"].split(",") if item.strip()]
-        return _executable_exists_message(filenames, name, verb)
+        return _executable_exists_message(filenames)
     if _DAMAGED.search(text):
         return (
-            f"{name} could not be {verb}, because its installation is damaged. To "
-            'repair it, right-click its icon and choose "Reinstall".'
+            "Its installation is damaged. To repair it, right-click its icon and "
+            'choose "Reinstall".'
         )
     if _FILES_IN_USE.search(text):
-        return _in_use_message(name, verb)
-    return f"{name} could not be {verb}. {TRY_AGAIN}"
+        return _IN_USE_MESSAGE
+    return TRY_AGAIN
 
 
 def _unwrap(stderr: str) -> str:
@@ -449,28 +443,27 @@ def _unwrap(stderr: str) -> str:
     return _LINE_BREAK.sub(" ", stderr)
 
 
-def _executable_exists_message(filenames: Sequence[str], name: str, verb: str) -> str:
+def _executable_exists_message(filenames: Sequence[str]) -> str:
     tools = _read_tools_quietly()
     owners = _find_executable_owners(filenames, tools)
     unowned = [filename for filename in filenames if filename not in owners]
     if not unowned:
         owner_names = ", ".join(dict.fromkeys(owners.values()))
         programs = ", ".join(filenames)
+        belongs = "belongs" if len(filenames) == 1 else "belong"
         return (
-            f"{name} could not be {verb}, because {programs} already belong to "
-            f"{owner_names}. Uninstall {owner_names} first if you want to replace "
-            "it."
+            f"{programs} already {belongs} to {owner_names}. Uninstall {owner_names} "
+            f"first if you want to replace {'it' if len(filenames) == 1 else 'them'}."
             if len(dict.fromkeys(owners.values())) == 1
-            else f"{name} could not be {verb}, because {programs} already belong to "
-            f"the installed tools {owner_names}. Uninstall them first if you want to "
-            "replace them."
+            else f"{programs} already belong to the installed tools {owner_names}. "
+            "Uninstall them first if you want to replace them."
         )
     paths = (
         [_executable_path(filename, bin_dir) for filename in unowned]
         if (bin_dir := _read_bin_dir()) is not None
         else unowned
     )
-    parts = [f"{name} could not be {verb}, because {', '.join(paths)} already exist."]
+    parts = [f"{', '.join(paths)} already {'exists' if len(paths) == 1 else 'exist'}."]
     if owners:
         owner_names = ", ".join(dict.fromkeys(owners.values()))
         owned = ", ".join(owners)
@@ -537,10 +530,3 @@ def _read_bin_dir() -> Path | None:
 
 def _executable_path(filename: str, bin_dir: Path) -> str:
     return str(bin_dir / filename)
-
-
-def _in_use_message(name: str, verb: str) -> str:
-    return (
-        f"{name} could not be {verb}, because some of its files are in use. "
-        f"Close {name} if it is running, then try again."
-    )

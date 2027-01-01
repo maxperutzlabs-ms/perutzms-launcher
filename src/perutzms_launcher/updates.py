@@ -29,6 +29,7 @@ from perutzms_launcher.cooldown import Cooldowns
 from perutzms_launcher.definitions import PackageDefinition, Source
 from perutzms_launcher.errors import (
     DefaultConfigurationError,
+    LauncherError,
     UvError,
     UvNotFoundError,
     UvTimeoutError,
@@ -45,7 +46,6 @@ from perutzms_launcher.self_update import find_update
 CHECK_INTERVAL = 24 * 60 * 60
 """Seconds between two checks for updates while the launcher runs."""
 
-_VERB = "checked for updates"
 
 _logger = logging.getLogger(__name__)
 
@@ -174,7 +174,7 @@ def check_for_updates(
                             Source.PYPI, str(newer.upgrade_version)
                         )
                 except (UvNotFoundError, UvError) as error:
-                    _logger.warning("%s", error)
+                    _log_failed_check(package.distribution, error)
                     failed.append(package.id)
             continue
         if not package.follows_tags or package.url is None:
@@ -191,7 +191,7 @@ def check_for_updates(
         try:
             tag = _newer_tag(package, package.url, tool)
         except UvError as error:
-            _logger.warning("%s", error)
+            _log_failed_check(package.distribution, error)
             failed.append(package.id)
             if isinstance(error, UvTimeoutError):
                 unanswered_hosts.add(host)
@@ -205,7 +205,7 @@ def check_for_updates(
             if is_held_back(launcher, cooldowns=cooldowns):
                 launcher = None
         except (UvNotFoundError, UvError) as error:
-            _logger.warning("%s", error)
+            _log_failed_check(launcher.name, error)
             launcher, launcher_failed = None, True
     check = UpdateCheck(
         updates=updates,
@@ -226,7 +226,9 @@ def _newer_tag(package: PackageDefinition, url: str, tool: InstalledTool) -> str
     installed_tag = (
         requirement.revision if isinstance(requirement, GitRequirement) else None
     )
-    tag = git.find_release_tag(
-        url, package.version, name=package.distribution, verb=_VERB
-    )
+    tag = git.find_release_tag(url, package.version)
     return tag if git.is_newer_tag(tag, installed_tag) else None
+
+
+def _log_failed_check(name: str, error: LauncherError) -> None:
+    _logger.warning("%s could not be checked for updates: %s", name, error)

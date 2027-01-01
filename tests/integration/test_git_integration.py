@@ -10,10 +10,10 @@ from perutzms_launcher.git import list_tags
 @pytest.mark.network
 class TestRealGit:
     def test_lists_the_tags_of_a_public_repository(self) -> None:
-        tags = list_tags("https://github.com/VaasuDevanS/cowsay-python", name="cowsay", verb="installed")
+        tags = list_tags("https://github.com/VaasuDevanS/cowsay-python")
 
         assert {"v6.0", "v6.1"} <= set(tags)
 
     def test_reports_a_repository_that_cannot_be_reached(self) -> None:
         with pytest.raises(UvError, match="could not be reached"):
-            list_tags("https://github.com/maxperutzlabs-ms/no-such-repository", name="cowsay", verb="installed")
+            list_tags("https://github.com/maxperutzlabs-ms/no-such-repository")

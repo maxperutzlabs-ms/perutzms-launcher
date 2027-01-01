@@ -37,7 +37,7 @@ class TestListTags:
         stdout += "9b627e154adb29f3840a0f92229b88fbd495baf4\trefs/tags/v6.1^{}\n"
         calls = fake_git(monkeypatch, subprocess.CompletedProcess([], 0, stdout, ""))
 
-        tags = list_tags(URL, name="cowsay", verb="installed")
+        tags = list_tags(URL)
 
         assert tags == ["v3.0", "v4.0", "v5.0", "v6.0", "v6.1"]
         assert calls == [(["git.exe", "ls-remote", "--tags", "--refs", URL], {"timeout": QUERY_TIMEOUT})]
@@ -70,9 +70,8 @@ class TestListTags:
         fake_git(monkeypatch, outcome)
 
         with pytest.raises(error_type) as error_info:
-            list_tags(URL, name="cowsay", verb="checked for updates")
+            list_tags(URL)
 
-        assert str(error_info.value).startswith("cowsay could not be checked for updates")
         assert fragment in str(error_info.value)
         assert "fatal" not in str(error_info.value)
 
@@ -81,7 +80,7 @@ class TestListTags:
         monkeypatch.setattr("perutzms_launcher.git.shutil.which", lambda _: None)
 
         with pytest.raises(UvError, match="Git is not installed"):
-            list_tags(URL, name="cowsay", verb="installed")
+            list_tags(URL)
 
         assert calls == []
 
@@ -121,8 +120,8 @@ class TestFindReleaseTag:
         stdout = "9b627e154adb29f3840a0f92229b88fbd495baf4\trefs/tags/v6.1\n"
         fake_git(monkeypatch, subprocess.CompletedProcess(["git"], 0, stdout, ""))
 
-        assert find_release_tag(URL, None, name="cowsay", verb="installed") == "v6.1"
+        assert find_release_tag(URL, None) == "v6.1"
         with pytest.raises(UvError, match="no release tag") as error_info:
-            find_release_tag(URL, SpecifierSet("<6"), name="cowsay", verb="installed")
+            find_release_tag(URL, SpecifierSet("<6"))
 
         assert error_info.value.stdout == stdout

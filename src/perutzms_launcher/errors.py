@@ -15,7 +15,8 @@ TRY_AGAIN = f"Try again. If it fails again, report the problem: {REPORT_URL}"
 class LauncherError(Exception):
     """Base class for expected launcher errors.
 
-    The message of a launcher error is written for the user and is shown as it is.
+    The message of a launcher error is written for the user and is shown as it is,
+    below a heading that says what did not work.
     """
 
 

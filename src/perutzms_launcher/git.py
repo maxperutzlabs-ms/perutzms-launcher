@@ -3,6 +3,9 @@
 `uv` runs git itself to install from a git source; this module covers what `uv`
 cannot do, such as listing the tags of a repository. Git is found on the `PATH`,
 as `uv` finds it.
+
+The messages of the errors say only why something failed and what to do. Show them
+below a heading that names the tool and what could not be done; "it" is the tool.
 """
 
 from __future__ import annotations
@@ -28,6 +31,11 @@ may never end by itself."""
 DOWNLOAD_URL = "https://git-scm.com/downloads"
 """The web page from which users install git."""
 
+_MISSING_MESSAGE = (
+    "It comes from a git repository, and the program Git is not installed. Install "
+    f"Git from {DOWNLOAD_URL}, then try again."
+)
+
 _TAG_PREFIX = "refs/tags/"
 
 _MISSING = re.compile(r"Git executable not found")
@@ -42,7 +50,7 @@ _NO_CONNECTION = re.compile(
 )
 
 
-def list_tags(url: str, *, name: str, verb: str) -> list[str]:
+def list_tags(url: str) -> list[str]:
     """Return the names of the tags of a git repository, as the repository lists them.
 
     Runs `git ls-remote` without a console window and without sign-in prompts,
@@ -51,10 +59,6 @@ def list_tags(url: str, *, name: str, verb: str) -> list[str]:
 
     Args:
         url: Address of the repository.
-        name: Name of the package that the tags are listed for, used in error
-            messages.
-        verb: What the failure prevents, used in error messages as
-            "<name> could not be <verb>", for example `"installed"`.
 
     Returns:
         The tag names, such as `v0.4.0`, without the `refs/tags/` prefix.
@@ -64,12 +68,10 @@ def list_tags(url: str, *, name: str, verb: str) -> list[str]:
         UvError: If git is not installed, cannot be started, or fails, for
             example because the repository cannot be reached.
     """
-    return _parse_tags(_ls_remote(url, name, verb).stdout)
+    return _parse_tags(_ls_remote(url).stdout)
 
 
-def find_release_tag(
-    url: str, version: SpecifierSet | None, *, name: str, verb: str
-) -> str:
+def find_release_tag(url: str, version: SpecifierSet | None) -> str:
     """Return the newest release tag of a git repository that a constraint allows.
 
     Lists the tags like `list_tags()` and picks one like `newest_release_tag()`.
@@ -78,9 +80,6 @@ def find_release_tag(
         url: Address of the repository.
         version: Version constraint that the tag must satisfy, or None to allow
             every version.
-        name: Name of the package, used in error messages.
-        verb: What the failure prevents, used in error messages as
-            "<name> could not be <verb>", for example `"installed"`.
 
     Returns:
         The tag name as the repository lists it, such as `v0.4.0`.
@@ -91,14 +90,13 @@ def find_release_tag(
         UvError: If no tag of the repository is a release tag that the
             constraint allows.
     """
-    result = _ls_remote(url, name, verb)
+    result = _ls_remote(url)
     tag = newest_release_tag(_parse_tags(result.stdout), version)
     if tag is None:
         raise UvError(
-            f"{name} could not be {verb}, because its git repository has no release "
-            "tag that matches the definition. A release tag is a version number, "
-            "such as 'v1.2.0'. Check the fields 'url' and 'version' in the "
-            "definition.",
+            "Its git repository has no release tag that matches the definition. A "
+            "release tag is a version number, such as 'v1.2.0'. Check the fields "
+            "'url' and 'version' in the definition.",
             command=result.args,
             returncode=result.returncode,
             stdout=result.stdout,
@@ -167,7 +165,7 @@ def _release_version(tag: str) -> Version | None:
         return None
 
 
-def _ls_remote(url: str, name: str, verb: str) -> subprocess.CompletedProcess[str]:
+def _ls_remote(url: str) -> subprocess.CompletedProcess[str]:
     executable = shutil.which("git")
     command = [
         "git" if executable is None else executable,
@@ -178,7 +176,7 @@ def _ls_remote(url: str, name: str, verb: str) -> subprocess.CompletedProcess[st
     ]
     if executable is None:
         raise UvError(
-            _missing_message(name, verb),
+            _MISSING_MESSAGE,
             command=command,
             returncode=None,
             stdout="",
@@ -188,8 +186,8 @@ def _ls_remote(url: str, name: str, verb: str) -> subprocess.CompletedProcess[st
         result = process.run(command, timeout=QUERY_TIMEOUT)
     except OSError as error:
         raise UvError(
-            f"{name} could not be {verb}, because the program Git could not be "
-            f"started. Reinstall Git from {DOWNLOAD_URL}, then try again.",
+            "The program Git could not be started. "
+            f"Reinstall Git from {DOWNLOAD_URL}, then try again.",
             command=command,
             returncode=None,
             stdout="",
@@ -197,8 +195,7 @@ def _ls_remote(url: str, name: str, verb: str) -> subprocess.CompletedProcess[st
         ) from error
     except subprocess.TimeoutExpired as error:
         raise UvTimeoutError(
-            f"{name} could not be {verb}, because its git repository did not answer "
-            f"in time. {TRY_AGAIN}",
+            f"Its git repository did not answer in time. {TRY_AGAIN}",
             command=command,
             returncode=None,
             stdout=error.output or "",
@@ -206,8 +203,7 @@ def _ls_remote(url: str, name: str, verb: str) -> subprocess.CompletedProcess[st
         ) from error
     if result.returncode != 0:
         raise UvError(
-            failure_message(result.stderr, name, verb)
-            or f"{name} could not be {verb}. {TRY_AGAIN}",
+            failure_message(result.stderr) or TRY_AGAIN,
             command=command,
             returncode=result.returncode,
             stdout=result.stdout,
@@ -216,7 +212,7 @@ def _ls_remote(url: str, name: str, verb: str) -> subprocess.CompletedProcess[st
     return result
 
 
-def failure_message(stderr: str, name: str, verb: str) -> str | None:
+def failure_message(stderr: str) -> str | None:
     """Return the message for a known git failure, or None if there is none.
 
     Recognizes a missing git, a repository that cannot be reached, a missing
@@ -225,41 +221,28 @@ def failure_message(stderr: str, name: str, verb: str) -> str | None:
 
     Args:
         stderr: Standard error of git or `uv`.
-        name: Name of the package, used in the message.
-        verb: What the failure prevented, used in the message as
-            "<name> could not be <verb>", for example `"installed"`.
     """
     if _MISSING.search(stderr):
-        return _missing_message(name, verb)
+        return _MISSING_MESSAGE
     if _REPOSITORY_NOT_REACHABLE.search(stderr):
         return (
-            f"{name} could not be {verb}, because its git repository could not be "
-            "reached. Either the repository address in the definition is wrong, or "
-            "the repository is private and Git on this computer has no sign-in for "
-            "it. Check the address. For a private repository, set up the sign-in as "
-            f"described at {PRIVATE_REPOSITORIES_URL}, then try again."
+            "Its git repository could not be reached. Either the repository address "
+            "in the definition is wrong, or the repository is private and Git on this "
+            "computer has no sign-in for it. Check the address. For a private "
+            "repository, set up the sign-in as described at "
+            f"{PRIVATE_REPOSITORIES_URL}, then try again."
         )
     if _NO_CONNECTION.search(stderr):
         return (
-            f"{name} could not be {verb}, because its git repository could not be "
-            "contacted. Check your network connection and whether the repository's "
-            "server is reachable, then try again."
+            "Its git repository could not be contacted. Check your network connection "
+            "and whether the repository's server is reachable, then try again."
         )
     if _TAG_NOT_FOUND.search(stderr):
         return (
-            f"{name} could not be {verb}, because its git repository has no "
-            "release tag with the name given in the definition. Check the field "
-            "'tag' in the definition."
+            "Its git repository has no release tag with the name given in the "
+            "definition. Check the field 'tag' in the definition."
         )
     return None
-
-
-def _missing_message(name: str, verb: str) -> str:
-    return (
-        f"{name} could not be {verb}, because it comes from a git repository "
-        f"and the program Git is not installed. Install Git from "
-        f"{DOWNLOAD_URL}, then try again."
-    )
 
 
 def _parse_tags(stdout: str) -> list[str]:

@@ -235,7 +235,7 @@ class TestRunningTool:
         running = Path("demo-tool.exe")
         monkeypatch.setattr("perutzms_launcher.system.is_in_use", lambda path: path == running)
 
-        with pytest.raises(ToolInUseError, match="Close demo-tool"):
+        with pytest.raises(ToolInUseError, match="in use"):
             operation([Path("demo-cli.exe"), running])
 
         assert uv_calls == []
@@ -309,7 +309,7 @@ class TestFailures:
             ("install-exclude-newer", lambda: operations.install(package(), cooldowns=COOLDOWNS), "too new"),
             ("install-exclude-newer-package", lambda: operations.install(package(), cooldowns=COOLDOWNS), "too new"),
             ("install-no-upload-date", lambda: operations.install(package(), cooldowns=COOLDOWNS), "0 days"),
-            ("install-no-matching-version", lambda: operations.install(package(), cooldowns=COOLDOWNS), "no release"),
+            ("install-no-matching-version", lambda: operations.install(package(), cooldowns=COOLDOWNS), "No release"),
             (
                 "install-executable-exists",
                 lambda: operations.install(package(), cooldowns=COOLDOWNS),
@@ -323,7 +323,7 @@ class TestFailures:
             (
                 "upgrade-no-matching-version",
                 lambda: operations.upgrade("demo-tool", cooldowns=COOLDOWNS, executables=()),
-                "no release",
+                "No release",
             ),
             ("uninstall-running", lambda: operations.uninstall("demo-tool", executables=()), "in use"),
             (
@@ -449,7 +449,7 @@ class TestFailures:
     @pytest.mark.parametrize(
         ("error_class", "returncode", "hint"), [(UvError, 2, "Try again"), (UvTimeoutError, None, "in time")]
     )
-    def test_names_the_package_in_other_failures(
+    def test_gives_advice_without_the_output_in_other_failures(
         self, failing_uv: Callable[..., None], error_class: type[UvError], returncode: int | None, hint: str
     ) -> None:
         failing_uv("error: something unexpected", error_class, returncode)
@@ -457,6 +457,5 @@ class TestFailures:
         with pytest.raises(error_class) as error_info:
             operations.upgrade("demo-tool", cooldowns=COOLDOWNS, executables=())
 
-        assert "demo-tool" in str(error_info.value)
         assert hint in str(error_info.value)
         assert "something unexpected" not in str(error_info.value)
