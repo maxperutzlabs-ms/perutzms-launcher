@@ -345,6 +345,10 @@ class StripWindow(QWidget):
     refreshes after it accepted one that needs no confirmation, and after the
     user accepted one.
 
+    The line around the icon of a launched application ends when its window appears,
+    see `launch()`. A second click soon after the start is ignored, because it is
+    probably an accident; "Start" in the menu starts the application again.
+
     A launched application that stops with an error shows a message. The strip
     checks for this every `_WATCH_INTERVAL` milliseconds while an application is
     watched, see `LaunchedApplication.is_watched`.
@@ -1710,8 +1714,15 @@ class StripWindow(QWidget):
             button.addAction(menu_action)
 
     def _click(self, application: StripApplication) -> None:
-        if self._activity(application) is None:
-            self._handlers[application.click](application)
+        if self._activity(application) is not None:
+            return
+        if application.click is Action.LAUNCH and any(
+            launched.has_just_started
+            for launched in self.launched
+            if launched.application == application.application
+        ):
+            return
+        self._handlers[application.click](application)
 
     def _launch(self, application: StripApplication) -> None:
         key = _key(application)

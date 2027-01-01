@@ -29,6 +29,7 @@ _MB_ICONWARNING = 0x30
 _MB_SETFOREGROUND = 0x10000
 _MB_TOPMOST = 0x40000
 _SPI_GETCLIENTAREAANIMATION = 0x1042
+_TH32CS_SNAPPROCESS = 0x2
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 """Registry key under `HKEY_CURRENT_USER` whose values Windows starts at sign-in.
@@ -145,6 +146,60 @@ def activate_window(title: str) -> bool:
             user32.ShowWindow(target, _SW_RESTORE)
         user32.SetForegroundWindow(target)
         return True
+
+
+def has_visible_window(process_id: int) -> bool:
+    """Return whether a process, or one that it started, shows a window.
+
+    The programs that `uv` installs start Python in another process, and that one
+    opens the window. Windows without a size do not count. Always False outside
+    Windows.
+
+    Args:
+        process_id: ID of a running process.
+    """
+    if sys.platform != "win32":
+        return False
+    else:  # Lets type checkers on other platforms skip the Windows-only code.
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32")
+        callback_type = ctypes.WINFUNCTYPE(
+            wintypes.BOOL, wintypes.HWND, wintypes.LPARAM
+        )
+        user32.EnumWindows.argtypes = [callback_type, wintypes.LPARAM]
+        user32.EnumWindows.restype = wintypes.BOOL
+        user32.IsWindowVisible.argtypes = [wintypes.HWND]
+        user32.IsWindowVisible.restype = wintypes.BOOL
+        user32.GetWindowRect.argtypes = [
+            wintypes.HWND,
+            ctypes.POINTER(wintypes.RECT),
+        ]
+        user32.GetWindowRect.restype = wintypes.BOOL
+        user32.GetWindowThreadProcessId.argtypes = [
+            wintypes.HWND,
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+
+        processes = _process_tree(process_id)
+        found = False
+
+        def check(window: int, _: int) -> bool:
+            nonlocal found
+            owner, area = wintypes.DWORD(), wintypes.RECT()
+            user32.GetWindowThreadProcessId(window, ctypes.byref(owner))
+            if (
+                owner.value in processes
+                and user32.IsWindowVisible(window)
+                and user32.GetWindowRect(window, ctypes.byref(area))
+            ):
+                found = area.right > area.left and area.bottom > area.top
+            return not found
+
+        user32.EnumWindows(callback_type(check), 0)
+        return found
 
 
 def set_application_id() -> None:
@@ -429,6 +484,58 @@ def kill_process_tree(process: subprocess.Popen[Any]) -> None:
             os.killpg(process.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
+
+
+def _process_tree(process_id: int) -> set[int]:
+    """Return the IDs of a process and of all processes that it started on Windows."""
+    processes = {process_id}
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+
+        class ProcessEntry(ctypes.Structure):
+            _fields_ = [
+                ("dwSize", wintypes.DWORD),
+                ("cntUsage", wintypes.DWORD),
+                ("th32ProcessID", wintypes.DWORD),
+                ("th32DefaultHeapID", ctypes.c_size_t),
+                ("th32ModuleID", wintypes.DWORD),
+                ("cntThreads", wintypes.DWORD),
+                ("th32ParentProcessID", wintypes.DWORD),
+                ("pcPriClassBase", wintypes.LONG),
+                ("dwFlags", wintypes.DWORD),
+                ("szExeFile", wintypes.WCHAR * wintypes.MAX_PATH),
+            ]
+
+        kernel32 = ctypes.WinDLL("kernel32")
+        kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+        kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+        for function in (kernel32.Process32FirstW, kernel32.Process32NextW):
+            function.argtypes = [wintypes.HANDLE, ctypes.POINTER(ProcessEntry)]
+            function.restype = wintypes.BOOL
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+        children: dict[int, list[int]] = {}
+        entry = ProcessEntry(dwSize=ctypes.sizeof(ProcessEntry))
+        snapshot = kernel32.CreateToolhelp32Snapshot(_TH32CS_SNAPPROCESS, 0)
+        if snapshot == wintypes.HANDLE(-1).value:
+            return processes
+        try:
+            more = kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
+            while more:
+                children.setdefault(entry.th32ParentProcessID, []).append(
+                    entry.th32ProcessID
+                )
+                more = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
+        finally:
+            kernel32.CloseHandle(snapshot)
+        waiting = [process_id]
+        while waiting:
+            for child in children.get(waiting.pop(), []):
+                if child not in processes:
+                    processes.add(child)
+                    waiting.append(child)
+    return processes
 
 
 def _lock(descriptor: int) -> None:

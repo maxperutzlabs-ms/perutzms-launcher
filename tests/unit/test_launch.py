@@ -89,6 +89,23 @@ class TestLaunch:
             process.kill()
             process.wait()
 
+    def test_returns_as_soon_as_a_window_appears(
+        self, python_app: dict[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        (tmp_path / "sitecustomize.py").write_text("import time\ntime.sleep(30)\n")
+        checks = iter([False, True])
+        monkeypatch.setattr("perutzms_launcher.system.has_visible_window", lambda _: next(checks))
+
+        launched = launch(application(), "demo-tool", python_app, early_exit_timeout=20)
+
+        try:
+            assert launched.has_just_started
+            assert next(checks, None) is None
+        finally:
+            launched.process.kill()
+            launched.process.wait()
+        assert not launched.has_just_started
+
 
 class TestLaunchedApplication:
     @pytest.mark.parametrize(

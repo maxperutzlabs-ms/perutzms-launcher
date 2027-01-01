@@ -1086,6 +1086,7 @@ class TestApplicationActions:
         assert image(button.icon()) == drawn("RawTrace QC", None)
         release.set()
         wait_until(qt_application, lambda: button.activity is None)
+        button.click()
 
         assert len(calls) == 2
         assert [launched.process for launched in window.launched] == [running]
@@ -1115,7 +1116,7 @@ class TestApplicationActions:
         failing_output.write_text("it broke")
         for process, output_path in ((failing, failing_output), (running, running_output)):
             outcome.update(process=process, output_path=output_path)
-            button.click()
+            menu_action(button, "Start").trigger()
             wait_until(qt_application, lambda: button.activity is None)
         assert window._watch_timer.isActive()
 

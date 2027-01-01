@@ -15,7 +15,10 @@ from perutzms_launcher.definitions import ApplicationDefinition
 from perutzms_launcher.errors import TRY_AGAIN, LaunchError
 
 EARLY_EXIT_TIMEOUT = 3.0
-"""Seconds to wait after a launch for an application that stops with an error."""
+"""Seconds to wait after a launch for a window, or for an application that fails."""
+
+_WINDOW_CHECK_INTERVAL = 0.1
+"""Seconds between two checks for a window of a launched application."""
 
 WATCH_TIME = 60.0
 """Seconds after its start in which an application that stops with an error failed.
@@ -54,6 +57,17 @@ class LaunchedApplication:
         """Whether the application started less than `WATCH_TIME` seconds ago."""
         return time.monotonic() - self.started_at < WATCH_TIME
 
+    @property
+    def has_just_started(self) -> bool:
+        """Whether it runs and started less than `EARLY_EXIT_TIMEOUT` seconds ago.
+
+        Another click in this time is probably not meant to start it twice.
+        """
+        return (
+            time.monotonic() - self.started_at < EARLY_EXIT_TIMEOUT
+            and self.process.poll() is None
+        )
+
     def find_failure(self) -> LaunchError | None:
         """Return the error if the application stopped with one soon after its start.
 
@@ -90,21 +104,23 @@ def launch(
     *,
     early_exit_timeout: float = EARLY_EXIT_TIMEOUT,
 ) -> LaunchedApplication:
-    """Start an application and check that it does not fail at once.
+    """Start an application and wait until its window appears or it fails.
 
     The application starts without a console window and keeps running when the
     launcher exits. Its output goes to a file per application in the launcher's
     log directory, which each launch overwrites. If that file cannot be opened, the
-    application starts without it and its output is lost. The call waits up to
-    `early_exit_timeout` seconds: an application that stops with an error within
-    that time failed. To notice a later failure, call `find_failure()` of the
-    result from time to time while it is watched.
+    application starts without it and its output is lost. The call returns when the
+    application shows a window or ends, but at the latest after
+    `early_exit_timeout` seconds. Outside Windows, windows are not noticed. An
+    application that stops with an error before the call returns failed. To notice
+    a later failure, call `find_failure()` of the result from time to time while it
+    is watched.
 
     Args:
         application: The application to launch.
         tool_name: Name of the tool that contains the application, for messages.
         executables: Paths of the tool's executables, keyed by entry point name.
-        early_exit_timeout: Seconds to wait for an early failure.
+        early_exit_timeout: Seconds to wait for a window or an early failure.
 
     Returns:
         The started application. It may still be running, or have finished
@@ -114,8 +130,8 @@ def launch(
         ValueError: If the application is install-only.
         LaunchError: If there is no executable for the application's entry
             point, or it cannot be started.
-        LaunchError: If the application stops with an error within
-            `early_exit_timeout` seconds.
+        LaunchError: If the application stops with an error before it shows a
+            window, within `early_exit_timeout` seconds.
     """
     if application.entry_point is None:
         raise ValueError(
@@ -166,13 +182,28 @@ def launch(
     launched = LaunchedApplication(
         application, process, None if output is None else output_path, started_at
     )
-    try:
-        process.wait(timeout=early_exit_timeout)
-    except subprocess.TimeoutExpired:
+    if _keeps_running(process, started_at + early_exit_timeout):
         return launched
     if (error := launched.find_failure()) is not None:
         raise error
     return launched
+
+
+def _keeps_running(process: subprocess.Popen[Any], deadline: float) -> bool:
+    """Wait for a window, the end of the process or the deadline.
+
+    Returns:
+        False if the process has ended.
+    """
+    while (remaining := deadline - time.monotonic()) > 0:
+        try:
+            process.wait(timeout=min(_WINDOW_CHECK_INTERVAL, remaining))
+        except subprocess.TimeoutExpired:
+            if system.has_visible_window(process.pid):
+                return True
+        else:
+            return False
+    return process.poll() is None
 
 
 def _open_output(path: Path) -> IO[bytes] | None:

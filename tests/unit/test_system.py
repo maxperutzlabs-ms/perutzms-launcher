@@ -21,6 +21,7 @@ from perutzms_launcher.system import (
     disable_autostart,
     enable_autostart,
     find_uv,
+    has_visible_window,
     is_in_use,
     lock_instance,
     set_application_id,
@@ -234,6 +235,24 @@ class TestActivateWindow:
         monkeypatch.setattr(sys, "platform", "linux")
 
         assert activate_window("PerutzMS Launcher") is False
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="windows are only found on Windows")
+class TestHasVisibleWindow:
+    @pytest.mark.parametrize(("style", "expected"), [(0x10000000, True), (0, False)], ids=["visible", "hidden"])
+    def test_finds_the_window_of_a_child_process(self, style: int, expected: bool) -> None:
+        window = f"ctypes.windll.user32.CreateWindowExW(0, 'STATIC', 'demo', {style}, -300, -300, 50, 50, 0, 0, 0, 0)"
+        child = f"import ctypes, sys; assert {window}; print('open', flush=True); sys.stdin.read()"
+        parent = f"import subprocess, sys; subprocess.run([sys.executable, '-c', {child!r}])"
+        with subprocess.Popen(
+            [sys.executable, "-c", parent], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+        ) as process:
+            assert process.stdout is not None
+            assert process.stdout.readline() == "open\n"
+
+            assert has_visible_window(process.pid) is expected
+
+            process.communicate()
 
 
 class TestSetApplicationId:
