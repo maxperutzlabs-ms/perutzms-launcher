@@ -230,6 +230,12 @@ def dialog_text(dialog: QtWidgets.QDialog) -> str:
     return "\n".join(texts)
 
 
+def is_filled(button: QtWidgets.QPushButton) -> bool:
+    option = QtWidgets.QStyleOptionButton()
+    button.initStyleOption(option)
+    return bool(option.state & QtWidgets.QStyle.StateFlag.State_On)
+
+
 def dialog_buttons(dialog: QtWidgets.QDialog) -> dict[str, QtWidgets.QPushButton]:
     return {button.text(): button for button in dialog.findChild(QtWidgets.QDialogButtonBox).buttons()}
 
@@ -1420,6 +1426,7 @@ class TestOperations:
         box = question(window)
         assert name in dialog_text(box)
         [default] = [text for text, button in dialog_buttons(box).items() if button.isDefault()]
+        assert [text for text, button in dialog_buttons(box).items() if is_filled(button)] == [default]
         assert default == ("Cancel" if action is Action.UNINSTALL else action.capitalize())
         answer(box, action.capitalize() if accept else "Cancel")
         wait_until(qt_application, window.refresh_action.isEnabled)
@@ -1620,6 +1627,7 @@ class TestDetails:
         window = refreshed()
 
         menu_action(window.application_buttons[0], "Details").trigger()
+        assert not any(is_filled(button) for button in dialog_buttons(question(window)).values())
         operation_button(question(window), button).click()
 
         assert heading in dialog_text(question(window))

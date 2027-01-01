@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWi
 from perutzms_launcher.ui.flyout import Flyout
 from perutzms_launcher.ui.icons import launcher_icon
 from perutzms_launcher.ui.labels import MutedLabel, TextLabel
+from perutzms_launcher.ui.main_button import MainButton
 
 _WIDTH = 250
 _PICTURE_SIZE = 32
@@ -53,8 +54,7 @@ class UpdateCard(Flyout):
         font.setWeight(QFont.Weight.DemiBold)
         self._title.setFont(font)
         self._detail = MutedLabel("")
-        self.changes_button = QPushButton("See what is new")
-        self.changes_button.setDefault(True)
+        self.changes_button = MainButton("See what is new")
         self.changes_button.clicked.connect(on_show_changes)
         self.later_button = QPushButton("Later")
         self.later_button.clicked.connect(on_later)

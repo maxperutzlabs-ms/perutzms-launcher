@@ -67,7 +67,12 @@ class DetailsDialog(MessageDialog):
             self.add_button(
                 "Documentation", QDialogButtonBox.ButtonRole.ResetRole
             ).clicked.connect(lambda: on_documentation(self.application))
-        self.add_button("Close", QDialogButtonBox.ButtonRole.RejectRole, default=True)
+        self.add_button(
+            "Close",
+            QDialogButtonBox.ButtonRole.RejectRole,
+            default=True,
+            filled=False,
+        )
 
     def show_state(
         self, application: StripApplication, operation_text: str, *, available: bool

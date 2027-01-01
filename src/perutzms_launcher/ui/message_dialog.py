@@ -34,6 +34,7 @@ from perutzms_launcher.ui.card import Card
 from perutzms_launcher.ui.colors import LINE_STYLE, current_colors
 from perutzms_launcher.ui.icons import ICON_SIZE, launcher_icon
 from perutzms_launcher.ui.labels import HeadingLabel, MutedLabel, TextLabel
+from perutzms_launcher.ui.main_button import MainButton
 from perutzms_launcher.ui.signs import Sign, sign_icon
 
 _WIDTH = 480
@@ -238,7 +239,12 @@ class MessageDialog(QDialog):
         self._body.addWidget(widget, 1 if grows else 0)
 
     def add_button(
-        self, text: str, role: QDialogButtonBox.ButtonRole, *, default: bool = False
+        self,
+        text: str,
+        role: QDialogButtonBox.ButtonRole,
+        *,
+        default: bool = False,
+        filled: bool = True,
     ) -> QPushButton:
         """Add a button.
 
@@ -246,11 +252,15 @@ class MessageDialog(QDialog):
             text: Text of the button, which names the action.
             role: The role. A button to accept or to reject closes the dialog.
             default: If True, Enter clicks the button. Defaults to False.
+            filled: If True, a default button is filled with the accent color, as the
+                main button of the dialog. Has no effect on other buttons. Defaults to
+                True.
 
         Returns:
             The button.
         """
-        button = self._buttons.addButton(text, role)
+        button = MainButton(text) if default and filled else QPushButton(text)
+        self._buttons.addButton(button, role)
         if default:
             button.setDefault(True)
             if not self._has_field:
