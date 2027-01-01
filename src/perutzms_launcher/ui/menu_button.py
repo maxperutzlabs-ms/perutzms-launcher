@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QFont, QPainter, QPainterPath, QPaintEvent
+from PySide6.QtGui import QPainter, QPainterPath, QPaintEvent
 from PySide6.QtWidgets import (
     QMenu,
     QStyle,
@@ -17,10 +17,16 @@ from perutzms_launcher.ui.colors import current_colors
 from perutzms_launcher.ui.icons import ICON_SIZE
 
 _NAME = "Menu"
+_BAR_LENGTH = 14
+_BAR_DISTANCE = 5
+"""Distance between the centers of two bars of the menu sign."""
+_BAR_THICKNESS = 2
 _DOT_OFFSET = QPointF(10, -9)
 """Center of the dot, seen from the center of a button for medium icons."""
 _DOT_RADIUS = 5
 _DOT_GAP = 2
+_SMALLEST_SCALE = 0.8
+"""Scale of the sign and the dot, compared with medium icons, for small icons."""
 
 
 class MenuButton(QToolButton):
@@ -35,8 +41,6 @@ class MenuButton(QToolButton):
         super().__init__(parent)
         self._news = ""
         self._scale = 1.0
-        self._medium_font = self.font()
-        self.setText("☰")
         self.setAutoRaise(True)
         self.setMenu(menu)
         self.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
@@ -45,14 +49,13 @@ class MenuButton(QToolButton):
     def set_icon_size(self, size: int) -> None:
         """Make the button as large as an icon; its sign and dot grow with it.
 
+        With small icons, the sign and the dot stay large enough to be seen.
+
         Args:
             size: Width and height of the icons in the strip, in pixels.
         """
-        self._scale = size / ICON_SIZE
+        self._scale = max(size / ICON_SIZE, _SMALLEST_SCALE)
         self.setFixedSize(size, size)
-        font = QFont(self._medium_font)
-        font.setPointSizeF(font.pointSizeF() * self._scale)
-        self.setFont(font)
         self.update()
 
     def set_news(self, news: str) -> None:
@@ -68,23 +71,40 @@ class MenuButton(QToolButton):
         self.update()
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
-        if not self._news:
-            super().paintEvent(event)
-            return
-        center = QRectF(self.rect()).center() + _DOT_OFFSET * self._scale
-        radius = _DOT_RADIUS * self._scale
-        gap = radius + _DOT_GAP * self._scale
-        outside = QPainterPath()
-        outside.addRect(QRectF(self.rect()))
-        outside.addEllipse(center, gap, gap)
         option = QStyleOptionToolButton()
         self.initStyleOption(option)
         painter = QStylePainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setClipPath(outside)
         painter.drawComplexControl(QStyle.ComplexControl.CC_ToolButton, option)
-        painter.setClipping(False)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(current_colors().text)
-        painter.drawEllipse(center, radius, radius)
+        middle = QRectF(self.rect()).center()
+        if self._news:
+            center = middle + _DOT_OFFSET * self._scale
+            radius = _DOT_RADIUS * self._scale
+            gap = radius + _DOT_GAP * self._scale
+            around_dot = QPainterPath()
+            around_dot.addRect(QRectF(self.rect()))
+            around_dot.addEllipse(center, gap, gap)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(current_colors().text)
+            painter.drawEllipse(center, radius, radius)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+            painter.setClipPath(around_dot)
+        for bar in self._bars(middle):
+            painter.fillRect(bar, current_colors().text)
         painter.end()
+
+    def _bars(self, middle: QPointF) -> list[QRectF]:
+        """Return the bars of the menu sign, equally thick and equally far apart."""
+        ratio = self.devicePixelRatioF()
+        length = _BAR_LENGTH * self._scale
+        thickness = round(_BAR_THICKNESS * max(1, self._scale) * ratio) / ratio
+        distance = round(_BAR_DISTANCE * self._scale * ratio) / ratio
+        return [
+            QRectF(
+                middle.x() - length / 2,
+                middle.y() + position * distance - thickness / 2,
+                length,
+                thickness,
+            )
+            for position in (-1, 0, 1)
+        ]
