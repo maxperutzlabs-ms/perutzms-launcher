@@ -38,20 +38,12 @@ If Windows does not find the launcher, see [Windows cannot find `perutzms-launch
 
 ## Install your first tool
 
+![The icon of RawTrace QC in three states. Not installed: grey, with a download arrow in a badge. Installing: pale, with a grey line around it. Installed: in full colours, without a badge.](assets/pictures/installation-light.png#only-light){ .off-glb width="340" }
+![The icon of RawTrace QC in three states. Not installed: grey, with a download arrow in a badge. Installing: pale, with a grey line around it. Installed: in full colours, without a badge.](assets/pictures/installation-dark.png#only-dark){ .off-glb width="340" }
+
 1. Click the icon of the tool, for example RawTrace QC. A tool that is not installed has a grey icon with a download arrow. If the launcher says that it is busy, it is still looking for updates: wait a moment and click again.
-
-    ![Grey icon with a grey badge: a download arrow](assets/pictures/icon-not-installed-light.png#only-light){ .off-glb width="60" }
-    ![Grey icon with a grey badge: a download arrow](assets/pictures/icon-not-installed-dark.png#only-dark){ .off-glb width="60" }
-
 2. Confirm with "Install". A grey line runs around the icon while the launcher downloads the tool and everything it needs. This can take a few minutes.
-
-    ![Pale icon with a grey line around it](assets/pictures/icon-changing-light.png#only-light){ .off-glb width="60" }
-    ![Pale icon with a grey line around it](assets/pictures/icon-changing-dark.png#only-dark){ .off-glb width="60" }
-
 3. When the line is gone and the icon has its colours, click it again to start the tool.
-
-    ![Icon in full colours without a badge](assets/pictures/icon-installed-light.png#only-light){ .off-glb width="60" }
-    ![Icon in full colours without a badge](assets/pictures/icon-installed-dark.png#only-dark){ .off-glb width="60" }
 
 [Use the launcher](use.md) explains the other signs in the strip, the menus and the settings.
 

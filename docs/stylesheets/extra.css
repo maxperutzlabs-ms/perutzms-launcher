@@ -111,9 +111,11 @@
   vertical-align: middle;
 }
 
-/* Align a picture beside the text with the first line. */
+/* Align the strip beside the text with the first line and the right edge. Its
+ * picture has 14px around the strip for the shadow. */
 .md-typeset img[align="right"] {
-  margin-top: 0.2em;
+  margin-top: calc(0.2em - 14px);
+  margin-right: -14px;
 }
 
 /* On a phone, scroll a wide table instead of squeezing its columns with text, and
@@ -121,7 +123,7 @@
 @media screen and (max-width: 44.9375em) {
   .md-typeset img[align="right"] {
     float: none;
-    margin: 0;
+    margin: 0 0 0 -14px;
   }
 
   .md-typeset table:not([class]) :is(th, td):last-child {

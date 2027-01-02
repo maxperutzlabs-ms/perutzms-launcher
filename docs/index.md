@@ -1,7 +1,7 @@
 # PerutzMS Launcher
 
-![The strip at the left edge of the screen: the icons of RawTrace QC and XlsxPress, a dividing line and the ☰ button.](assets/pictures/strip-plain-light.png#only-light){ .off-glb align="right" width="132" }
-![The strip at the left edge of the screen: the icons of RawTrace QC and XlsxPress, a dividing line and the ☰ button.](assets/pictures/strip-plain-dark.png#only-dark){ .off-glb align="right" width="132" }
+![The strip: the icons of RawTrace QC and XlsxPress, a dividing line and the ☰ button.](assets/pictures/strip-plain-light.png#only-light){ .off-glb align="right" width="96" }
+![The strip: the icons of RawTrace QC and XlsxPress, a dividing line and the ☰ button.](assets/pictures/strip-plain-dark.png#only-dark){ .off-glb align="right" width="96" }
 
 PerutzMS Launcher is a small strip of icons at the edge of your Windows screen. Each icon is a tool, a program that you install with one click, start with the next, and keep up to date without using the command line. The launcher comes with the tools of the [mass spectrometry facility of the Max Perutz Labs](https://github.com/maxperutzlabs-ms), and you can [add other Python tools](add-tools.md).
 

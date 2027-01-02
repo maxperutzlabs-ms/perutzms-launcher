@@ -6,8 +6,8 @@ The launcher looks for newer versions of itself and of the tools when it starts,
 
 When a newer version of a tool is available, its icon gets a round grey badge with an arrow pointing up:
 
-![Icon in full colours with a grey badge: an arrow pointing up](assets/pictures/icon-update-light.png#only-light){ .off-glb width="60" }
-![Icon in full colours with a grey badge: an arrow pointing up](assets/pictures/icon-update-dark.png#only-dark){ .off-glb width="60" }
+![Icon in full colours with a grey badge: an arrow pointing up](assets/pictures/icon-update-light.png#only-light){ .off-glb width="68" }
+![Icon in full colours with a grey badge: an arrow pointing up](assets/pictures/icon-update-dark.png#only-dark){ .off-glb width="68" }
 
 - **One tool:** right-click its icon and choose "Update to" the new version.
 - **All tools:** choose "Update all tools…" in the strip's menu. The launcher updates them one after another. If one of them cannot be updated, the others are still updated, and a message at the end names the ones that failed.
@@ -40,8 +40,8 @@ This can take a few minutes, during which you see nothing of the launcher. Don't
 
 If you choose "Later" on the card, or "Not now" in the window, the card does not come back for this version. The dot and the menu entry stay until you update, and the next version shows the card again.
 
-![The ☰ button with a dot](assets/pictures/notice-launcher-light.png#only-light){ .off-glb width="60" }
-![The ☰ button with a dot](assets/pictures/notice-launcher-dark.png#only-dark){ .off-glb width="60" }
+![The ☰ button with a dot](assets/pictures/notice-launcher-light.png#only-light){ .off-glb width="68" }
+![The ☰ button with a dot](assets/pictures/notice-launcher-dark.png#only-dark){ .off-glb width="68" }
 
 If the launcher cannot load the list of changes, it links to the [releases page](https://github.com/maxperutzlabs-ms/perutzms-launcher/releases) instead, and you can still update. If the update fails or is not offered, see [The launcher cannot update itself](troubleshooting.md#the-launcher-cannot-update-itself).
 

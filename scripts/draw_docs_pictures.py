@@ -25,6 +25,7 @@ import textwrap
 import time
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import NoReturn
@@ -135,8 +136,10 @@ _ACCENT_COLORS = {"light": "#0067c0", "dark": "#4cc2ff"}
 _TITLE_BAR_HEIGHT = 32
 _CORNER_RADIUS = 8
 _STAGE_MARGIN = 28
-_EMPTY_SCREEN_WIDTH = 36
-_SMALLEST_SIGN_WIDTH = 60
+_FLOATING_MARGIN = 14
+_TILE_SIZE = 68
+_STEP_WIDTH = 92
+_STEP_DISTANCE = 24
 _BADGE_RADIUS = 10
 
 
@@ -229,7 +232,37 @@ def _draw_strip() -> QPixmap:
 
 def _draw_plain_strip() -> QPixmap:
     with _Strip(_RAWTRACE, _XLSXPRESS) as window:
-        return _on_screen_edge(window)
+        return _floating(window)
+
+
+def _draw_installation() -> QPixmap:
+    """Draw the icon of a tool before, during and after its installation."""
+    steps = (
+        ("icon-not-installed", "Not installed"),
+        ("icon-changing", "Installing"),
+        ("icon-installed", "Installed"),
+    )
+    signs = [(_SIGNS[name](), label) for name, label in steps]
+    left, top = 8, 13
+    distance = _STEP_WIDTH + _STEP_DISTANCE
+    width = len(steps) * distance - _STEP_DISTANCE + 2 * left
+    picture, painter = _stage(width, 110, _strip_color())
+    painter.setFont(_font(13))
+    for index, (sign, label) in enumerate(signs):
+        size = sign.deviceIndependentSize().toSize()
+        area = QRect(left + index * distance, top, _STEP_WIDTH, size.height())
+        painter.drawPixmap(area.x() + (area.width() - size.width()) // 2, top, sign)
+        painter.setPen(_text_color())
+        text_area = QRect(area.x(), area.bottom() + 5, area.width(), 20)
+        painter.drawText(text_area, Qt.AlignmentFlag.AlignCenter, label)
+        if index > 0:
+            tip = QPointF(area.x() - 2, QRectF(area).center().y())
+            painter.setPen(QPen(_muted_color(), 1.5))
+            painter.drawLine(tip - QPointF(_STEP_DISTANCE - 4, 0), tip)
+            painter.drawLine(tip - QPointF(5, 5), tip)
+            painter.drawLine(tip - QPointF(5, -5), tip)
+    painter.end()
+    return picture
 
 
 def _draw_update_card() -> QPixmap:
@@ -344,13 +377,18 @@ def _check(
     return UpdateCheck(updates, (), launcher, False, download)
 
 
-_PICTURES: Mapping[str, Callable[[], QPixmap]] = {
-    "strip": _draw_strip,
-    "strip-plain": _draw_plain_strip,
-    "strip-example": _draw_strip_with_example,
-    "settings-cooldown": _draw_cooldown_page,
-    "list-changed": _draw_list_dialog,
-    "update-card": _draw_update_card,
+def _on_tile(draw: Callable[[], QPixmap]) -> QPixmap:
+    """Draw an icon or a notice in the middle of a tile that looks like the strip."""
+    sign = draw()
+    size = sign.deviceIndependentSize().toSize()
+    picture, painter = _stage(_TILE_SIZE, _TILE_SIZE, _strip_color())
+    left, top = (_TILE_SIZE - size.width()) // 2, (_TILE_SIZE - size.height()) // 2
+    painter.drawPixmap(left, top, sign)
+    painter.end()
+    return picture
+
+
+_SIGNS: Mapping[str, Callable[[], QPixmap]] = {
     "icon-installed": lambda: _draw_icon(_RAWTRACE),
     "icon-update": lambda: _draw_icon(_RAWTRACE, check=_check(update="rawtrace-qc")),
     "icon-not-installed": lambda: _draw_icon(_XLSXPRESS),
@@ -371,6 +409,18 @@ _PICTURES: Mapping[str, Callable[[], QPixmap]] = {
     "notice-launcher": lambda: _draw_notice(
         lambda window: window.menu_button, check=_check(launcher=_NEW_LAUNCHER)
     ),
+}
+"""The functions that draw a single icon or notice without a background."""
+
+_PICTURES: Mapping[str, Callable[[], QPixmap]] = {
+    "strip": _draw_strip,
+    "strip-plain": _draw_plain_strip,
+    "strip-example": _draw_strip_with_example,
+    "settings-cooldown": _draw_cooldown_page,
+    "list-changed": _draw_list_dialog,
+    "update-card": _draw_update_card,
+    "installation": _draw_installation,
+    **{name: partial(_on_tile, draw) for name, draw in _SIGNS.items()},
 }
 """The functions that draw the pictures, by the start of the file names."""
 
@@ -515,15 +565,27 @@ def _beside_badge(window: QWidget, button: QAbstractButton) -> QPoint:
 
 
 def _without_background(widget: QWidget) -> QPixmap:
-    """Draw a widget in the middle of a picture that is wide enough for a table."""
-    width = max(widget.width(), _SMALLEST_SIGN_WIDTH)
-    picture = _empty_picture(width, widget.height())
-    widget.render(
-        picture,
-        QPoint((width - widget.width()) // 2, 0),
-        QRegion(),
-        QWidget.RenderFlag.DrawChildren,
-    )
+    picture = _empty_picture(widget.width(), widget.height())
+    widget.render(picture, QPoint(), QRegion(), QWidget.RenderFlag.DrawChildren)
+    return picture
+
+
+def _floating(window: QWidget) -> QPixmap:
+    """Draw only the strip, with a border and a weaker shadow than that of a window."""
+    content = window.grab()
+    margin = _FLOATING_MARGIN
+    width, height = window.width(), window.height()
+    picture = _empty_picture(width + 2 * margin, height + 2 * margin)
+    frame = QRectF(margin, margin, width, height)
+    painter = QPainter(picture)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setOpacity(0.5)
+    _draw_shadow(painter, frame, corner_radius=0)
+    painter.setOpacity(1)
+    painter.drawPixmap(margin, margin, content)
+    painter.setPen(QPen(_line_color(), 1))
+    painter.drawRect(frame.adjusted(0.5, 0.5, -0.5, -0.5))
+    painter.end()
     return picture
 
 
@@ -532,13 +594,12 @@ def _on_screen_edge(
     labels: Sequence[tuple[QPoint, str, str]] = (),
     flyout: QWidget | None = None,
 ) -> QPixmap:
-    """Draw the strip at the left edge of a screen, with labels or a card beside it.
+    """Draw the strip at the left edge of a screen with labels or a card beside it.
 
     Args:
         window: The strip.
         labels: A title and an explanation for points of the strip.
-        flyout: A small window that the strip shows beside itself. If None (default),
-            draws only the strip and the labels.
+        flyout: A small window that the strip shows beside itself. Defaults to None.
 
     Raises:
         RuntimeError: If the strip does not show the small window.
@@ -546,7 +607,7 @@ def _on_screen_edge(
     strip_picture = window.grab()
     top = _STAGE_MARGIN
     text_left = window.width() + 56
-    right = window.width() + _EMPTY_SCREEN_WIDTH
+    right = window.width()
     if labels:
         metrics = QFontMetrics(_font(13))
         right = text_left + max(metrics.horizontalAdvance(text) for *_, text in labels)
@@ -607,27 +668,40 @@ def _in_window(widget: QWidget) -> QPixmap:
     return picture
 
 
-def _stage(width: int, height: int) -> tuple[QPixmap, QPainter]:
-    """Return a picture with a plain background, and a painter for it."""
+def _stage(
+    width: int, height: int, background: QColor | None = None
+) -> tuple[QPixmap, QPainter]:
+    """Return a picture with a plain background, and a painter for it.
+
+    Args:
+        width: Width at which the pages show the picture.
+        height: Height at which the pages show the picture.
+        background: Color of the background. If None (default), uses the color of the
+            made-up screen.
+    """
+    if background is None:
+        background = QColor("#24323b" if _is_dark() else "#dfe8ed")
     picture = _empty_picture(width, height)
     painter = QPainter(picture)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     shape = QPainterPath()
     shape.addRoundedRect(QRectF(0, 0, width, height), _CORNER_RADIUS, _CORNER_RADIUS)
     painter.setClipPath(shape)
-    painter.fillPath(shape, QColor("#24323b" if _is_dark() else "#dfe8ed"))
+    painter.fillPath(shape, background)
     # Half of the line is outside the shape and cut off.
     painter.setPen(QPen(_line_color(), 2))
     painter.drawPath(shape)
     return picture, painter
 
 
-def _draw_shadow(painter: QPainter, frame: QRectF) -> None:
+def _draw_shadow(
+    painter: QPainter, frame: QRectF, corner_radius: int = _CORNER_RADIUS
+) -> None:
     painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(QColor(0, 0, 0, 20 if _is_dark() else 4))
     for distance in range(1, 11):
         layer = frame.adjusted(-distance, 3 - distance, distance, 3 + distance)
-        radius = _CORNER_RADIUS + distance
+        radius = corner_radius + distance
         painter.drawRoundedRect(layer, radius, radius)
     painter.setBrush(Qt.BrushStyle.NoBrush)
 
@@ -647,6 +721,10 @@ def _font(size: int, weight: QFont.Weight = QFont.Weight.Normal) -> QFont:
     font.setPixelSize(size)
     font.setWeight(weight)
     return font
+
+
+def _strip_color() -> QColor:
+    return QApplication.palette().window().color()
 
 
 def _text_color() -> QColor:
