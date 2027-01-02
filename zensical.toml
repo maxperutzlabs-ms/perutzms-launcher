@@ -23,7 +23,7 @@ nav = [
   { "Use the launcher" = [
     { "Strip, menus and settings" = "use.md" },
     { "Updates" = "updates.md" },
-    { "Changelog" = "https://github.com/maxperutzlabs-ms/perutzms-launcher/blob/main/CHANGELOG.md" },
+    { "Changelog" = "changelog.md" },
   ] },
   { "Add your own tools" = [
     { "Step by step" = "add-tools.md" },
@@ -75,6 +75,9 @@ default = "latest"
 [project.plugins.glightbox]
 # Step only through the pictures of the current mode.
 auto_themed = true
+
+# The page of the changelog shows `CHANGELOG.md`.
+[project.plugins.include-markdown]
 
 [project.plugins.redirects]
 redirect_maps = {}

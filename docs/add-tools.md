@@ -106,7 +106,7 @@ To undo a change, delete its lines and choose "Refresh". If the amber badge appe
 
 ## A list for your group
 
-If several people need the same tools, maintain one list for all of them, so that nobody has to edit files. Each of them enters its address once, and the launcher then looks for changes by itself.
+If several people need the same tools, maintain one list for all of them, so that nobody else has to edit files. You put the file with the list online, and then everyone enters its address once in the settings of the launcher. From then on, the launcher looks for changes of the list by itself.
 
 1. Write a file with all tools that the group should see. It replaces the facility's list, so include the facility's tools that you want to keep. You can copy them from the [facility's list](https://github.com/maxperutzlabs-ms/perutzms-launcher/blob/main/src/perutzms_launcher/default_configuration.toml).
 
@@ -136,7 +136,7 @@ If several people need the same tools, maintain one list for all of them, so tha
     description = "Shows what my tool does"
     ```
 
-    The part `[cooldowns]` is optional. It sets how many days old a release of a package must be; see [Release cooldowns](configuration.md#release-cooldowns).
+    The part `[cooldowns]` is optional. It sets how many days old a release of a package must be; see [Release cooldowns](configuration.md#release-cooldowns). It is allowed only in such a list, not in your own definition files. For yourself, set cooldowns [in the settings of the launcher](updates.md#change-the-cooldown) instead.
 
 2. Put the file where everyone can download it without signing in, for example in a public GitHub repository.
 3. Copy the address of the file itself, not of its page. On GitHub, open the page of the file, click "Raw", and copy the address from the address bar.

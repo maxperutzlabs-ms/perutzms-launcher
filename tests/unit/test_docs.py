@@ -36,12 +36,12 @@ class TestExamples:
 
 class TestPictures:
     def test_every_drawn_picture_is_shown_at_half_of_its_size(self) -> None:
-        shown = {}
+        shown = set()
         for page in (REPOSITORY / "docs").glob("*.md"):
             text = page.read_text(encoding="utf-8")
-            shown |= dict(re.findall(r"\(assets/pictures/([\w-]+\.png)#only-\w+\)\{[^}]*width=\"(\d+)\"", text))
+            shown |= set(re.findall(r"\(assets/pictures/([\w-]+\.png)#only-\w+\)\{[^}]*width=\"(\d+)\"", text))
         drawn = {
-            path.name: str(struct.unpack(">I", path.read_bytes()[16:20])[0] // 2)
+            (path.name, str(struct.unpack(">I", path.read_bytes()[16:20])[0] // 2))
             for path in (REPOSITORY / "docs" / "assets" / "pictures").iterdir()
         }
         assert shown == drawn

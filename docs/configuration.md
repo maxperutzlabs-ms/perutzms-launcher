@@ -39,6 +39,21 @@ The launcher rejects a field it does not know, so that a misspelled field is not
 | `extras` | no | List of optional features (extras) of the package to install, for example `["gui"]`. |
 | `version` | no | Versions to allow, for example `">=0.3, <0.4"`. For exactly one version, write `"==0.3"`. Without it, every version is allowed. For `git`, it limits the release tags to install, and only without `tag`. For `pypi`, the strip marks an update only if the newest version is allowed and no [release cooldown](#release-cooldowns) holds it back; "Update" still installs the newest allowed version. |
 
+For example, with the application that every package needs:
+
+```toml
+[packages.my-tool]
+distribution = "my-tool"
+source = "git"
+url = "https://github.com/my-group/my-tool"
+extras = ["gui"]
+version = ">=1.2, <2"
+
+[packages.my-tool.applications.gui]
+name = "My Tool"
+entry_point = "my-tool-gui"
+```
+
 A git source either installs exactly the release tag in `tag`, or, without `tag`, follows the newest release tag of the repository that `version` allows. A release tag is a tag that is a version number, with or without a leading `v`, for example `v1.2.0` or `26.1`; other tags, such as `latest` or `my-tool-1.2.0`, are ignored. Pre-releases, such as `v2.0rc1`, count only if `version` names one, for example `">=2.0rc1"`, or if the repository has no other release tag that `version` allows.
 
 To update a tool with a fixed `tag`, change its `tag`. A tool that follows the newest release tag is updated with "Update", which installs the newest release tag if it is newer than the installed one; the strip marks the tool when there is such a tag. A git source cannot have both `tag` and `version`, and a PyPI source cannot have a `url` or a `tag`.
@@ -58,6 +73,23 @@ Every package needs at least one application.
 | `documentation` | no | Web address of the documentation. Starts with `https://` or `http://`. |
 | `icon` | no | Web address of the icon, a PNG picture, for example `"https://raw.githubusercontent.com/my-group/my-tool/main/icon.png"`. See [Icons](#icons). |
 | `icon_dark` | no | Web address of another icon for the dark mode of Windows. |
+
+For example, with the package that the application belongs to:
+
+```toml
+[packages.my-tool]
+distribution = "my-tool"
+source = "pypi"
+
+[packages.my-tool.applications.gui]
+name = "My Tool"
+entry_point = "my-tool-gui"
+description = "Shows what my tool does"
+visible = true
+documentation = "https://github.com/my-group/my-tool"
+icon = "https://raw.githubusercontent.com/my-group/my-tool/main/icon.png"
+icon_dark = "https://raw.githubusercontent.com/my-group/my-tool/main/icon-dark.png"
+```
 
 An application without an `entry_point` is install-only: you can install, update and uninstall it from the launcher, but it has nothing to start. Use it for a tool without a graphical interface, such as a command line tool.
 
@@ -83,7 +115,11 @@ If your own file replaces the icon of a tool that has both fields, set both of t
 
 ## Release cooldowns
 
-A release cooldown is the number of days that a release must be old before the launcher installs it. Only a list of tools, that is, the default configuration or a file that you use in its place (see [The list of tools](#the-list-of-tools)), can set the cooldown of single packages. They are in the table `cooldowns` at the top level of the file:
+A release cooldown is the number of days that a release must be old before the launcher installs it. A list of tools, that is, the default configuration or a file that you use in its place (see [The list of tools](#the-list-of-tools)), can set the cooldown of single packages.
+
+Your own definition files cannot do this: the launcher rejects a file that contains the table `cooldowns`. Set your cooldowns in the settings of the launcher instead, on the page "Release cooldown" (see [Release cooldown](updates.md#release-cooldown)).
+
+In a list of tools, the table is at the top level of the file:
 
 ```toml
 [cooldowns]
@@ -96,8 +132,6 @@ my-library = 0
 - The cooldown applies wherever the package is installed, also as a dependency of another tool. So the package does not have to be a tool in the list, for example if it is a library that several tools share.
 - A cooldown that you set for a package in the settings of the launcher replaces the one from the list of tools.
 - A package without a cooldown of its own gets the general cooldown of the launcher. However, if your uv settings (`uv.toml`) have an entry for this package in `exclude-newer-package`, uv uses that entry.
-
-Your own definition files cannot have this table: the launcher rejects a file that contains it. Set your cooldowns in the settings of the launcher instead, on the page "Release cooldown" (see [Release cooldown](updates.md#release-cooldown)).
 
 When a new version of the list of tools changes a cooldown, the launcher asks you to accept the change, as for every change of what is installed.
 

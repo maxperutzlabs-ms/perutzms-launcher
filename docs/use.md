@@ -1,6 +1,6 @@
 # Use the launcher
 
-To start the launcher, press `Win+R`, type `perutzms-launcher` and press Enter. It can also [start when you sign in](install.md#start-it-when-you-sign-in).
+To start the launcher, press `Win+R`, type `perutzms-launcher` and press Enter. It can also [start when you sign in](install.md#start-the-launcher-when-you-sign-in).
 
 ## The strip
 
@@ -11,7 +11,7 @@ The strip shows one icon for each tool. A thin line separates the tools from the
 
 | What you want to do | How |
 | --- | --- |
-| Install, start or repair a tool | Click its icon. An installed tool without a window of its own, such as XlsxPress, shows its details instead. |
+| Install, start or repair a tool | Click its icon. An installed tool without a window of its own, such as [XlsxPress](install.md#set-up-xlsxpress), shows its details instead. |
 | Update, reinstall or uninstall a tool | Right-click its icon |
 | See a tool's details or documentation | Right-click its icon |
 | See which version is installed, and what a click does | Point at the icon with the mouse |

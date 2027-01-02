@@ -135,6 +135,7 @@ _ACCENT_COLORS = {"light": "#0067c0", "dark": "#4cc2ff"}
 _TITLE_BAR_HEIGHT = 32
 _CORNER_RADIUS = 8
 _STAGE_MARGIN = 28
+_EMPTY_SCREEN_WIDTH = 36
 _SMALLEST_SIGN_WIDTH = 60
 _BADGE_RADIUS = 10
 
@@ -224,6 +225,17 @@ def _draw_strip() -> QPixmap:
                 ),
             ],
         )
+
+
+def _draw_plain_strip() -> QPixmap:
+    with _Strip(_RAWTRACE, _XLSXPRESS) as window:
+        return _on_screen_edge(window)
+
+
+def _draw_update_card() -> QPixmap:
+    check = _check(launcher=_NEW_LAUNCHER)
+    with _Strip(_RAWTRACE, _XLSXPRESS, check=check) as window:
+        return _on_screen_edge(window, flyout=window.update_card)
 
 
 def _draw_strip_with_example() -> QPixmap:
@@ -334,9 +346,11 @@ def _check(
 
 _PICTURES: Mapping[str, Callable[[], QPixmap]] = {
     "strip": _draw_strip,
+    "strip-plain": _draw_plain_strip,
     "strip-example": _draw_strip_with_example,
     "settings-cooldown": _draw_cooldown_page,
     "list-changed": _draw_list_dialog,
+    "update-card": _draw_update_card,
     "icon-installed": lambda: _draw_icon(_RAWTRACE),
     "icon-update": lambda: _draw_icon(_RAWTRACE, check=_check(update="rawtrace-qc")),
     "icon-not-installed": lambda: _draw_icon(_XLSXPRESS),
@@ -514,26 +528,39 @@ def _without_background(widget: QWidget) -> QPixmap:
 
 
 def _on_screen_edge(
-    window: QWidget, labels: Sequence[tuple[QPoint, str, str]]
+    window: QWidget,
+    labels: Sequence[tuple[QPoint, str, str]] = (),
+    flyout: QWidget | None = None,
 ) -> QPixmap:
-    """Draw the strip at the left edge of a screen, with labels beside it.
+    """Draw the strip at the left edge of a screen, with labels or a card beside it.
 
     Args:
         window: The strip.
         labels: A title and an explanation for points of the strip.
+        flyout: A small window that the strip shows beside itself. If None (default),
+            draws only the strip and the labels.
+
+    Raises:
+        RuntimeError: If the strip does not show the small window.
     """
     strip_picture = window.grab()
     top = _STAGE_MARGIN
     text_left = window.width() + 56
-    text_width = max(
-        QFontMetrics(_font(13)).horizontalAdvance(text) for _, _, text in labels
-    )
-    picture, painter = _stage(
-        text_left + text_width + _STAGE_MARGIN, window.height() + 2 * top
-    )
+    right = window.width() + _EMPTY_SCREEN_WIDTH
+    if labels:
+        metrics = QFontMetrics(_font(13))
+        right = text_left + max(metrics.horizontalAdvance(text) for *_, text in labels)
+    if flyout is not None:
+        if not flyout.isVisible():
+            raise RuntimeError("The strip does not show the small window beside it.")
+        flyout_position = flyout.pos() - window.pos()
+        right = flyout_position.x() + flyout.width()
+    picture, painter = _stage(right + _STAGE_MARGIN, window.height() + 2 * top)
     painter.setPen(QPen(_line_color(), 1))
     painter.drawPixmap(0, top, strip_picture)
     painter.drawRect(QRectF(-1, top - 0.5, window.width() + 1.5, window.height() + 1))
+    if flyout is not None:
+        painter.drawPixmap(flyout_position + QPoint(0, top), flyout.grab())
     for point, title, text in labels:
         line = point.y() + top
         painter.setPen(QPen(_muted_color(), 1))

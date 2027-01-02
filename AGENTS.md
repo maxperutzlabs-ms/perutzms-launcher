@@ -46,6 +46,7 @@ The rules below describe the target layout. Some of the modules, files and tests
   uv run --only-group docs zensical serve
   ```
 
+- `docs/changelog.md` only includes `CHANGELOG.md`, which the launcher shows, too. Links in the changelog therefore need complete addresses, and the build does not check them.
 - The pictures in `docs/assets/pictures/` are drawn by a script, never edited by hand. Draw them again on Windows when the UI that they show changes, and look at every changed picture:
 
   ```

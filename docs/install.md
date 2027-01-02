@@ -1,10 +1,10 @@
 # Install the launcher
 
-The launcher runs on Windows. You do not need to install Python yourself.
+The launcher runs on Windows. You do not need to install Python, because uv, a program that installs both the launcher and its tools, takes care of it.
 
 ## Install
 
-1. Install uv, the program with which the launcher installs the tools. Open PowerShell (search for "PowerShell" in the Start menu), paste this command and press Enter:
+1. Install uv. Open PowerShell (search for "PowerShell" in the Start menu), paste this command and press Enter:
 
     ```powershell
     powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
@@ -14,7 +14,7 @@ The launcher runs on Windows. You do not need to install Python yourself.
 
     If uv is already installed, check its version with `uv --version`. The launcher needs version 0.11.33 or newer; [The launcher asks for a newer uv](troubleshooting.md#the-launcher-asks-for-a-newer-uv) says how to update it.
 
-2. Install the launcher. uv also downloads a suitable version of Python for it.
+2. Install the launcher:
 
     ```powershell
     uv tool install --managed-python perutzms-launcher
@@ -39,22 +39,46 @@ If Windows does not find the launcher, see [Windows cannot find `perutzms-launch
 ## Install your first tool
 
 1. Click the icon of the tool, for example RawTrace QC. A tool that is not installed has a grey icon with a download arrow. If the launcher says that it is busy, it is still looking for updates: wait a moment and click again.
+
+    ![Grey icon with a grey badge: a download arrow](assets/pictures/icon-not-installed-light.png#only-light){ .off-glb width="60" }
+    ![Grey icon with a grey badge: a download arrow](assets/pictures/icon-not-installed-dark.png#only-dark){ .off-glb width="60" }
+
 2. Confirm with "Install". A grey line runs around the icon while the launcher downloads the tool and everything it needs. This can take a few minutes.
+
+    ![Pale icon with a grey line around it](assets/pictures/icon-changing-light.png#only-light){ .off-glb width="60" }
+    ![Pale icon with a grey line around it](assets/pictures/icon-changing-dark.png#only-dark){ .off-glb width="60" }
+
 3. When the line is gone and the icon has its colours, click it again to start the tool.
 
-XlsxPress has no window of its own, so a click on its icon shows its details instead. Its [documentation](https://github.com/maxperutzlabs-ms/xlsxpress) describes how to use it.
+    ![Icon in full colours without a badge](assets/pictures/icon-installed-light.png#only-light){ .off-glb width="60" }
+    ![Icon in full colours without a badge](assets/pictures/icon-installed-dark.png#only-dark){ .off-glb width="60" }
 
 [Use the launcher](use.md) explains the other signs in the strip, the menus and the settings.
 
-## Start it when you sign in
+### Set up XlsxPress
 
-To have the strip on your screen every time you use the computer, click the ☰ button at the end of the strip, choose "Settings…", and tick "Start when I sign in to Windows" on the page "General".
+You use XlsxPress from File Explorer, so a click on its icon in the strip only shows its details. After you have installed it, add it once to the right-click menu of File Explorer. Open a new PowerShell and run:
+
+```powershell
+xlsxpress context-menu register
+```
+
+If PowerShell does not find the command, run `uv tool update-shell` and open PowerShell again.
+
+Then right-click a table, for example a `.csv` or `.tsv` file, and choose "Open in Excel (XlsxPress)". On Windows 11, choose "Show more options" first. The [documentation of XlsxPress](https://github.com/maxperutzlabs-ms/xlsxpress#open-files-from-file-explorer) describes the other entry and the options.
+
+Before you uninstall XlsxPress, run `xlsxpress context-menu unregister`. Otherwise its entries stay in the right-click menu.
+
+## Start the launcher when you sign in
+
+The launcher can start by itself when you sign in to Windows (autostart). Click the ☰ button at the end of the strip, choose "Settings…", and tick "Start when I sign in to Windows" on the page "General".
 
 ## Uninstall
 
 1. If "Start when I sign in to Windows" is ticked in the settings, untick it first. Otherwise Windows keeps trying to start the removed launcher every time you sign in.
-2. Uninstall the tools that you no longer need: right-click their icons and choose "Uninstall…". Otherwise they stay installed, also after the launcher is removed.
-3. Choose "Quit" in the strip's menu, and run in PowerShell:
+2. If you have [set up XlsxPress](#set-up-xlsxpress) and want to uninstall it, run `xlsxpress context-menu unregister` in PowerShell first.
+3. Uninstall the tools that you no longer need: right-click their icons and choose "Uninstall…". Otherwise they stay installed, also after the launcher is removed.
+4. Choose "Quit" in the strip's menu, and run in PowerShell:
 
     ```powershell
     uv tool uninstall perutzms-launcher

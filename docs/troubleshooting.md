@@ -44,11 +44,19 @@ The text below the setting says why: the launcher cannot check which tools are i
 
 ### A red "Problem" appears and the icons have a question mark
 
+![Red circle with an exclamation mark](assets/pictures/notice-uv-light.png#only-light){ .off-glb width="60" }
+![Red circle with an exclamation mark](assets/pictures/notice-uv-dark.png#only-dark){ .off-glb width="60" }
+![Pale icon with a grey badge: a question mark](assets/pictures/icon-unknown-light.png#only-light){ .off-glb width="60" }
+![Pale icon with a grey badge: a question mark](assets/pictures/icon-unknown-dark.png#only-dark){ .off-glb width="60" }
+
 The launcher cannot check which tools are installed. Click "Problem" to see the reason, and choose "Refresh" in the strip's menu to check again.
 
 Until the check works, you cannot install, update or uninstall tools. You can still start a tool whose icon has its full colours. A pale icon means that the launcher cannot start the tool now, or that the tool has no window of its own.
 
 ### An amber "Problem" appears
+
+![Amber triangle with an exclamation mark](assets/pictures/notice-definitions-light.png#only-light){ .off-glb width="60" }
+![Amber triangle with an exclamation mark](assets/pictures/notice-definitions-dark.png#only-dark){ .off-glb width="60" }
 
 One of your definition files has a mistake, or two of them contradict each other. Click "Problem" to see which file and what is wrong. Correct the file, and choose "Refresh" in the strip's menu. Your other files and the facility's tools still work meanwhile. [Configuration](configuration.md) describes what a file may contain.
 
