@@ -118,6 +118,12 @@
   margin-right: -14px;
 }
 
+.md-typeset video {
+  display: block;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: 0.4rem;
+}
+
 /* On a phone, scroll a wide table instead of squeezing its columns with text, and
  * show no text beside a picture. */
 @media screen and (max-width: 44.9375em) {
