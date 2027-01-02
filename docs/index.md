@@ -10,6 +10,14 @@ PerutzMS Launcher is a small strip of icons at the edge of your Windows screen. 
 - **Wait before installing new releases:** new releases can be faulty or malicious, so the launcher installs them only after a [waiting time](updates.md#release-cooldown) that you can change.
 - **Repair damaged tools:** the launcher recognises a damaged installation, and a click installs the tool again.
 
+## Install and start a tool
+
+<video controls muted playsinline preload="none" width="1920" height="1200" poster="assets/videos/install-tool-v1.png" aria-label="Silent video: RawTrace QC is installed and started with the launcher.">
+  <source src="assets/videos/install-tool-v1.mp4" type="video/mp4">
+</video>
+
+The video (half a minute, no sound) shows how you install RawTrace QC with a click on its icon and a click on "Install", and start it with another click. It is drawn from the real windows of both programs, and the wait for the installation, which can take a few minutes, is shortened.
+
 ## Available tools
 
 The launcher comes with the facility's public tools:

@@ -34,6 +34,9 @@ If you have set a cooldown in your uv settings (`exclude-newer` in `uv.toml`), s
 
 Press `Win+R`, type `perutzms-launcher` and press Enter. The strip appears at the left edge of the screen. A message explains how to get it back when other windows cover it: click the launcher in the taskbar, or start it again. It also offers to open the settings.
 
+![A desktop with the strip in the middle of the left edge of the screen, and the launcher in the taskbar.](assets/pictures/desktop-light.png#only-light){ width="720" }
+![A desktop with the strip in the middle of the left edge of the screen, and the launcher in the taskbar.](assets/pictures/desktop-dark.png#only-dark){ width="720" }
+
 If Windows does not find the launcher, see [Windows cannot find `perutzms-launcher`](troubleshooting.md#windows-cannot-find-perutzms-launcher).
 
 ## Install your first tool

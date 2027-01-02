@@ -13,6 +13,8 @@ The pictures show the real windows of the launcher with made-up installed tools.
 windows never appear on the screen. The script uses an empty user folder of its own,
 starts no programs and downloads nothing, so the tools and settings of the developer
 are neither changed nor shown. It stops if the launcher shows other tools than expected.
+
+`draw_docs_video.py` draws the video with the public functions of this script.
 """
 
 from __future__ import annotations
@@ -32,18 +34,18 @@ from typing import NoReturn
 from unittest.mock import Mock, patch
 
 # These have to be set before Qt and the launcher are imported.
-_USER_DIRECTORY = tempfile.TemporaryDirectory(
+USER_DIRECTORY = tempfile.TemporaryDirectory(
     prefix="launcher-pictures-", ignore_cleanup_errors=True
 )
-os.environ["WIN_PD_OVERRIDE_LOCAL_APPDATA"] = _USER_DIRECTORY.name
-os.environ["UV_TOOL_DIR"] = str(Path(_USER_DIRECTORY.name, "uv-tools"))
-os.environ["UV_TOOL_BIN_DIR"] = str(Path(_USER_DIRECTORY.name, "uv-bin"))
+os.environ["WIN_PD_OVERRIDE_LOCAL_APPDATA"] = USER_DIRECTORY.name
+os.environ["UV_TOOL_DIR"] = str(Path(USER_DIRECTORY.name, "uv-tools"))
+os.environ["UV_TOOL_BIN_DIR"] = str(Path(USER_DIRECTORY.name, "uv-bin"))
 os.environ["QT_QPA_PLATFORM"] = "windows"
 os.environ["QT_SCREEN_SCALE_FACTORS"] = "2"
 os.environ.pop("QT_SCALE_FACTOR", None)
 
 # ruff: noqa: E402
-from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, Qt
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -120,7 +122,7 @@ _TOOLS = ("RawTrace QC", "XlsxPress")
 _EXAMPLE_TOOL = "pycowsay"
 """The tool that the first example in `docs/add-tools.md` adds."""
 
-_RAWTRACE = InstalledTool(
+RAWTRACE = InstalledTool(
     "rawtrace-qc", "0.3.0", None, ("gui",), Path("rawtrace-qc"), {}
 )
 _RAWTRACE_WITHOUT_EXTRA = InstalledTool(
@@ -133,9 +135,12 @@ _NEW_LAUNCHER = InstalledTool(
 _NO_UPDATES = UpdateCheck({}, (), None, False)
 
 _ACCENT_COLORS = {"light": "#0067c0", "dark": "#4cc2ff"}
-_TITLE_BAR_HEIGHT = 32
+TITLE_BAR_HEIGHT = 32
 _CORNER_RADIUS = 8
 _STAGE_MARGIN = 28
+DESKTOP = QRect(0, 0, 1440, 900)
+"""The made-up screen, in the pixels that the launcher uses at a scaling of 100 %."""
+_TASKBAR_HEIGHT = 48
 _FLOATING_MARGIN = 14
 _TILE_SIZE = 68
 _STEP_WIDTH = 92
@@ -145,13 +150,33 @@ _BADGE_RADIUS = 10
 
 def main() -> int:
     """Draw all pictures and return the exit code."""
-    if sys.platform != "win32":
-        print("The pictures show the look of Windows. Run it there.", file=sys.stderr)
-        return 1
-    if not system.user_config_directory().is_relative_to(_USER_DIRECTORY.name):
-        print("The launcher does not use the temporary folder.", file=sys.stderr)
-        return 1
+    start_application()
+    _OUTPUT.mkdir(parents=True, exist_ok=True)
+    drawn = set()
+    for scheme in (Qt.ColorScheme.Light, Qt.ColorScheme.Dark):
+        mode = use_color_scheme(scheme)
+        for name, draw in _PICTURES.items():
+            picture = draw()
+            path = _OUTPUT / f"{name}-{mode}.png"
+            if not picture.save(str(path)):
+                raise OSError(f"{path} could not be written.")
+            drawn.add(path)
+            print(f"{path.name}: {picture.width()} x {picture.height()}")
+    for path in set(_OUTPUT.iterdir()) - drawn:
+        path.unlink()
+        print(f"Removed {path.name}.")
+    return 0
 
+
+def start_application() -> QApplication:
+    """Start Qt so that no window appears and nothing of the developer is used.
+
+    From then on, programs cannot be started and files cannot be downloaded.
+    """
+    if sys.platform != "win32":
+        sys.exit("The pictures show the look of Windows. Run it there.")
+    if not system.user_config_directory().is_relative_to(USER_DIRECTORY.name):
+        sys.exit("The launcher does not use the temporary folder.")
     application = QApplication(sys.argv[:1])
     application.setApplicationName(TITLE)
     application.setWindowIcon(window_icon())
@@ -171,36 +196,25 @@ def main() -> int:
     ):
         patch.object(target, name, replacement).start()
     _store_files()
+    return application
 
-    _OUTPUT.mkdir(parents=True, exist_ok=True)
-    drawn = set()
-    for scheme, mode in (
-        (Qt.ColorScheme.Light, "light"),
-        (Qt.ColorScheme.Dark, "dark"),
-    ):
-        application.styleHints().setColorScheme(scheme)
-        _process_events()
-        # The default of Windows, not the color that the developer has chosen.
-        palette = QPalette()
-        palette.setColor(QPalette.ColorRole.Accent, QColor(_ACCENT_COLORS[mode]))
-        application.setPalette(palette)
-        _process_events()
-        for name, draw in _PICTURES.items():
-            picture = draw()
-            path = _OUTPUT / f"{name}-{mode}.png"
-            if not picture.save(str(path)):
-                raise OSError(f"{path} could not be written.")
-            drawn.add(path)
-            print(f"{path.name}: {picture.width()} x {picture.height()}")
-    for path in set(_OUTPUT.iterdir()) - drawn:
-        path.unlink()
-        print(f"Removed {path.name}.")
-    return 0
+
+def use_color_scheme(scheme: Qt.ColorScheme) -> str:
+    """Switch to the light or the dark mode and return its name."""
+    mode = "dark" if scheme is Qt.ColorScheme.Dark else "light"
+    QApplication.styleHints().setColorScheme(scheme)
+    process_events()
+    # The default of Windows, not the color that the developer has chosen.
+    palette = QPalette()
+    palette.setColor(QPalette.ColorRole.Accent, QColor(_ACCENT_COLORS[mode]))
+    QApplication.setPalette(palette)
+    process_events()
+    return mode
 
 
 def _draw_strip() -> QPixmap:
-    with _Strip(
-        _RAWTRACE, _XLSXPRESS, check=_check(update="xlsxpress", new_list=True)
+    with Strip(
+        RAWTRACE, _XLSXPRESS, check=_check(update="xlsxpress", new_list=True)
     ) as window:
         tool, badged = window.application_buttons
         return _on_screen_edge(
@@ -231,8 +245,35 @@ def _draw_strip() -> QPixmap:
 
 
 def _draw_plain_strip() -> QPixmap:
-    with _Strip(_RAWTRACE, _XLSXPRESS) as window:
+    with Strip(RAWTRACE, _XLSXPRESS) as window:
         return _floating(window)
+
+
+def _draw_desktop_picture() -> QPixmap:
+    """Draw a whole screen at half of its size, as after the first start."""
+    width, height = DESKTOP.width() // 2, DESKTOP.height() // 2
+    picture, painter = _stage(width, height)
+    with Strip() as window:
+        painter.save()
+        painter.scale(0.5, 0.5)
+        draw_desktop(painter)
+        position = strip_position(window)
+        painter.drawPixmap(position, strip_on_desktop(window))
+        painter.restore()
+        line = (position.y() + window.height() // 2) // 2
+        start, text_left = window.width() // 2 + 6, 96
+    painter.setPen(QPen(_muted_color(), 1))
+    painter.setBrush(_muted_color())
+    painter.drawLine(QPointF(start, line), QPointF(text_left - 10, line))
+    painter.drawEllipse(QPointF(start, line), 2, 2)
+    painter.setPen(_text_color())
+    painter.setFont(font(15, QFont.Weight.DemiBold))
+    painter.drawText(QPoint(text_left, line - 3), "The launcher")
+    painter.setPen(_muted_color())
+    painter.setFont(font(13))
+    painter.drawText(QPoint(text_left, line + 15), "In the middle of the left edge")
+    painter.end()
+    return picture
 
 
 def _draw_installation() -> QPixmap:
@@ -247,7 +288,7 @@ def _draw_installation() -> QPixmap:
     distance = _STEP_WIDTH + _STEP_DISTANCE
     width = len(steps) * distance - _STEP_DISTANCE + 2 * left
     picture, painter = _stage(width, 110, _strip_color())
-    painter.setFont(_font(13))
+    painter.setFont(font(13))
     for index, (sign, label) in enumerate(signs):
         size = sign.deviceIndependentSize().toSize()
         area = QRect(left + index * distance, top, _STEP_WIDTH, size.height())
@@ -267,14 +308,14 @@ def _draw_installation() -> QPixmap:
 
 def _draw_update_card() -> QPixmap:
     check = _check(launcher=_NEW_LAUNCHER)
-    with _Strip(_RAWTRACE, _XLSXPRESS, check=check) as window:
+    with Strip(RAWTRACE, _XLSXPRESS, check=check) as window:
         return _on_screen_edge(window, flyout=window.update_card)
 
 
 def _draw_strip_with_example() -> QPixmap:
     example = _read_first_example()
-    with _Strip(
-        _RAWTRACE, _XLSXPRESS, definition=example, expected=(*_TOOLS, _EXAMPLE_TOOL)
+    with Strip(
+        RAWTRACE, _XLSXPRESS, definition=example, expected=(*_TOOLS, _EXAMPLE_TOOL)
     ) as window:
         return _on_screen_edge(
             window,
@@ -290,7 +331,7 @@ def _draw_strip_with_example() -> QPixmap:
 
 def _draw_cooldown_page() -> QPixmap:
     settings = Settings(package_cooldowns={_EXAMPLE_TOOL: 1})
-    with _Strip(_RAWTRACE, _XLSXPRESS, settings=settings) as window:
+    with Strip(RAWTRACE, _XLSXPRESS, settings=settings) as window:
         window.settings_action.trigger()
         pages = window.settings_window.findChild(QListWidget)
         page = window.settings_window.cooldowns
@@ -300,7 +341,7 @@ def _draw_cooldown_page() -> QPixmap:
 
 
 def _draw_list_dialog() -> QPixmap:
-    with _Strip(_RAWTRACE, _XLSXPRESS, check=_check(new_list=True)) as window:
+    with Strip(RAWTRACE, _XLSXPRESS, check=_check(new_list=True)) as window:
         window.configuration_notice.click()
         [dialog] = [d for d in window.findChildren(QDialog) if d.isVisible()]
         return _in_window(dialog)
@@ -314,7 +355,7 @@ def _draw_icon(
     activity: Activity | None = None,
 ) -> QPixmap:
     """Draw the icon of the first tool in a state."""
-    with _Strip(*tools, broken=broken, error=error, check=check) as window:
+    with Strip(*tools, broken=broken, error=error, check=check) as window:
         button = window.application_buttons[0]
         if activity is Activity.CHANGING:
             # The strip does the same while it changes a tool.
@@ -334,8 +375,8 @@ def _draw_notice(
 ) -> QPixmap:
     # The postponed update shows only the dot and not the card.
     settings = Settings(postponed_update=_NEW_LAUNCHER.latest)
-    with _Strip(
-        _RAWTRACE,
+    with Strip(
+        RAWTRACE,
         _XLSXPRESS,
         definition=definition,
         error=error,
@@ -389,14 +430,14 @@ def _on_tile(draw: Callable[[], QPixmap]) -> QPixmap:
 
 
 _SIGNS: Mapping[str, Callable[[], QPixmap]] = {
-    "icon-installed": lambda: _draw_icon(_RAWTRACE),
-    "icon-update": lambda: _draw_icon(_RAWTRACE, check=_check(update="rawtrace-qc")),
+    "icon-installed": lambda: _draw_icon(RAWTRACE),
+    "icon-update": lambda: _draw_icon(RAWTRACE, check=_check(update="rawtrace-qc")),
     "icon-not-installed": lambda: _draw_icon(_XLSXPRESS),
     "icon-different": lambda: _draw_icon(_RAWTRACE_WITHOUT_EXTRA),
     "icon-damaged": lambda: _draw_icon(broken=("rawtrace-qc",)),
     "icon-unknown": lambda: _draw_icon(error=UvNotFoundError("uv is missing")),
-    "icon-starting": lambda: _draw_icon(_RAWTRACE, activity=Activity.STARTING),
-    "icon-changing": lambda: _draw_icon(_RAWTRACE, activity=Activity.CHANGING),
+    "icon-starting": lambda: _draw_icon(RAWTRACE, activity=Activity.STARTING),
+    "icon-changing": lambda: _draw_icon(RAWTRACE, activity=Activity.CHANGING),
     "notice-list": lambda: _draw_notice(
         lambda window: window.configuration_notice, check=_check(new_list=True)
     ),
@@ -415,6 +456,7 @@ _SIGNS: Mapping[str, Callable[[], QPixmap]] = {
 _PICTURES: Mapping[str, Callable[[], QPixmap]] = {
     "strip": _draw_strip,
     "strip-plain": _draw_plain_strip,
+    "desktop": _draw_desktop_picture,
     "strip-example": _draw_strip_with_example,
     "settings-cooldown": _draw_cooldown_page,
     "list-changed": _draw_list_dialog,
@@ -425,7 +467,7 @@ _PICTURES: Mapping[str, Callable[[], QPixmap]] = {
 """The functions that draw the pictures, by the start of the file names."""
 
 
-class _Strip:
+class Strip:
     """A strip in a made-up situation, open inside a `with` block.
 
     Args:
@@ -478,12 +520,7 @@ class _Strip:
         window = self._window
         window.show()
         window.refresh()
-        deadline = time.monotonic() + 10
-        while not window.refresh_action.isEnabled():
-            if time.monotonic() > deadline:
-                raise TimeoutError("The strip is still busy after 10 seconds.")
-            _process_events()
-        _process_events()
+        wait_until(window.refresh_action.isEnabled)
         shown = tuple(b.accessibleName() for b in window.application_buttons)
         state = strip.refresh()
         others = (*(tool.name for tool in state.unreferenced), *state.broken)
@@ -502,7 +539,7 @@ class _Strip:
         self._window.settings_window.close()
         self._window.close()
         self._window.deleteLater()
-        _process_events()
+        process_events()
         for replacement in self._patches:
             replacement.stop()
 
@@ -541,11 +578,21 @@ def _read_first_example() -> str:
     return textwrap.dedent(example)
 
 
-def _process_events() -> None:
+def process_events() -> None:
     deadline = time.monotonic() + 0.05
     while time.monotonic() < deadline:
         QApplication.processEvents()
         time.sleep(0.005)
+
+
+def wait_until(condition: Callable[[], bool]) -> None:
+    """Let the launcher work until a condition is met, at most 10 seconds."""
+    deadline = time.monotonic() + 10
+    while not condition():
+        if time.monotonic() > deadline:
+            raise TimeoutError("The launcher is not ready after 10 seconds.")
+        process_events()
+    process_events()
 
 
 def _refuse(*_arguments: object, **_options: object) -> NoReturn:
@@ -565,7 +612,7 @@ def _beside_badge(window: QWidget, button: QAbstractButton) -> QPoint:
 
 
 def _without_background(widget: QWidget) -> QPixmap:
-    picture = _empty_picture(widget.width(), widget.height())
+    picture = empty_picture(widget.width(), widget.height())
     widget.render(picture, QPoint(), QRegion(), QWidget.RenderFlag.DrawChildren)
     return picture
 
@@ -575,7 +622,7 @@ def _floating(window: QWidget) -> QPixmap:
     content = window.grab()
     margin = _FLOATING_MARGIN
     width, height = window.width(), window.height()
-    picture = _empty_picture(width + 2 * margin, height + 2 * margin)
+    picture = empty_picture(width + 2 * margin, height + 2 * margin)
     frame = QRectF(margin, margin, width, height)
     painter = QPainter(picture)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -609,7 +656,7 @@ def _on_screen_edge(
     text_left = window.width() + 56
     right = window.width()
     if labels:
-        metrics = QFontMetrics(_font(13))
+        metrics = QFontMetrics(font(13))
         right = text_left + max(metrics.horizontalAdvance(text) for *_, text in labels)
     if flyout is not None:
         if not flyout.isVisible():
@@ -629,9 +676,9 @@ def _on_screen_edge(
         painter.drawLine(QPointF(point.x(), line), QPointF(text_left - 10, line))
         painter.drawEllipse(QPointF(point.x(), line), 2, 2)
         painter.setPen(_text_color())
-        painter.setFont(_font(14, QFont.Weight.DemiBold))
+        painter.setFont(font(14, QFont.Weight.DemiBold))
         painter.drawText(QPoint(text_left, line - 3), title)
-        painter.setFont(_font(13))
+        painter.setFont(font(13))
         painter.setPen(_muted_color())
         painter.drawText(QPoint(text_left, line + 15), text)
     painter.end()
@@ -639,12 +686,31 @@ def _on_screen_edge(
 
 
 def _in_window(widget: QWidget) -> QPixmap:
-    """Draw a window with a title bar like that of Windows, which Qt does not draw."""
-    _process_events()
+    process_events()
+    picture, painter = _stage(
+        widget.width() + 2 * _STAGE_MARGIN,
+        widget.height() + TITLE_BAR_HEIGHT + 2 * _STAGE_MARGIN,
+    )
+    draw_window(painter, widget, QPoint(_STAGE_MARGIN, _STAGE_MARGIN))
+    painter.end()
+    return picture
+
+
+def draw_window(
+    painter: QPainter, widget: QWidget, position: QPoint, *, resizable: bool = False
+) -> None:
+    """Draw a window with a title bar like that of Windows, which Qt does not draw.
+
+    Args:
+        painter: Draws on the picture.
+        widget: The window.
+        position: Place of its upper left corner.
+        resizable: If True, the title bar also has the buttons to minimize and
+            maximize the window. Defaults to False.
+    """
     content = widget.grab()
-    width, height = widget.width(), widget.height() + _TITLE_BAR_HEIGHT
-    picture, painter = _stage(width + 2 * _STAGE_MARGIN, height + 2 * _STAGE_MARGIN)
-    frame = QRectF(_STAGE_MARGIN, _STAGE_MARGIN, width, height)
+    width, height = widget.width(), widget.height() + TITLE_BAR_HEIGHT
+    frame = QRectF(position.x(), position.y(), width, height)
     shape = QPainterPath()
     shape.addRoundedRect(frame, _CORNER_RADIUS, _CORNER_RADIUS)
     _draw_shadow(painter, frame)
@@ -652,20 +718,78 @@ def _in_window(widget: QWidget) -> QPixmap:
     painter.setClipPath(shape)
     painter.fillPath(shape, widget.palette().window())
     painter.translate(frame.topLeft())
-    painter.drawPixmap(0, _TITLE_BAR_HEIGHT, content)
-    widget.windowIcon().paint(painter, QRect(10, 8, 16, 16))
+    painter.drawPixmap(0, TITLE_BAR_HEIGHT, content)
+    icon = widget.windowIcon()
+    icon.paint(painter, QRect(10, 8, 16, 16))
     painter.setPen(_text_color())
-    painter.setFont(_font(12))
-    title = QRect(34, 0, width - 80, _TITLE_BAR_HEIGHT)
+    painter.setFont(font(12))
+    title = QRect(12 if icon.isNull() else 34, 0, width - 80, TITLE_BAR_HEIGHT)
     painter.drawText(title, Qt.AlignmentFlag.AlignVCenter, widget.windowTitle())
     cross = QRectF(width - 28, 11, 10, 10)
     painter.drawLine(cross.topLeft(), cross.bottomRight())
     painter.drawLine(cross.topRight(), cross.bottomLeft())
+    if resizable:
+        painter.drawRect(cross.translated(-46, 0))
+        painter.drawLine(QPointF(width - 120, 16), QPointF(width - 110, 16))
     painter.restore()
     painter.setPen(QPen(_line_color(), 1))
     painter.drawPath(shape)
+
+
+def draw_desktop(painter: QPainter) -> None:
+    """Draw a made-up, empty desktop with a taskbar, as large as `DESKTOP`."""
+    width, height = DESKTOP.width(), DESKTOP.height()
+    dark = _is_dark()
+    painter.fillRect(DESKTOP, QColor("#1d2f3a" if dark else "#dcebf0"))
+    painter.setPen(Qt.PenStyle.NoPen)
+    for top, color in (
+        (0.45, "#1f3a47" if dark else "#cde3e9"),
+        (0.68, "#21464f" if dark else "#bbdadf"),
+    ):
+        hill = QPainterPath(QPointF(0, height * (top + 0.2)))
+        hill.cubicTo(
+            QPointF(width * 0.35, height * (top + 0.25)),
+            QPointF(width * 0.6, height * (top - 0.15)),
+            QPointF(width, height * top),
+        )
+        hill.lineTo(width, height)
+        hill.lineTo(0, height)
+        painter.fillPath(hill, QColor(color))
+
+    bar = QRect(0, height - _TASKBAR_HEIGHT, width, _TASKBAR_HEIGHT)
+    painter.fillRect(bar, QColor("#202a30" if dark else "#eef4f6"))
+    painter.fillRect(QRect(bar.topLeft(), QSize(width, 1)), _line_color())
+    painter.setBrush(QColor("#4b5a63" if dark else "#c3d0d6"))
+    left = width // 2 - 110
+    for index in range(4):
+        painter.drawRoundedRect(QRect(left + 44 * index, bar.top() + 12, 24, 24), 5, 5)
+    # The launcher is running, so the taskbar shows it, too.
+    icon = QRect(left + 44 * 4, bar.top() + 11, 26, 26)
+    window_icon().paint(painter, icon)
+    painter.setBrush(QColor(_ACCENT_COLORS["dark" if dark else "light"]))
+    painter.drawRoundedRect(QRect(icon.left() + 5, bar.bottom() - 4, 16, 3), 1.5, 1.5)
+    painter.setPen(_text_color())
+    painter.setFont(font(12))
+    painter.drawText(
+        bar.adjusted(0, 0, -20, 0),
+        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+        "10:30",
+    )
+
+
+def strip_on_desktop(window: QWidget) -> QPixmap:
+    """Draw the strip with a thin line around it, as at the edge of a screen."""
+    picture = window.grab()
+    painter = QPainter(picture)
+    painter.setPen(QPen(_line_color(), 1))
+    painter.drawRect(QRectF(-1, 0.5, window.width() + 0.5, window.height() - 1))
     painter.end()
     return picture
+
+
+def strip_position(window: QWidget) -> QPoint:
+    """Return the place at the left edge of the desktop where the launcher is."""
+    return QPoint(0, (DESKTOP.height() - _TASKBAR_HEIGHT - window.height()) // 2)
 
 
 def _stage(
@@ -681,7 +805,7 @@ def _stage(
     """
     if background is None:
         background = QColor("#24323b" if _is_dark() else "#dfe8ed")
-    picture = _empty_picture(width, height)
+    picture = empty_picture(width, height)
     painter = QPainter(picture)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     shape = QPainterPath()
@@ -706,7 +830,8 @@ def _draw_shadow(
     painter.setBrush(Qt.BrushStyle.NoBrush)
 
 
-def _empty_picture(width: int, height: int) -> QPixmap:
+def empty_picture(width: int, height: int) -> QPixmap:
+    """Return a transparent picture with twice as many pixels in each direction."""
     ratio = QApplication.primaryScreen().devicePixelRatio()
     if ratio != 2:
         raise RuntimeError(f"The pictures would have {ratio} times the size, not 2.")
@@ -716,7 +841,7 @@ def _empty_picture(width: int, height: int) -> QPixmap:
     return picture
 
 
-def _font(size: int, weight: QFont.Weight = QFont.Weight.Normal) -> QFont:
+def font(size: int, weight: QFont.Weight = QFont.Weight.Normal) -> QFont:
     font = QFont(QApplication.font())
     font.setPixelSize(size)
     font.setWeight(weight)

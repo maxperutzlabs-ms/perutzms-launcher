@@ -53,6 +53,14 @@ The rules below describe the target layout. Some of the modules, files and tests
   uv run scripts/draw_docs_pictures.py
   ```
 
+- The video is drawn by a script, too, from the real windows of the launcher and of RawTrace QC. It is not a recording, so do not call it one. Draw it again when what it shows changes, and watch it:
+
+  ```
+  uv run --with imageio-ffmpeg --with "rawtrace-qc[gui]==0.3.0" scripts/draw_docs_video.py <folder outside the repo>
+  ```
+
+  Add the files to the branch `media` under the next version number, as its README describes, and push that branch before the pages that name them. To preview them before that, copy them to `docs/assets/videos/`.
+
 - Only the documentation of the newest release can be corrected; older versions stay as they are and are never removed. To correct version X.Y.Z:
   1. Create the branch `docs/X.Y.Z` from the tag `vX.Y.Z`, or continue it if it exists, commit only the corrections, and push it.
   2. Start the workflow on it: `gh workflow run docs.yml --ref docs/X.Y.Z`.
